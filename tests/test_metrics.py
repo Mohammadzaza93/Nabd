@@ -55,11 +55,16 @@ assert "maintenance" in rep2.get("summary", {}), rep2.get("summary")
 print("SLA maintenance excluded:", rep2["summary"].get("maintenance"), "seconds")
 assert nabd.maintenance_seconds(name, time.time() - 60, time.time()) >= 0
 
+now = time.time()
 nabd.set_maintenance(name, 60)
-assert nabd.maintenance_seconds(name, time.time() - 60, time.time() + 1) > 0, \
+# نُقدّم بداية النافذة ٣٠٠ ثانية حتى لا يعتمد الاختبار على سرعة المُشغّل:
+# التقرير يقرّب الثواني إلى خانة واحدة، وقد تصبح 0.0 إذا مرّ وقت قصير جداً.
+nabd.db_exec("UPDATE maintenance_log SET started=? WHERE name=? AND ended>?",
+             (now - 300, name, now))
+assert nabd.maintenance_seconds(name, now - 60, now + 1) > 0, \
     "نافذة الصيانة لم تُسجّل في السجل"
 rep3 = c.get("/api/reports?range=1h").get_json()
-assert rep3["summary"]["maintenance"] > 0, rep3["summary"]
+assert rep3["summary"]["maintenance"] >= 50, rep3["summary"]
 print("SLA 1h maintenance window:", rep3["summary"]["maintenance"], "seconds")
 nabd.set_maintenance(name, 0)
 
