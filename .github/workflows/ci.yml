@@ -23,7 +23,9 @@ jobs:
           python -m pip install -r requirements.txt
 
       - name: Syntax check
-        run: python -m py_compile nabd.py snmp.py db.py discover.py docker_entrypoint.py
+        run: |
+          python -m py_compile nabd.py snmp.py db.py discover.py docker_entrypoint.py
+          python -m py_compile collector/*.py collector/probes/*.py backend/*.py backend/*/*.py frontend/*.py frontend/*/*.py
 
       - name: SNMP client test (local fake agent)
         run: python tests/test_snmp.py
@@ -36,6 +38,14 @@ jobs:
 
       - name: Docker entrypoint test (config seeding, no daemon needed)
         run: python tests/test_docker_entrypoint.py
+
+      - name: Architecture test (probes, scheduler, alerts, retention)
+        run: python tests/test_architecture.py
+
+      - name: Reports and metrics test (SQLite)
+        run: |
+          cp devices.example.csv devices.csv
+          python tests/test_metrics.py
 
       - name: Validate compose files
         run: |

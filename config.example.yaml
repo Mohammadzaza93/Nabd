@@ -25,8 +25,9 @@ notifications:
   custom_sensor: true
 
 check_interval: 10     # فحص كل كم ثانية
-fail_threshold: 3      # عدد الفشل المتتالي قبل اعتبار الجهاز متوقفاً
+fail_threshold: 3      # عدد الفشل المتتالي قبل اعتبار الجهاز متوقفاً (منع الإزعاج)
 workers: 100           # عدد الفحوصات المتوازية
+check_timeout_seconds: 3   # مهلة الفحص الواحد — جهاز لا يستجيب لا يعطّل الدورة
 events_retention_days: 30   # حذف الأحداث الأقدم من هذا العدد من الأيام
 
 dashboard:
@@ -58,7 +59,9 @@ snmp:
 metrics:
   enabled: true
   sample_seconds: 60   # كل كم ثانية تُحفظ نقطة قياس لكل جهاز
-  keep_days: 30   # مدة الاحتفاظ بالقياسات
+  keep_days: 7   # التفاصيل الدقيقة لأخر 7 أيام فقط
+  rollup_enabled: true   # ضغط الأقدم إلى متوسطات بالساعة
+  rollup_keep_days: 90   # مدة الاحتفاظ بالمتوسطات الساعية
 
 # إشعارات البريد (SMTP) — تعمل إلى جانب تيليجرام
 email:

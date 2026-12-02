@@ -18,6 +18,9 @@ COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt
 
 COPY nabd.py db.py snmp.py discover.py docker_entrypoint.py ./
+COPY collector ./collector
+COPY backend ./backend
+COPY frontend ./frontend
 COPY config.example.yaml devices.example.csv ./
 
 RUN mkdir -p /data

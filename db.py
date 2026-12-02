@@ -313,10 +313,19 @@ class Database:
                     ts REAL NOT NULL, name TEXT NOT NULL, rtt REAL, cpu REAL, mem REAL,
                     in_bps REAL, out_bps REAL, ports_up INTEGER, ports_total INTEGER)""",
                 "CREATE INDEX IF NOT EXISTS idx_samples_name_ts ON samples(name, ts)",
+                """CREATE TABLE IF NOT EXISTS sample_hourly(
+                    ts REAL NOT NULL, name TEXT NOT NULL, rtt REAL, cpu REAL, mem REAL,
+                    in_bps REAL, out_bps REAL, ports_up INTEGER, ports_total INTEGER,
+                    samples INTEGER)""",
+                "CREATE INDEX IF NOT EXISTS idx_sample_hourly_name_ts ON sample_hourly(name, ts)",
                 """CREATE TABLE IF NOT EXISTS sensor_samples(
                     ts REAL NOT NULL, name TEXT NOT NULL, sensor TEXT NOT NULL,
                     value REAL, state TEXT)""",
                 "CREATE INDEX IF NOT EXISTS idx_sensor_name_ts ON sensor_samples(name, sensor, ts)",
+                """CREATE TABLE IF NOT EXISTS sensor_samples_hourly(
+                    ts REAL NOT NULL, name TEXT NOT NULL, sensor TEXT NOT NULL,
+                    value REAL, state TEXT, samples INTEGER)""",
+                "CREATE INDEX IF NOT EXISTS idx_sensor_hourly_name_ts ON sensor_samples_hourly(name, sensor, ts)",
                 "CREATE TABLE IF NOT EXISTS alert_acks(key TEXT PRIMARY KEY, name TEXT, at REAL)",
                 "CREATE TABLE IF NOT EXISTS maintenance(name TEXT PRIMARY KEY, until REAL)",
                 """CREATE TABLE IF NOT EXISTS maintenance_log(
@@ -342,10 +351,20 @@ class Database:
                 cpu DOUBLE PRECISION, mem DOUBLE PRECISION, in_bps DOUBLE PRECISION,
                 out_bps DOUBLE PRECISION, ports_up INTEGER, ports_total INTEGER)""",
             "CREATE INDEX IF NOT EXISTS idx_samples_name_ts ON samples(name, ts)",
+            """CREATE TABLE IF NOT EXISTS sample_hourly(
+                ts DOUBLE PRECISION NOT NULL, name TEXT NOT NULL, rtt DOUBLE PRECISION,
+                cpu DOUBLE PRECISION, mem DOUBLE PRECISION, in_bps DOUBLE PRECISION,
+                out_bps DOUBLE PRECISION, ports_up INTEGER, ports_total INTEGER,
+                samples INTEGER)""",
+            "CREATE INDEX IF NOT EXISTS idx_sample_hourly_name_ts ON sample_hourly(name, ts)",
             """CREATE TABLE IF NOT EXISTS sensor_samples(
                 ts DOUBLE PRECISION NOT NULL, name TEXT NOT NULL, sensor TEXT NOT NULL,
                 value DOUBLE PRECISION, state TEXT)""",
             "CREATE INDEX IF NOT EXISTS idx_sensor_name_ts ON sensor_samples(name, sensor, ts)",
+            """CREATE TABLE IF NOT EXISTS sensor_samples_hourly(
+                ts DOUBLE PRECISION NOT NULL, name TEXT NOT NULL, sensor TEXT NOT NULL,
+                value DOUBLE PRECISION, state TEXT, samples INTEGER)""",
+            "CREATE INDEX IF NOT EXISTS idx_sensor_hourly_name_ts ON sensor_samples_hourly(name, sensor, ts)",
             "CREATE TABLE IF NOT EXISTS alert_acks(key TEXT PRIMARY KEY, name TEXT, at DOUBLE PRECISION)",
             "CREATE TABLE IF NOT EXISTS maintenance(name TEXT PRIMARY KEY, until DOUBLE PRECISION)",
             """CREATE TABLE IF NOT EXISTS maintenance_log(

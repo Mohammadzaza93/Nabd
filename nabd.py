@@ -46,10 +46,24 @@ from flask import Flask, Response, jsonify, request, send_file
 try:
     from snmp import SNMPClient, SNMPError, SNMPTimeout, oid_under, to_int
     from db import Database
+    from backend.api.status import collector_payload
+    from backend.core.alerts import FailureTracker
+    from backend.storage.retention import RetentionPolicy
+    from backend.storage.time_series import SampleStore
+    from collector.publisher import ResultPublisher
+    from collector.probes.ping import PingProbe
+    from collector.scheduler import ProbeScheduler, as_targets
 except ImportError:  # تشغيل nabd.py من مجلد آخر
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from snmp import SNMPClient, SNMPError, SNMPTimeout, oid_under, to_int
     from db import Database
+    from backend.api.status import collector_payload
+    from backend.core.alerts import FailureTracker
+    from backend.storage.retention import RetentionPolicy
+    from backend.storage.time_series import SampleStore
+    from collector.publisher import ResultPublisher
+    from collector.probes.ping import PingProbe
+    from collector.scheduler import ProbeScheduler, as_targets
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -86,6 +100,10 @@ def _load_cfg():
 
 CFG = _load_cfg()
 DBM = Database(BASE, CFG.get("database") or {})
+SAMPLE_STORE = SampleStore(DBM)
+COLLECTOR_PUBLISHER = ResultPublisher()
+COLLECTOR_SERVICE = None
+PING_TRACKER = None
 
 
 def _as_int(value, default, minimum=0):
@@ -121,6 +139,8 @@ TG_ON = TOKEN_OK and bool(CHATS) and not any(c.startswith("PUT_") for c in CHATS
 INTERVAL = _as_int(CFG.get("check_interval", 10), 10, 2)
 THRESH = _as_int(CFG.get("fail_threshold", 3), 3, 1)
 WORKERS = _as_int(CFG.get("workers", 100), 100, 1)
+PROBE_TIMEOUT = _as_range(CFG.get("check_timeout_seconds", 3), 3, 0.5, 30)
+PING_TRACKER = FailureTracker(THRESH)
 EVENTS_KEEP_DAYS = _as_int(CFG.get("events_retention_days", 30), 30, 1)
 HB_HOUR = CFG.get("heartbeat_hour", 8)
 if HB_HOUR is not None:
@@ -182,7 +202,13 @@ HOOK_MAX_QUEUE = 200
 METRICS = dict(CFG.get("metrics") or {})
 METRICS_ON = bool(METRICS.get("enabled", True))
 METRICS_STEP = _as_int(METRICS.get("sample_seconds", 60), 60, 10)
-METRICS_KEEP_DAYS = _as_int(METRICS.get("keep_days", 30), 30, 1)
+METRICS_ROLLUP_ON = bool(METRICS.get("rollup_enabled", True))
+METRICS_KEEP_DAYS = _as_int(METRICS.get("keep_days", 7), 7, 1)
+if METRICS_ROLLUP_ON:
+    METRICS_KEEP_DAYS = min(METRICS_KEEP_DAYS, 7)
+METRICS_ROLLUP_KEEP_DAYS = _as_int(METRICS.get("rollup_keep_days", 90), 90, 1)
+RETENTION = RetentionPolicy(METRICS_KEEP_DAYS, METRICS_ROLLUP_KEEP_DAYS,
+                            enabled=METRICS_ROLLUP_ON)
 LAST_SAMPLE = 0.0
 MAINT_LOCK = threading.RLock()
 
@@ -267,7 +293,11 @@ def _normalize_config(cfg):
     cfg["metrics"] = met
     met["enabled"] = bool(met.get("enabled", True))
     met["sample_seconds"] = _as_int(met.get("sample_seconds", 60), 60, 10)
-    met["keep_days"] = _as_int(met.get("keep_days", 30), 30, 1)
+    met["rollup_enabled"] = bool(met.get("rollup_enabled", True))
+    met["keep_days"] = _as_int(met.get("keep_days", 7), 7, 1)
+    if met["rollup_enabled"]:
+        met["keep_days"] = min(met["keep_days"], 7)
+    met["rollup_keep_days"] = _as_int(met.get("rollup_keep_days", 90), 90, 1)
 
     hook = cfg.get("webhook") or {}
     cfg["webhook"] = hook
@@ -298,6 +328,8 @@ def _normalize_config(cfg):
     cfg["check_interval"] = _as_int(cfg.get("check_interval", 10), 10, 2)
     cfg["fail_threshold"] = _as_int(cfg.get("fail_threshold", 3), 3, 1)
     cfg["workers"] = _as_int(cfg.get("workers", 100), 100, 1)
+    cfg["check_timeout_seconds"] = _as_range(
+        cfg.get("check_timeout_seconds", 3), 3, 0.5, 30)
     cfg["events_retention_days"] = _as_int(cfg.get("events_retention_days", 30), 30, 1)
     cfg["heartbeat_hour"] = _norm_hour(cfg.get("heartbeat_hour", 8))
 
@@ -335,10 +367,12 @@ def _normalize_config(cfg):
 
 def apply_runtime_config(cfg):
     """يطبّق الإعدادات فوراً على العاملين في الخلفية دون إعادة تشغيل."""
-    global TOKEN, CHATS, TOKEN_OK, TG_ON, INTERVAL, THRESH, WORKERS, EVENTS_KEEP_DAYS, HB_HOUR
+    global TOKEN, CHATS, TOKEN_OK, TG_ON, INTERVAL, THRESH, WORKERS, PROBE_TIMEOUT
+    global PING_TRACKER, EVENTS_KEEP_DAYS, HB_HOUR
     global DASH_PW, DASH_HOST, DASH_PORT, LIVE_SECONDS, DISC, SCAN, _DR, DISC_ON, NOTIF
     global AUTH_MAX_FAILS, AUTH_BLOCK_SECONDS
-    global SNMP, SNMP_ON, EMAIL, METRICS, METRICS_ON, METRICS_STEP, METRICS_KEEP_DAYS, WEBHOOK
+    global SNMP, SNMP_ON, EMAIL, METRICS, METRICS_ON, METRICS_STEP, METRICS_KEEP_DAYS
+    global METRICS_ROLLUP_ON, METRICS_ROLLUP_KEEP_DAYS, RETENTION, WEBHOOK
     cfg = _normalize_config(cfg)
     bk = cfg["database"]["backup"]
     DBM.backup_cfg.update({k: bk[k] for k in
@@ -363,6 +397,9 @@ def apply_runtime_config(cfg):
     INTERVAL = cfg["check_interval"]
     THRESH = cfg["fail_threshold"]
     WORKERS = cfg["workers"]
+    PROBE_TIMEOUT = cfg["check_timeout_seconds"]
+    if PING_TRACKER is not None:
+        PING_TRACKER.threshold = THRESH
     EVENTS_KEEP_DAYS = cfg["events_retention_days"]
     HB_HOUR = cfg["heartbeat_hour"]
     dash = cfg["dashboard"]
@@ -392,7 +429,13 @@ def apply_runtime_config(cfg):
     METRICS = cfg["metrics"]
     METRICS_ON = bool(METRICS.get("enabled", True))
     METRICS_STEP = _as_int(METRICS.get("sample_seconds", 60), 60, 10)
-    METRICS_KEEP_DAYS = _as_int(METRICS.get("keep_days", 30), 30, 1)
+    METRICS_ROLLUP_ON = bool(METRICS.get("rollup_enabled", True))
+    METRICS_KEEP_DAYS = _as_int(METRICS.get("keep_days", 7), 7, 1)
+    if METRICS_ROLLUP_ON:
+        METRICS_KEEP_DAYS = min(METRICS_KEEP_DAYS, 7)
+    METRICS_ROLLUP_KEEP_DAYS = _as_int(METRICS.get("rollup_keep_days", 90), 90, 1)
+    RETENTION = RetentionPolicy(METRICS_KEEP_DAYS, METRICS_ROLLUP_KEEP_DAYS,
+                                enabled=METRICS_ROLLUP_ON)
     NOTIF = dict(cfg["notifications"])
     with CFG_LOCK:
         CFG.clear()
@@ -484,10 +527,14 @@ def prune_events():
 
 
 def prune_samples():
+    """يضغط القديم إلى متوسطات ساعية ثم ينظف السجلات المساندة."""
     cutoff = time.time() - METRICS_KEEP_DAYS * 86400
     try:
-        db_exec("DELETE FROM samples WHERE ts < ?", (cutoff,))
-        db_exec("DELETE FROM sensor_samples WHERE ts < ?", (cutoff,))
+        if METRICS_ROLLUP_ON and RETENTION is not None:
+            RETENTION.compact(DBM)
+        else:
+            db_exec("DELETE FROM samples WHERE ts < ?", (cutoff,))
+            db_exec("DELETE FROM sensor_samples WHERE ts < ?", (cutoff,))
         db_exec("DELETE FROM alert_acks WHERE at < ?", (cutoff,))
         db_exec("DELETE FROM maintenance WHERE until < ?", (time.time() - 86400,))
         db_exec("DELETE FROM maintenance_log WHERE ended < ?", (cutoff,))
@@ -541,8 +588,7 @@ def record_samples(force=False):
     if not rows:
         return 0
     try:
-        db_execmany("INSERT INTO samples VALUES (?,?,?,?,?,?,?,?,?)", rows)
-        return len(rows)
+        return SAMPLE_STORE.append_rows(rows) or len(rows)
     except Exception as e:
         log(f"تعذر حفظ القياسات: {e}")
         return 0
@@ -551,6 +597,15 @@ def record_samples(force=False):
 SAMPLE_RANGES = {"1h": 3600, "6h": 21600, "24h": 86400,
                  "7d": 604800, "30d": 2592000, "90d": 7776000}
 
+# تفاصيل حديثة + متوسطات ساعية قديمة في استعلام واحد شفاف للمحركين.
+SAMPLE_SOURCE = (
+    "(SELECT ts, name, rtt, cpu, mem, in_bps, out_bps, ports_up, ports_total "
+    " FROM samples WHERE ts >= ? "
+    " UNION ALL "
+    " SELECT ts, name, rtt, cpu, mem, in_bps, out_bps, ports_up, ports_total "
+    " FROM sample_hourly WHERE ts >= ? AND ts < ?)"
+)
+
 
 def metrics_series(name, range_key="24h", max_points=240):
     seconds = SAMPLE_RANGES.get(range_key)
@@ -558,13 +613,14 @@ def metrics_series(name, range_key="24h", max_points=240):
         return None
     now = time.time()
     since = now - seconds
+    raw_cutoff = now - METRICS_KEEP_DAYS * 86400
     step = max(METRICS_STEP, int(seconds / max_points))
     rows = db_exec(
-        """SELECT CAST(ts/? AS INTEGER)*?, AVG(rtt), AVG(cpu), AVG(mem),
-                  AVG(in_bps), AVG(out_bps),
-                  SUM(CASE WHEN rtt IS NOT NULL THEN 1 ELSE 0 END), COUNT(*)
-           FROM samples WHERE name=? AND ts>=? GROUP BY 1 ORDER BY 1""",
-        (step, step, name, since))
+        f"""SELECT CAST(s.ts/? AS INTEGER)*?, AVG(s.rtt), AVG(s.cpu), AVG(s.mem),
+                  AVG(s.in_bps), AVG(s.out_bps),
+                  SUM(CASE WHEN s.rtt IS NOT NULL THEN 1 ELSE 0 END), COUNT(*)
+           FROM {SAMPLE_SOURCE} s WHERE s.name=? GROUP BY 1 ORDER BY 1""",
+        (step, step, since, since, raw_cutoff, name))
     series = []
     for r in rows:
         series.append([int(r[0]),
@@ -597,18 +653,19 @@ def sla_report(range_key="24h"):
         return None
     now = time.time()
     since = now - seconds
+    raw_cutoff = now - METRICS_KEEP_DAYS * 86400
     stats = {}
     for r in db_exec(
-            """SELECT s.name, COUNT(*),
+            f"""SELECT s.name, COUNT(*),
                       SUM(CASE WHEN s.rtt IS NOT NULL THEN 1 ELSE 0 END),
                       AVG(CASE WHEN s.rtt IS NOT NULL THEN s.rtt END),
                       AVG(s.cpu), AVG(s.mem), MAX(s.in_bps), MAX(s.out_bps),
                       MIN(s.ts), MAX(s.ts)
-               FROM samples s
-               WHERE s.ts>=? AND NOT EXISTS (
+               FROM {SAMPLE_SOURCE} s
+               WHERE NOT EXISTS (
                    SELECT 1 FROM maintenance_log m
                    WHERE m.name=s.name AND s.ts BETWEEN m.started AND m.ended)
-               GROUP BY s.name""", (since,)):
+               GROUP BY s.name""", (since, since, raw_cutoff)):
         stats[r[0]] = {
             "samples": r[1] or 0, "up_samples": r[2] or 0,
             "avg_rtt": None if r[3] is None else round(r[3], 1),
@@ -619,26 +676,27 @@ def sla_report(range_key="24h"):
         }
     outages = {}
     for r in db_exec(
-            """SELECT name, SUM(CASE WHEN up=0 AND prev=1 THEN 1 ELSE 0 END)
+            f"""SELECT name, SUM(CASE WHEN up=0 AND prev=1 THEN 1 ELSE 0 END)
                FROM (SELECT s.name, s.ts,
                             CASE WHEN s.rtt IS NOT NULL THEN 1 ELSE 0 END up,
                             LAG(CASE WHEN s.rtt IS NOT NULL THEN 1 ELSE 0 END)
                               OVER (PARTITION BY s.name ORDER BY s.ts) prev
-                     FROM samples s
-                     WHERE s.ts>=? AND NOT EXISTS (
+                     FROM {SAMPLE_SOURCE} s
+                     WHERE NOT EXISTS (
                          SELECT 1 FROM maintenance_log m
                          WHERE m.name=s.name AND s.ts BETWEEN m.started AND m.ended))
-               WHERE prev=1 AND up=0 GROUP BY name""", (since,)):
+                     AS outage_rows
+               WHERE prev=1 AND up=0 GROUP BY name""", (since, since, raw_cutoff)):
         outages[r[0]] = int(r[1] or 0)
     days = {}
     for r in db_exec(
-            """SELECT s.name, CAST((? - s.ts)/86400 AS INTEGER) d, COUNT(*),
+            f"""SELECT s.name, CAST((? - s.ts)/86400 AS INTEGER) d, COUNT(*),
                       SUM(CASE WHEN s.rtt IS NOT NULL THEN 1 ELSE 0 END)
-               FROM samples s
-               WHERE s.ts>=? AND NOT EXISTS (
+               FROM {SAMPLE_SOURCE} s
+               WHERE NOT EXISTS (
                    SELECT 1 FROM maintenance_log m
                    WHERE m.name=s.name AND s.ts BETWEEN m.started AND m.ended)
-               GROUP BY s.name, d""", (now, since)):
+               GROUP BY s.name, d""", (now, since, since, raw_cutoff)):
         days.setdefault(r[0], {})[int(r[1])] = (r[3] or 0) * 100.0 / (r[2] or 1)
     with LOCK:
         devs = [dict(d) for d in DEVS.values()]
@@ -1142,6 +1200,8 @@ def delete_device(name):
         _write_csv_rows(kept, fields)
     with LOCK:
         DEVS.pop(name, None)
+        if PING_TRACKER is not None:
+            PING_TRACKER.forget(name)
         for d in DEVS.values():
             if d["parent"] == name:
                 d["parent"] = ""
@@ -1470,11 +1530,18 @@ def cycle():
     with LOCK:
         names = list(DEVS)
 
-    def one(name):
-        return name, *ping(DEVS[name]["ip"])
-
-    with ThreadPoolExecutor(max_workers=max(1, min(WORKERS, 256))) as ex:
-        results = list(ex.map(one, names))
+    # Collector مستقل: فحص متوازٍ بمهلة صارمة، ثم نشر النتائج قبل أي قرار تنبيه.
+    targets = as_targets([(name, DEVS[name]["ip"]) for name in names])
+    scheduler = ProbeScheduler(PingProbe(timeout=PROBE_TIMEOUT),
+                               max_workers=WORKERS, timeout=PROBE_TIMEOUT)
+    raw_results = scheduler.run(targets)
+    COLLECTOR_PUBLISHER.publish_many(raw_results)
+    COLLECTOR_PUBLISHER.drain()
+    results = [(name, result.ok, result.latency_ms) for name, result in raw_results]
+    transitions = {}
+    for name, result in raw_results:
+        if PING_TRACKER is not None:
+            transitions[name] = PING_TRACKER.record(name, result.ok)
 
     now = time.time()
     downs, ups = [], []
@@ -1485,14 +1552,18 @@ def cycle():
     with LOCK:
         for name, ok, rtt in results:
             d = DEVS[name]
+            transition = transitions.get(name)
             if ok:
                 d["fails"] = 0
                 d["rtt"] = rtt
                 d["raw"] = "up"
                 d["last_ok"] = now
             else:
-                d["fails"] += 1
-                if d["fails"] >= THRESH and d["raw"] != "down":
+                d["fails"] = (transition.consecutive_failures if transition
+                              else d["fails"] + 1)
+                should_down = (transition.state == "down" if transition
+                               else d["fails"] >= THRESH)
+                if should_down and d["raw"] != "down":
                     d["raw"] = "down"
                     d["down_at"] = now
                     d["rtt"] = None
@@ -2716,6 +2787,7 @@ def api_settings():
                 "check_interval": INTERVAL,
                 "fail_threshold": THRESH,
                 "workers": WORKERS,
+                "check_timeout_seconds": PROBE_TIMEOUT,
                 "events_retention_days": EVENTS_KEEP_DAYS,
                 "heartbeat_hour": HB_HOUR,
             },
@@ -2767,6 +2839,8 @@ def api_settings():
                 "enabled": bool(cfg["metrics"]["enabled"]),
                 "sample_seconds": cfg["metrics"]["sample_seconds"],
                 "keep_days": cfg["metrics"]["keep_days"],
+                "rollup_enabled": cfg["metrics"]["rollup_enabled"],
+                "rollup_keep_days": cfg["metrics"]["rollup_keep_days"],
             },
             "webhook": {
                 "enabled": bool(cfg["webhook"]["enabled"]),
@@ -2803,6 +2877,8 @@ def api_settings():
     cfg["check_interval"] = _as_int(mon.get("check_interval", INTERVAL), INTERVAL, 2)
     cfg["fail_threshold"] = _as_int(mon.get("fail_threshold", THRESH), THRESH, 1)
     cfg["workers"] = min(512, _as_int(mon.get("workers", WORKERS), WORKERS, 1))
+    cfg["check_timeout_seconds"] = _as_range(
+        mon.get("check_timeout_seconds", PROBE_TIMEOUT), PROBE_TIMEOUT, 0.5, 30)
     cfg["events_retention_days"] = _as_int(
         mon.get("events_retention_days", EVENTS_KEEP_DAYS), EVENTS_KEEP_DAYS, 1)
     cfg["heartbeat_hour"] = _norm_hour(mon.get("heartbeat_hour", HB_HOUR))
@@ -2939,6 +3015,14 @@ def api_settings():
     if "keep_days" in metrics_in:
         mt["keep_days"] = min(3650, _as_int(
             metrics_in.get("keep_days", mt["keep_days"]), mt["keep_days"], 1))
+    if "rollup_enabled" in metrics_in:
+        mt["rollup_enabled"] = bool(metrics_in["rollup_enabled"])
+    if "rollup_keep_days" in metrics_in:
+        mt["rollup_keep_days"] = min(3650, _as_int(
+            metrics_in.get("rollup_keep_days", mt["rollup_keep_days"]),
+            mt["rollup_keep_days"], 1))
+    if mt["rollup_enabled"]:
+        mt["keep_days"] = min(mt["keep_days"], 7)
 
     email_in = data.get("email") or {}
     em = cfg["email"]
@@ -3487,6 +3571,17 @@ def healthz():
         devices = len(DEVS)
         net = NET["state"]
     return jsonify({"ok": db_ok, "time": time.time(), "devices": devices, "net": net})
+
+
+@app.route("/api/collector/status")
+def api_collector_status():
+    """حالة محرك الفحص المستقل (للوحة والمراقبة الخارجية)."""
+    payload = collector_payload(COLLECTOR_SERVICE)
+    if PING_TRACKER is not None:
+        with LOCK:
+            names = list(DEVS)
+        payload["failures"] = {name: PING_TRACKER.failures(name) for name in names}
+    return jsonify(payload)
 
 
 FAVICON = (
@@ -4218,6 +4313,7 @@ h2 .muted{font-weight:400}
         <label>فحص كل كم ثانية<input id="s-interval" type="number" min="2" max="3600"></label>
         <label>حد الفشل قبل اعتبار الجهاز متوقفاً<input id="s-thresh" type="number" min="1" max="50"></label>
         <label>عدد الفحوصات المتوازية<input id="s-workers" type="number" min="1" max="512"></label>
+        <label>مهلة الفحص الواحد (ثانية)<input id="s-timeout" type="number" min="0.5" max="30" step="0.5"></label>
         <label>الاحتفاظ بالأحداث (أيام)<input id="s-retention" type="number" min="1" max="3650"></label>
         <label>ساعة التقرير اليومي (0-23، فارغ = إلغاء)<input id="s-heartbeat" type="number" min="0" max="23" placeholder="8"></label>
         <label>تحديث اللوحة كل كم ثانية<input id="s-live" type="number" min="2" max="120"></label>
@@ -4314,9 +4410,15 @@ h2 .muted{font-weight:400}
       </label>
       <div class="grid2">
         <label>فترة العينة (ثانية)<input id="m-seconds" type="number" min="10" max="86400"></label>
-        <label>مدة الاحتفاظ (يوم)<input id="m-days" type="number" min="1" max="3650"></label>
+        <label>الاحتفاظ بالتفاصيل (أيام)<input id="m-days" type="number" min="1" max="3650"></label>
+        <label>الاحتفاظ بالمتوسطات الساعية (أيام)<input id="m-rollup-days" type="number" min="1" max="3650"></label>
       </div>
-      <div class="hint">تُحفظ نقطة لكل جهاز (ping + SNMP) وتُستخدم في تقارير التوفر ورسوم التفاصيل والتصدير إلى CSV.</div>
+      <label class="checks" style="color:var(--tx);font-size:13.5px">
+        <span style="display:flex;align-items:center;gap:6px">
+          <input type="checkbox" id="m-rollup"> ضغط القديم إلى متوسطات بالساعة
+        </span>
+      </label>
+      <div class="hint">تُحفظ نقطة لكل جهاز (ping + SNMP). مع التفعيل تُبقى التفاصيل ٧ أيام كحد أقصى، وتُحفظ المتوسطات الساعية أطول لتقارير ٣٠/٩٠ يوماً.</div>
     </div>
 
     <div class="sect">
@@ -5301,6 +5403,7 @@ async function openSettings(){
     $("s-interval").value = m.check_interval ?? "";
     $("s-thresh").value = m.fail_threshold ?? "";
     $("s-workers").value = m.workers ?? "";
+    $("s-timeout").value = m.check_timeout_seconds ?? 3;
     $("s-retention").value = m.events_retention_days ?? "";
     $("s-heartbeat").value = m.heartbeat_hour == null ? "" : m.heartbeat_hour;
     $("s-live").value = (j.dashboard && j.dashboard.live_seconds) || "";
@@ -5354,7 +5457,9 @@ async function openSettings(){
     const mt = j.metrics || {};
     $("m-enabled").checked = mt.enabled !== false;
     $("m-seconds").value = mt.sample_seconds ?? 60;
-    $("m-days").value = mt.keep_days ?? 30;
+    $("m-days").value = mt.keep_days ?? 7;
+    $("m-rollup").checked = mt.rollup_enabled !== false;
+    $("m-rollup-days").value = mt.rollup_keep_days ?? 90;
     const em = j.email || {};
     $("e-enabled").checked = !!em.enabled;
     $("e-host").value = em.host || "";
@@ -5394,6 +5499,7 @@ async function saveSettings(ev){
       check_interval: Number($("s-interval").value) || 10,
       fail_threshold: Number($("s-thresh").value) || 3,
       workers: Number($("s-workers").value) || 100,
+      check_timeout_seconds: Number($("s-timeout").value) || 3,
       events_retention_days: Number($("s-retention").value) || 30,
       heartbeat_hour: hb === "" ? null : Number(hb)
     },
@@ -5438,7 +5544,9 @@ async function saveSettings(ev){
     metrics: {
       enabled: $("m-enabled").checked,
       sample_seconds: Number($("m-seconds").value) || 60,
-      keep_days: Number($("m-days").value) || 30
+      keep_days: Number($("m-days").value) || 7,
+      rollup_enabled: $("m-rollup").checked,
+      rollup_keep_days: Number($("m-rollup-days").value) || 90
     },
     email: {
       enabled: $("e-enabled").checked,
@@ -7426,6 +7534,7 @@ def render_config(cfg):
         f"check_interval: {cfg['check_interval']}     # فحص كل كم ثانية",
         f"fail_threshold: {cfg['fail_threshold']}      # عدد الفشل المتتالي قبل اعتبار الجهاز متوقفاً",
         f"workers: {cfg['workers']}           # عدد الفحوصات المتوازية",
+        f"check_timeout_seconds: {cfg['check_timeout_seconds']}    # مهلة الفحص الواحد",
         f"events_retention_days: {cfg['events_retention_days']}   # حذف الأحداث الأقدم من هذا العدد من الأيام",
         "",
         "dashboard:",
@@ -7457,7 +7566,9 @@ def render_config(cfg):
         "metrics:",
         f"  enabled: {str(cfg['metrics']['enabled']).lower()}",
         f"  sample_seconds: {cfg['metrics']['sample_seconds']}   # كل كم ثانية تُحفظ نقطة قياس لكل جهاز",
-        f"  keep_days: {cfg['metrics']['keep_days']}   # مدة الاحتفاظ بالقياسات",
+        f"  keep_days: {cfg['metrics']['keep_days']}   # مدة الاحتفاظ بالتفاصيل (أيام)",
+        f"  rollup_enabled: {str(cfg['metrics']['rollup_enabled']).lower()}",
+        f"  rollup_keep_days: {cfg['metrics']['rollup_keep_days']}   # مدة الاحتفاظ بالمتوسطات الساعية",
         "",
         "# قاعدة البيانات والنسخ الاحتياطي المحلي المجاني",
         "database:",
@@ -7734,6 +7845,7 @@ def cmd_check():
     devs = load_devices()
     print(f"  devices.csv: {len(devs)} جهاز")
     print(f"  فترة الفحص: {INTERVAL} ثانية | حد الفشل: {THRESH} | العمال: {WORKERS}")
+    print(f"  مهلة الفحص: {PROBE_TIMEOUT} ثانية | تفاصيل القياسات: {METRICS_KEEP_DAYS} يوم")
     print(f"  الاحتفاظ بالأحداث: {EVENTS_KEEP_DAYS} يوم")
     print(f"  تيليجرام: {'مفعّل (' + str(len(CHATS)) + ' محادثة)' if TG_ON else 'غير مفعّل'}")
     print(f"  كلمة مرور اللوحة: {'مفعّلة' if DASH_PW else 'غير مفعّلة (تحذير)'}")
@@ -7766,12 +7878,16 @@ def cmd_check():
         print("  قاعدة البيانات: تعمل")
     except Exception as e:
         print(f"  قاعدة البيانات: خطأ — {e}")
-    for name, ip in (("الراوتر", next((d["ip"] for d in devs.values() if d["kind"] == "router"), None)),
-                     ("الإنترنت", next((d["ip"] for d in devs.values() if d["kind"] == "internet"), None))):
-        if not ip:
-            continue
-        ok, rtt = ping(ip)
-        print(f"  فحص {name} ({ip}): " + (f"يعمل ({rtt:.0f} ms)" if ok else "لا يستجيب"))
+    checks = (("الراوتر", next((d["ip"] for d in devs.values() if d["kind"] == "router"), None)),
+              ("الإنترنت", next((d["ip"] for d in devs.values() if d["kind"] == "internet"), None)))
+    checks = [(label, ip) for label, ip in checks if ip]
+    if checks:
+        results = ProbeScheduler(PingProbe(timeout=PROBE_TIMEOUT),
+                                 timeout=PROBE_TIMEOUT).run(as_targets(checks))
+        for (label, ip), (_name, result) in zip(checks, results):
+            print(f"  فحص {label} ({ip}): " +
+                  (f"يعمل ({result.latency_ms:.0f} ms)" if result.ok
+                   else f"لا يستجيب ({result.error or 'فشل'} )"))
     print(f"  عناوين هذا السيرفر: {', '.join(lan_ips()) or 'غير معروفة'}")
     print("إذا كانت أجهزة الشبكة لا تستجيب بينما الراوتر يعمل، تأكد أن نبض يعمل على جهاز داخل نفس الشبكة.")
 
@@ -7826,6 +7942,35 @@ def cmd_db_health():
     return 0 if h["ok"] else 1
 
 
+def _serve_web_once():
+    """تشغيل خادم الويب دون معرفة بقية الخدمات."""
+    try:
+        from waitress import serve
+    except ImportError:
+        app.run(host=DASH_HOST, port=DASH_PORT, threaded=True, use_reloader=False)
+    else:
+        serve(app, host=DASH_HOST, port=DASH_PORT, threads=12)
+
+
+def web_supervisor():
+    """يعيد تشغيل اللوحة عند خطأ غير متوقع دون إيقاف Collector والتنبيهات."""
+    restarts = 0
+    while True:
+        try:
+            _serve_web_once()
+            return
+        except OSError as e:  # منفذ مشغول أو عنوان غير صالح — لا داعي لإعادة المحاولة
+            log(f"تعذر تشغيل اللوحة على المنفذ {DASH_PORT}: {e}")
+            return
+        except Exception as e:
+            restarts += 1
+            log(f"خطأ غير متوقع في اللوحة ({restarts}): {e} — إعادة التشغيل")
+            if restarts >= 10:
+                log("تجاوزت عدد محاولات إعادة تشغيل اللوحة؛ أوقف الخدمة ريثما يُراجع السجل.")
+                return
+            time.sleep(2)
+
+
 def main():
     if "--setup" in sys.argv:
         return cmd_setup()
@@ -7871,18 +8016,13 @@ def main():
     log(f"لوحة التحكم: http://localhost:{DASH_PORT}")
     for ip in lan_ips():
         log(f"              http://{ip}:{DASH_PORT}")
-    try:
-        from waitress import serve
-    except ImportError:
+    web = threading.Thread(target=web_supervisor, daemon=False, name="web")
+    web.start()
+    while web.is_alive():
         try:
-            app.run(host=DASH_HOST, port=DASH_PORT, threaded=True)
-        except OSError as e:
-            log(f"تعذر تشغيل اللوحة على المنفذ {DASH_PORT}: {e}")
-    else:
-        try:
-            serve(app, host=DASH_HOST, port=DASH_PORT, threads=12)
-        except OSError as e:
-            log(f"تعذر تشغيل اللوحة على المنفذ {DASH_PORT}: {e}")
+            web.join(1)
+        except KeyboardInterrupt:
+            break
 
 
 if __name__ == "__main__":
