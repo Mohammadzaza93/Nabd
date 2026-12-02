@@ -40,7 +40,21 @@ jobs:
         run: python tests/test_docker_entrypoint.py
 
       - name: Architecture test (probes, scheduler, alerts, retention)
-        run: python tests/test_architecture.py
+        run: |
+          set +e
+          python tests/test_architecture.py > architecture.log 2>&1
+          code=$?
+          set -e
+          tail -n 50 architecture.log
+          if [ "$code" -ne 0 ]; then
+            {
+              echo "### Architecture test failure"
+              echo '```'
+              tail -n 50 architecture.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$code"
 
       - name: Reports and metrics test (SQLite)
         run: |

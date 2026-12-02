@@ -49,12 +49,16 @@ def test_scheduler_parallelism_and_timeout():
     elapsed = time.monotonic() - started
     assert len(results) == 12
     assert all(result.ok for _, result in results)
+    # التوازي يُثبت بعدّ الفحوصات المتزامنة فعلياً، لا بزمن حائط قد يتأثر بحمل المُشغّل.
     assert probe.peak == 6, probe.peak
-    assert elapsed < 0.35, elapsed
+    assert elapsed < 2.0, elapsed
 
     slow = FakeProbe(delay=2.0)
+    started = time.monotonic()
     results = ProbeScheduler(slow, max_workers=2, timeout=0.1).run(targets[:2])
+    elapsed = time.monotonic() - started
     assert all(not result.ok for _, result in results)
+    assert elapsed < 1.0, elapsed
     print("OK: scheduler runs in parallel and enforces per-probe timeout")
 
 
