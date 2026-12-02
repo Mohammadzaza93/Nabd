@@ -44,6 +44,7 @@ jobs:
 
       - name: Reports and metrics test (SQLite)
         run: |
+          cp config.example.yaml config.yaml
           cp devices.example.csv devices.csv
           python tests/test_metrics.py
 
