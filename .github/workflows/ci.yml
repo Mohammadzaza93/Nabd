@@ -46,7 +46,20 @@ jobs:
         run: |
           cp config.example.yaml config.yaml
           cp devices.example.csv devices.csv
-          python tests/test_metrics.py
+          set +e
+          python tests/test_metrics.py > metrics.log 2>&1
+          code=$?
+          set -e
+          tail -n 50 metrics.log
+          if [ "$code" -ne 0 ]; then
+            {
+              echo "### Reports test failure"
+              echo '```'
+              tail -n 50 metrics.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$code"
 
       - name: Validate compose files
         run: |
