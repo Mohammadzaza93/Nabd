@@ -38,7 +38,8 @@ def main():
         print("PUT /api/settings ->", r.status_code, r.get_json()["message"])
 
         g = c.get("/api/settings").get_json()
-        assert g["snmp"]["community"] == "verifycomm", g["snmp"]
+        assert g["snmp"].get("has_community") is True, g["snmp"]
+        assert "community" not in g["snmp"], g["snmp"]
         assert g["snmp"]["poll_seconds"] == 90, g["snmp"]
         assert g["snmp"]["cpu_warn"] == 80, g["snmp"]
         assert g["snmp"]["sfp_rx_min"] == -19.5, g["snmp"]
@@ -77,13 +78,24 @@ def main():
         print("رفض بريد مفعّل بلا خادم/مستلم ->", bad.status_code,
               bad.get_json()["error"])
 
-        bad2 = c.put("/api/settings", json={"snmp": {"community": "  "}})
-        assert bad2.status_code == 400, (bad2.status_code, bad2.get_data(as_text=True))
-        print("رفض community فارغ ->", bad2.status_code, bad2.get_json()["error"])
+        keep = c.put("/api/settings", json={"snmp": {"community": "  "}})
+        assert keep.status_code == 200, (keep.status_code, keep.get_data(as_text=True))
+        g2 = c.get("/api/settings").get_json()
+        assert g2["snmp"].get("has_community") is True, g2["snmp"]
+        with open(nabd.CONFIG_PATH, encoding="utf-8") as f:
+            raw2 = yaml.safe_load(f) or {}
+        assert raw2["snmp"]["community"] == "verifycomm", raw2.get("snmp")
+        print("community فارغ -> لا تغيير", keep.status_code)
 
         bad3 = c.put("/api/settings", json={"webhook": {"url": "ftp://example.com"}})
         assert bad3.status_code == 400, (bad3.status_code, bad3.get_data(as_text=True))
         print("رفض رابط Webhook غير صالح ->", bad3.status_code, bad3.get_json()["error"])
+
+        reb = c.get("/api/settings", headers={"Host": "evil.example"})
+        assert reb.status_code == 421, (reb.status_code, reb.get_data(as_text=True))
+        ok_host = c.get("/api/settings", headers={"Host": "localhost"})
+        assert ok_host.status_code == 200, (ok_host.status_code, ok_host.get_data(as_text=True))
+        print("رفض Host غير موثوق ->", reb.status_code)
         print("OK: settings snmp/email/notifications persist")
     finally:
         shutil.copy2(bak, nabd.CONFIG_PATH)

@@ -46,6 +46,10 @@ def prepare(app=APP, data=None):
         # pg_ctl الخاص بالتثبيت المحلي غير قابل للتطبيق هنا.
         pg["watchdog"] = False
 
+        # الحاوية تحتاج الاستماع على كل الواجهات؛ الحماية تتم بكلمة مرور/بيئة.
+        dash = cfg.setdefault("dashboard", {})
+        dash["host"] = "0.0.0.0"
+
         cfg_path.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False),
                             encoding="utf-8")
 

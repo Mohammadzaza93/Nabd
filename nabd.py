@@ -153,7 +153,7 @@ if HB_HOUR is not None:
 
 DASH = CFG.get("dashboard") or {}
 DASH_PW = os.environ.get("NABD_DASH_PASSWORD", "") or str(DASH.get("password") or "")
-DASH_HOST = str(DASH.get("host") or "0.0.0.0")
+DASH_HOST = str(DASH.get("host") or "127.0.0.1")
 DASH_PORT = _as_int(DASH.get("port", 8080), 8080, 1)
 LIVE_SECONDS = _as_int(DASH.get("live_seconds", 5), 5, 2)
 # حماية اللوحة من تخمين كلمة المرور: حظر مؤقت لكل عنوان IP بعد محاولات فاشلة
@@ -246,7 +246,7 @@ def _normalize_config(cfg):
 
     dash = cfg.get("dashboard") or {}
     cfg["dashboard"] = dash
-    dash["host"] = str(dash.get("host") or "0.0.0.0")
+    dash["host"] = str(dash.get("host") or "127.0.0.1")
     dash["port"] = _as_int(dash.get("port", 8080), 8080, 1)
     dash["password"] = str(dash.get("password") or "")
     dash["live_seconds"] = _as_int(dash.get("live_seconds", 5), 5, 2)
@@ -404,7 +404,7 @@ def apply_runtime_config(cfg):
     HB_HOUR = cfg["heartbeat_hour"]
     dash = cfg["dashboard"]
     DASH_PW = os.environ.get("NABD_DASH_PASSWORD", "") or str(dash.get("password") or "")
-    DASH_HOST = str(dash.get("host") or "0.0.0.0")
+    DASH_HOST = str(dash.get("host") or "127.0.0.1")
     DASH_PORT = _as_int(dash.get("port", 8080), 8080, 1)
     AUTH_MAX_FAILS = _as_int(dash.get("auth_max_fails", 6), 6, 3)
     AUTH_BLOCK_SECONDS = _as_int(dash.get("auth_block_seconds", 300), 300, 30)
@@ -2472,10 +2472,32 @@ def _rate_limit_reply(rec):
                     {"Retry-After": str(left)})
 
 
+def _trusted_request_host():
+    """يمنع هجمات DNS rebinding بقبول أسماء المضيف المعروفة فقط."""
+    host = (request.host or "").strip().lower()
+    if host.startswith("[") and "]" in host:
+        name = host[1:host.index("]")]
+    else:
+        name = host.rsplit(":", 1)[0] if ":" in host else host
+    if not name:
+        return False
+    allowed = {"localhost", "127.0.0.1", "::1"}
+    cfg_host = str((CFG.get("dashboard") or {}).get("host") or DASH_HOST or "").strip().lower()
+    if cfg_host and cfg_host not in ("0.0.0.0", "::", "*"):
+        allowed.add(cfg_host)
+    try:
+        allowed.update(lan_ips())
+    except Exception:
+        pass
+    return name in allowed
+
+
 @app.before_request
 def _auth():
     if request.endpoint in ("healthz", "favicon"):
         return None
+    if not _trusted_request_host():
+        return Response("اسم المضيف غير مسموح به", 421)
     if not DASH_PW:
         return None
     ip = request.remote_addr or "-"
@@ -2822,7 +2844,7 @@ def api_settings():
             },
             "snmp": {
                 "enabled": bool(cfg["snmp"]["enabled"]),
-                "community": cfg["snmp"]["community"],
+                "has_community": bool(cfg["snmp"]["community"]),
                 "port": cfg["snmp"]["port"],
                 "timeout": cfg["snmp"]["timeout"],
                 "retries": cfg["snmp"]["retries"],
@@ -2947,7 +2969,7 @@ def api_settings():
 
     dash_in = data.get("dashboard") or {}
     if "host" in dash_in:
-        host = str(dash_in.get("host") or "0.0.0.0").strip() or "0.0.0.0"
+        host = str(dash_in.get("host") or "127.0.0.1").strip() or "127.0.0.1"
         if len(host) > 64:
             return jsonify({"ok": False, "error": "عنوان الاستماع طويل جداً"}), 400
         cfg["dashboard"]["host"] = host
@@ -2974,11 +2996,11 @@ def api_settings():
         sn["enabled"] = bool(snmp_in["enabled"])
     if "community" in snmp_in:
         community = str(snmp_in.get("community") or "").strip()
-        if not community:
-            return jsonify({"ok": False, "error": "اكتب اسم مجتمع SNMP (community)"}), 400
-        if len(community) > 64:
-            return jsonify({"ok": False, "error": "اسم مجتمع SNMP طويل جداً"}), 400
-        sn["community"] = community
+        if community:
+            if len(community) > 64:
+                return jsonify({"ok": False, "error": "اسم مجتمع SNMP طويل جداً"}), 400
+            sn["community"] = community
+        # قيمة فارغة تعني "لا تغيّر المجتمع الحالي" حتى لا نكشفه أو نمسحه سهواً.
     if "port" in snmp_in:
         sn["port"] = _as_int(snmp_in.get("port", sn["port"]), sn["port"], 1)
     if "timeout" in snmp_in:
@@ -4379,7 +4401,7 @@ h2 .muted{font-weight:400}
         </span>
       </label>
       <div class="grid2">
-        <label>مجتمع SNMP (community)<input id="s-snmp-community" autocomplete="off" placeholder="public"></label>
+        <label>مجتمع SNMP (community)<input id="s-snmp-community" autocomplete="off" placeholder="محفوظ — اكتب قيمة جديدة لتغييره"></label>
         <label>منفذ SNMP<input id="s-snmp-port" type="number" min="1" max="65535"></label>
         <label>فترة الاستعلام (ثانية)<input id="s-snmp-poll" type="number" min="10" max="3600"></label>
         <label>المهلة (ثانية)<input id="s-snmp-timeout" type="number" min="0.2" max="15" step="0.1"></label>
@@ -5437,7 +5459,11 @@ async function openSettings(){
 
     const sn = j.snmp || {};
     $("s-snmp-on").checked = sn.enabled !== false;
-    $("s-snmp-community").value = sn.community || "";
+    const comm = $("s-snmp-community");
+    comm.value = sn.community || "";
+    comm.placeholder = sn.has_community
+      ? "محفوظ — اتركه فارغاً للإبقاء عليه"
+      : "public";
     $("s-snmp-port").value = sn.port ?? 161;
     $("s-snmp-poll").value = sn.poll_seconds ?? 60;
     $("s-snmp-timeout").value = sn.timeout ?? 1.5;
@@ -5494,6 +5520,7 @@ async function saveSettings(ev){
   btn.disabled = true;
   msg("s-msg", "جارٍ الحفظ…");
   const hb = $("s-heartbeat").value.trim();
+  const snmpCommunity = $("s-snmp-community").value.trim();
   const body = {
     monitor: {
       check_interval: Number($("s-interval").value) || 10,
@@ -5529,7 +5556,6 @@ async function saveSettings(ev){
     },
     snmp: {
       enabled: $("s-snmp-on").checked,
-      community: $("s-snmp-community").value.trim() || "public",
       port: Number($("s-snmp-port").value) || 161,
       poll_seconds: Number($("s-snmp-poll").value) || 60,
       timeout: Number($("s-snmp-timeout").value) || 1.5,
@@ -5567,6 +5593,7 @@ async function saveSettings(ev){
       kinds: Array.from($("w-kinds").selectedOptions).map(o => o.value)
     }
   };
+  if (snmpCommunity) body.snmp.community = snmpCommunity;
   for (const [k, id] of Object.entries(NOTIF_IDS)) body.notifications[k] = $(id).checked;
   try {
     const r = await fetch("/api/settings", {
