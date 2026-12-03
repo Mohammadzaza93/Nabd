@@ -1,7 +1,7 @@
 # نبض بحاوية واحدة بلا PostgreSQL — مناسب للاختبار أو جهاز واحد.
 # التشغيل: docker compose -f docker-compose.sqlite.yml up -d --build
-# لا يحتاج ملف .env وكل البيانات (config.yaml + devices.csv + nabd.db + backups)
-# تبقى في مجلد دائم واحد.
+# يتطلب NABD_DASH_PASSWORD (في .env أو متغير بيئة). كل البيانات
+# (config.yaml + devices.csv + nabd.db + backups) تبقى في مجلد دائم واحد.
 services:
   nabd:
     build: .
@@ -11,7 +11,8 @@ services:
     environment:
       NABD_SEED_DB_DRIVER: sqlite
       NABD_TELEGRAM_TOKEN: ${NABD_TELEGRAM_TOKEN:-}
-      NABD_DASH_PASSWORD: ${NABD_DASH_PASSWORD:-}
+      NABD_DASH_PASSWORD: ${NABD_DASH_PASSWORD:?Set NABD_DASH_PASSWORD in .env}
+      NABD_ALLOWED_HOSTS: ${NABD_ALLOWED_HOSTS:-}
       NABD_SMTP_PASSWORD: ${NABD_SMTP_PASSWORD:-}
     volumes:
       - nabdsqlite:/data

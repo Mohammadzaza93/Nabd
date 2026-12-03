@@ -75,7 +75,16 @@ jobs:
           fi
           exit "$code"
 
+      - name: SNMP polling and alerts test
+        run: python tests/test_poll.py
+
+      - name: Settings save and host check test
+        run: python tests/test_settings_save.py
+
+      - name: Webhook test
+        run: python tests/test_webhook.py
+
       - name: Validate compose files
         run: |
-          POSTGRES_PASSWORD=ci-test docker compose config --quiet
-          docker compose -f docker-compose.sqlite.yml config --quiet
+          POSTGRES_PASSWORD=ci-test NABD_DASH_PASSWORD=ci-test docker compose config --quiet
+          NABD_DASH_PASSWORD=ci-test docker compose -f docker-compose.sqlite.yml config --quiet

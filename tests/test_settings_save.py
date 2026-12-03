@@ -96,6 +96,17 @@ def main():
         ok_host = c.get("/api/settings", headers={"Host": "localhost"})
         assert ok_host.status_code == 200, (ok_host.status_code, ok_host.get_data(as_text=True))
         print("رفض Host غير موثوق ->", reb.status_code)
+
+        for host in ("192.168.1.50:8080", "[fd00::5]:8080"):
+            lan = c.get("/api/settings", headers={"Host": host})
+            assert lan.status_code == 200, (host, lan.status_code)
+        os.environ["NABD_ALLOWED_HOSTS"] = "nabd.local, monitor.example.com"
+        try:
+            named = c.get("/api/settings", headers={"Host": "nabd.local:8080"})
+            assert named.status_code == 200, named.status_code
+        finally:
+            del os.environ["NABD_ALLOWED_HOSTS"]
+        print("قبول عناوين IP والأسماء المضافة")
         print("OK: settings snmp/email/notifications persist")
     finally:
         shutil.copy2(bak, nabd.CONFIG_PATH)

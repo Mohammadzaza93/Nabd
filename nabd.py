@@ -1158,6 +1158,9 @@ def update_device(old_name, data):
                 raise ValueError("يوجد جهاز آخر بهذا الاسم")
             if (r.get("ip") or "").strip() == row["ip"]:
                 raise ValueError(f"العنوان مستخدم بالفعل للجهاز {(r.get('name') or '').strip()}")
+        # اللوحة لا تستلم المجتمع المحفوظ، فالحقل الفارغ يعني «لا تغيّر»
+        if not row["snmp_community"] and not data.get("clear_snmp_community"):
+            row["snmp_community"] = (rows[idx].get("snmp_community") or "").strip()
         merged = dict(rows[idx])
         merged.update(row)
         rows[idx] = merged
@@ -1169,7 +1172,8 @@ def update_device(old_name, data):
     with LOCK:
         old = DEVS.pop(old_name, None)
         if old and old_name == row["name"] and old["ip"] == row["ip"]:
-            old.update({k: row[k] for k in ("kind", "parent", "group")})
+            old.update({k: row[k] for k in ("kind", "parent", "group", "snmp",
+                                            "snmp_community", "profile")})
             old["limits"] = dev_settings(row)
             DEVS[row["name"]] = old
         else:
@@ -2481,14 +2485,18 @@ def _trusted_request_host():
         name = host.rsplit(":", 1)[0] if ":" in host else host
     if not name:
         return False
-    allowed = {"localhost", "127.0.0.1", "::1"}
-    cfg_host = str((CFG.get("dashboard") or {}).get("host") or DASH_HOST or "").strip().lower()
-    if cfg_host and cfg_host not in ("0.0.0.0", "::", "*"):
-        allowed.add(cfg_host)
+    # هجوم DNS rebinding يحتاج اسم نطاق، لذلك أي عنوان IP مباشر آمن. هذا يشمل
+    # عنوان المضيف خلف Docker أو NAT الذي لا تستطيع الحاوية اكتشافه بنفسها.
     try:
-        allowed.update(lan_ips())
-    except Exception:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
         pass
+    allowed = {"localhost", socket.gethostname().lower()}
+    allowed.add(str((CFG.get("dashboard") or {}).get("host") or "").strip().lower())
+    # أسماء إضافية (نطاق خلف وكيل، اسم mDNS…) مفصولة بفواصل
+    allowed.update(h.strip().lower() for h in
+                   os.environ.get("NABD_ALLOWED_HOSTS", "").split(","))
     return name in allowed
 
 
@@ -2555,7 +2563,8 @@ def api_status():
         devs = [
             {k: d[k] for k in ("name", "ip", "kind", "group", "parent", "eff", "rtt",
                                "since", "last_ok", "down_at", "ports", "ports_at",
-                               "snmp", "snmp_community", "profile", "limits")}
+                               "snmp", "profile", "limits")}
+            | {"has_snmp_community": bool(d["snmp_community"])}
             for d in DEVS.values()
         ]
         net = {k: NET[k] for k in ("state", "since", "down_at", "probes", "probes_up", "ready")}
@@ -2794,6 +2803,7 @@ def api_change_device(name):
     except Exception as e:
         log(f"خطأ في تعديل جهاز: {e}")
         return jsonify({"ok": False, "error": "تعذر حفظ التعديل"}), 500
+    row = {k: v for k, v in row.items() if k != "snmp_community"}
     log(f"عُدّل جهاز من اللوحة: {name} → {row['name']} ({row['ip']})")
     return jsonify({"ok": True, "device": row})
 
@@ -4291,6 +4301,7 @@ h2 .muted{font-weight:400}
       </label>
     </div>
     <label>مجتمع SNMP خاص بهذا الجهاز (اختياري)<input id="f-community" maxlength="64" autocomplete="off" placeholder="اتركه فارغاً لاستخدام المجتمع العام"></label>
+    <div id="f-community-clear-row" hidden><div class="checks"><label><input id="f-community-clear" type="checkbox"> حذف المجتمع الخاص واستخدام العام</label></div></div>
     <details id="f-limits-box">
       <summary>عتبات التنبيه لهذا الجهاز (اختياري)</summary>
       <div class="grid2">
@@ -5103,7 +5114,13 @@ function openForm(dev){
   $("f-parent").value = dev ? (dev.parent || "") : "";
   $("f-snmp").value = dev ? (dev.snmp || "auto") : "auto";
   $("f-profile").value = dev ? (dev.profile || "auto") : "auto";
-  $("f-community").value = dev ? (dev.snmp_community || "") : "";
+  $("f-community").value = "";
+  const savedComm = !!(dev && dev.has_snmp_community);
+  $("f-community").placeholder = savedComm
+    ? "محفوظ — اتركه فارغاً للإبقاء عليه"
+    : "اتركه فارغاً لاستخدام المجتمع العام";
+  $("f-community-clear").checked = false;
+  $("f-community-clear-row").hidden = !savedComm;
   const lim = (dev && dev.limits) || {};
   $("f-cpu-warn").value = lim.cpu_warn ?? "";
   $("f-mem-warn").value = lim.mem_warn ?? "";
@@ -5128,6 +5145,7 @@ async function saveDevice(ev){
     snmp: $("f-snmp").value,
     profile: $("f-profile").value,
     snmp_community: $("f-community").value.trim(),
+    clear_snmp_community: $("f-community-clear").checked,
     cpu_warn: $("f-cpu-warn").value.trim(),
     mem_warn: $("f-mem-warn").value.trim(),
     rtt_warn: $("f-rtt-warn").value.trim(),

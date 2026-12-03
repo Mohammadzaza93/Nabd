@@ -94,6 +94,24 @@ try:
     assert next(x for x in rows if x["name"] == "OLD-Router")["cpu_warn"] == ""
     print("OK: new CSV columns added, old rows kept blank (compatible)")
 
+    # المجتمع الخاص لا يُرسل للمتصفح، والحقل الفارغ عند التعديل لا يمسحه
+    def edit(**extra):
+        res = client.put("/api/devices/NEW-SW", json=dict(base, **extra), headers=headers)
+        assert res.status_code == 200, (res.status_code, res.data)
+        assert b"s3cretcomm" not in res.data, res.data
+        saved = next(x for x in nabd._read_csv_rows()[0] if x["name"] == "NEW-SW")
+        assert nabd.DEVS["NEW-SW"]["snmp_community"] == saved["snmp_community"]
+        return saved["snmp_community"]
+
+    assert edit(snmp_community="s3cretcomm") == "s3cretcomm"
+    res = client.get("/api/status")
+    assert b"s3cretcomm" not in res.data
+    shown = next(x for x in res.get_json()["devices"] if x["name"] == "NEW-SW")
+    assert shown["has_snmp_community"] is True and "snmp_community" not in shown
+    assert edit(snmp_community="") == "s3cretcomm"
+    assert edit(clear_snmp_community=True) == ""
+    print("OK: device community hidden, kept on blank edit, clearable")
+
     with nabd.LOCK:
         d = nabd.DEVS["NEW-SW"]
         d["eff"] = "up"

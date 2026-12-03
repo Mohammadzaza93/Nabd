@@ -1,5 +1,5 @@
 # نبض — نشر جاهز: تطبيق عربي + PostgreSQL مجاني + نسخ احتياطية محلية
-# انسخ .env.example إلى .env وغيّر POSTGRES_PASSWORD قبل أول تشغيل.
+# انسخ .env.example إلى .env وعيّن POSTGRES_PASSWORD و NABD_DASH_PASSWORD قبل أول تشغيل.
 services:
   db:
     image: postgres:15-alpine
@@ -36,7 +36,8 @@ services:
       NABD_SEED_PG_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       # أسرار اختيارية مدعومة أصلاً في نبض (لا تُكتب في config.yaml)
       NABD_TELEGRAM_TOKEN: ${NABD_TELEGRAM_TOKEN:-}
-      NABD_DASH_PASSWORD: ${NABD_DASH_PASSWORD:-}
+      NABD_DASH_PASSWORD: ${NABD_DASH_PASSWORD:?Set NABD_DASH_PASSWORD in .env}
+      NABD_ALLOWED_HOSTS: ${NABD_ALLOWED_HOSTS:-}
       NABD_SMTP_PASSWORD: ${NABD_SMTP_PASSWORD:-}
     volumes:
       # config.yaml + devices.csv + nabd.db + backups/
