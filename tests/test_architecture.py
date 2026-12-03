@@ -6,6 +6,7 @@ import asyncio
 import os
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -15,6 +16,7 @@ from backend.core.alerts import FailureTracker  # noqa: E402
 from backend.storage.retention import RetentionPolicy  # noqa: E402
 from backend.storage.time_series import SampleStore  # noqa: E402
 from collector.probes.base import BaseProbe, ProbeResult  # noqa: E402
+from collector.probes.ping import PingProbe  # noqa: E402
 from collector.publisher import ResultPublisher  # noqa: E402
 from collector.scheduler import ProbeScheduler, ScheduledTarget  # noqa: E402
 from db import Database  # noqa: E402
@@ -39,6 +41,52 @@ class FakeProbe(BaseProbe):
             return ProbeResult.failure(target, "فشل مقصود")
         return ProbeResult(target=target, status="up", latency_ms=12.0,
                            metrics={"target": target})
+
+
+class FakePingProbe(PingProbe):
+    """عملية بايثون تحاكي ping، لاختبار الفحص دون الاعتماد على ICMP الحقيقي."""
+
+    SCRIPT = (
+        "import sys,time\n"
+        "target=sys.argv[1]\n"
+        "if target.startswith('slow'):\n"
+        "    time.sleep(10)\n"
+        "sys.stdout.write('Reply from 127.0.0.1: bytes=32 time=1.2 ms TTL=64\\n')\n"
+    )
+
+    def _command(self, target):
+        return [sys.executable, "-c", self.SCRIPT, target]
+
+
+def test_ping_does_not_wait_behind_busy_threadpool():
+    """يمنع تكرار خلل: مهلة الفحص تبدأ قبل أن يحصل الجهاز على خيط فحص."""
+    limit = min(32, (os.cpu_count() or 1) + 4)
+    release = threading.Event()
+
+    def blocker():
+        release.wait(timeout=20)
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        blockers = [loop.run_in_executor(None, blocker) for _ in range(limit)]
+        try:
+            probe = FakePingProbe(timeout=2.0)
+            targets = (
+                [ScheduledTarget.of(f"fast{i}", f"fast{i}") for i in range(12)]
+                + [ScheduledTarget.of(f"slow{i}", f"slow{i}") for i in range(12)]
+            )
+            results = await ProbeScheduler(
+                probe, max_workers=24, timeout=2.0).run_async(targets)
+            by_name = {name: result for name, result in results}
+            assert all(by_name[f"fast{i}"].ok for i in range(12)), \
+                "أجهزة سليمة ظهرت فاشلة بسبب انتظار مسبح الخيوط"
+            assert all(not by_name[f"slow{i}"].ok for i in range(12)), by_name
+        finally:
+            release.set()
+            await asyncio.gather(*blockers, return_exceptions=True)
+
+    asyncio.run(scenario())
+    print("OK: ping probes run outside the bounded default thread pool")
 
 
 def test_scheduler_parallelism_and_timeout():
@@ -118,6 +166,7 @@ def test_retention_and_batch_store():
 
 
 def main():
+    test_ping_does_not_wait_behind_busy_threadpool()
     test_scheduler_parallelism_and_timeout()
     test_failure_tracker_prevents_flapping()
     test_publisher_isolates_consumers()

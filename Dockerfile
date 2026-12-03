@@ -3,8 +3,9 @@ FROM python:3.11-slim
 
 # عميل PostgreSQL مطلوب لأخذ النسخ الاحتياطية واستعادتها داخل الحاوية
 # (pg_dump / psql). إصدار العميل يطابق إصدار خادم postgres:15 في compose.
+# iputils-ping ضروري لفحص ICMP؛ صورة slim لا تتضمن ping افتراضياً.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends postgresql-client \
+ && apt-get install -y --no-install-recommends postgresql-client iputils-ping \
  && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONUNBUFFERED=1 \
