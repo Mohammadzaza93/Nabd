@@ -71,7 +71,7 @@
 
 ## التشغيل السريع
 
-1. ثبّت Python 3.9 أو أحدث (أثناء التثبيت فعّل **Add Python to PATH**)، واستنسخ المستودع:
+1. ثبّت Python 3.10 أو أحدث (أثناء التثبيت فعّل **Add Python to PATH**)، واستنسخ المستودع:
 
    ```bat
    git clone https://github.com/Mohammadzaza93/Nabd.git
