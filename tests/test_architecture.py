@@ -70,13 +70,13 @@ def test_ping_does_not_wait_behind_busy_threadpool():
         loop = asyncio.get_running_loop()
         blockers = [loop.run_in_executor(None, blocker) for _ in range(limit)]
         try:
-            probe = FakePingProbe(timeout=2.0)
+            probe = FakePingProbe(timeout=0.5)
             targets = (
                 [ScheduledTarget.of(f"fast{i}", f"fast{i}") for i in range(12)]
                 + [ScheduledTarget.of(f"slow{i}", f"slow{i}") for i in range(12)]
             )
             results = await ProbeScheduler(
-                probe, max_workers=24, timeout=2.0).run_async(targets)
+                probe, max_workers=24, timeout=0.5).run_async(targets)
             by_name = {name: result for name, result in results}
             assert all(by_name[f"fast{i}"].ok for i in range(12)), \
                 "أجهزة سليمة ظهرت فاشلة بسبب انتظار مسبح الخيوط"
