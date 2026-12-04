@@ -2563,15 +2563,51 @@ def api_status():
         devs = [
             {k: d[k] for k in ("name", "ip", "kind", "group", "parent", "eff", "rtt",
                                "since", "last_ok", "down_at", "ports", "ports_at",
-                               "snmp", "profile", "limits")}
-            | {"has_snmp_community": bool(d["snmp_community"])}
+                               "snmp", "profile", "limits", "fails", "raw")}
+            | {"has_snmp_community": bool(d.get("snmp_community"))}
             for d in DEVS.values()
         ]
         net = {k: NET[k] for k in ("state", "since", "down_at", "probes", "probes_up", "ready")}
     maint = maintenance_map()
+    by_name = {d["name"]: d for d in devs}
     for d in devs:
         d["maint_until"] = maint.get(d["name"], 0)
         d["snmp_info"] = snmp_summary(d["name"])
+        parent = d.get("parent") or ""
+        blocked_by = ""
+        cur = parent
+        seen = set()
+        while cur and cur in by_name and cur not in seen:
+            seen.add(cur)
+            p = by_name[cur]
+            if p.get("raw") == "down" or p.get("eff") == "down":
+                blocked_by = cur
+                break
+            if p.get("eff") == "unreachable":
+                # تابع للأعلى حتى نجد السبب الأصلي
+                parent2 = p.get("parent") or ""
+                if not parent2:
+                    blocked_by = cur
+                    break
+            cur = p.get("parent") or ""
+        d["blocked_by"] = blocked_by if d["eff"] == "unreachable" else ""
+        if d["eff"] == "down":
+            d["reason"] = "لا يستجيب لفحص Ping"
+            if d.get("fails"):
+                d["reason"] += f" (فشل متتالٍ: {d['fails']})"
+            if d.get("down_at"):
+                d["down_since_seconds"] = max(0, int(time.time() - d["down_at"]))
+        elif d["eff"] == "unreachable":
+            d["reason"] = (f"لا يمكن الوصول — الجهاز الأعلى متوقف: {blocked_by}"
+                           if blocked_by else "لا يمكن الوصول — جهاز أعلى في المسار متوقف")
+        elif d["eff"] == "unknown":
+            d["reason"] = "بانتظار أول فحص"
+        else:
+            d["reason"] = "يستجيب بشكل طبيعي"
+            si = d.get("snmp_info") or {}
+            if si.get("ok") and si.get("sys_name"):
+                d["reason"] = f"يستجيب — SNMP: {si.get('sys_name')}"
+        d.pop("raw", None)
     snmp_list = [d["snmp_info"] for d in devs if d.get("snmp_info")]
     with SNMP_LOCK:
         snmp_poll = dict(SNMP_POLL_STATE)
@@ -4064,6 +4100,17 @@ h2 .muted{font-weight:400}
     <button id="add" class="btn" type="button">＋ إضافة جهاز</button>
     <input type="search" id="q" placeholder="بحث بالاسم أو العنوان أو المجموعة…" aria-label="بحث">
     <select id="group" aria-label="المجموعة"><option value="">كل المجموعات</option></select>
+    <select id="kindFilter" aria-label="النوع">
+      <option value="">كل الأنواع</option>
+      <option value="router">راوتر</option>
+      <option value="switch">سويتش</option>
+      <option value="ap">نقطة وصول</option>
+      <option value="server">سيرفر</option>
+      <option value="camera">كاميرا</option>
+      <option value="printer">طابعة</option>
+      <option value="isp">مزود/إنترنت</option>
+      <option value="device">جهاز</option>
+    </select>
     <select id="filter" aria-label="الحالة">
       <option value="all">كل الحالات</option>
       <option value="problems">المشاكل فقط</option>
@@ -4636,7 +4683,7 @@ const EVI = {down:"🔴", up:"🟢", unreachable:"🟠", new_device:"🆕", port
   custom_sensor:"📟", maintenance_on:"🛠", maintenance_off:"✅"};
 const SKEY = "nabd.ui.v2";
 
-const state = {q:"", group:"", filter:"all", sort:"status", paused:false,
+const state = {q:"", group:"", kindFilter:"", filter:"all", sort:"status", paused:false,
                data:null, timer:null, loading:false, groups:[], failed:false, editing:null,
                detailName:null, scanTimer:null, scanResults:[], settings:null,
                detailSnmp:null, detailTab:"system", detailSnmpAt:0, detailSnmpBusy:false,
@@ -4703,18 +4750,20 @@ function setError(msg){
 }
 function saveUi(){
   try { localStorage.setItem(SKEY, JSON.stringify({q:state.q, group:state.group,
-    filter:state.filter, sort:state.sort, view:state.view})); } catch (e) {}
+    kindFilter:state.kindFilter, filter:state.filter, sort:state.sort, view:state.view})); } catch (e) {}
 }
 function restoreUi(){
   try {
     const v = JSON.parse(localStorage.getItem(SKEY) || "{}");
     if (typeof v.q === "string") state.q = v.q;
     if (typeof v.group === "string") state.group = v.group;
+    if (typeof v.kindFilter === "string") state.kindFilter = v.kindFilter;
     if (typeof v.filter === "string") state.filter = v.filter;
     if (typeof v.sort === "string") state.sort = v.sort;
     if (VIEWS.includes(v.view)) state.view = v.view;
   } catch (e) {}
   $("q").value = state.q;
+  $("kindFilter").value = state.kindFilter;
   $("filter").value = state.filter;
   $("sort").value = state.sort;
 }
@@ -4789,11 +4838,20 @@ function renderTable(j){
   const q = state.q.trim().toLowerCase();
   let rows = j.devices.filter(d => {
     if (state.group && d.group !== state.group) return false;
+    if (state.kindFilter){
+      const k = (d.kind || "device").toLowerCase();
+      const fk = state.kindFilter;
+      const ok = fk === "ap" ? ["ap","wifi","ubiquiti","ubnt","wireless"].includes(k)
+        : fk === "router" ? ["router","mikrotik","routeros"].includes(k)
+        : fk === "switch" ? ["switch","sfp"].includes(k)
+        : k === fk;
+      if (!ok) return false;
+    }
     if (state.filter === "problems"){ if (d.eff === "up") return false; }
     else if (state.filter !== "all" && d.eff !== state.filter) return false;
     if (q){
       const hay = (d.name + " " + d.ip + " " + (d.group || "") + " " +
-        (d.kind || "") + " " + (d.parent || "")).toLowerCase();
+        (d.kind || "") + " " + (d.parent || "") + " " + (d.reason || "") + " " + (d.blocked_by || "")).toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -4819,8 +4877,21 @@ function renderTable(j){
     pill.textContent = LBL[d.eff] || d.eff;
     c1.appendChild(pill);
     tr.appendChild(c1);
-    const nameTd = td(d.name, "name");
-    if (d.kind) nameTd.title = "النوع: " + d.kind;
+    const nameTd = document.createElement("td");
+    nameTd.className = "name";
+    const nameMain = document.createElement("div");
+    nameMain.textContent = d.name;
+    nameTd.appendChild(nameMain);
+    if (d.reason && d.eff !== "up"){
+      const why = document.createElement("div");
+      why.className = "muted";
+      why.style.fontSize = "11px";
+      why.style.marginTop = "3px";
+      why.style.whiteSpace = "normal";
+      why.textContent = d.reason;
+      nameTd.appendChild(why);
+    }
+    if (d.kind) nameTd.title = "النوع: " + d.kind + (d.reason ? "\\n" + d.reason : "");
     const si = d.snmp_info;
     if (si){
       const badge = document.createElement("span");
@@ -4997,6 +5068,7 @@ function setPaused(p){
 $("q").addEventListener("input", () => { state.q = $("q").value; saveUi(); render(); });
 $("group").addEventListener("change", () => { state.group = $("group").value; saveUi(); render(); });
 $("filter").addEventListener("change", () => { state.filter = $("filter").value; saveUi(); render(); });
+$("kindFilter").addEventListener("change", () => { state.kindFilter = $("kindFilter").value; saveUi(); render(); });
 $("sort").addEventListener("change", () => { state.sort = $("sort").value; saveUi(); render(); });
 $("refresh").addEventListener("click", load);
 $("snmpchip").addEventListener("click", async () => {
@@ -6308,12 +6380,20 @@ function openDetail(name){
   const dl = $("det-body");
   dl.replaceChildren();
   const rows = [
-    ["العنوان", d.ip], ["الحالة", LBL[d.eff] || d.eff],
-    ["النوع", d.kind || "—"], ["المجموعة", d.group || "—"],
+    ["العنوان", d.ip],
+    ["الحالة", LBL[d.eff] || d.eff],
+    ["السبب", d.reason || "—"],
+    ["النوع", d.kind || "—"],
+    ["المجموعة", d.group || "—"],
     ["يتبع", d.parent || "—"],
+    ["الجهاز المسبب", d.blocked_by || "—"],
     ["التأخير", d.rtt == null ? "—" : Math.round(d.rtt) + " ms"],
-    ["آخر ظهور", d.last_ok == null ? "—" : new Date(d.last_ok * 1000).toLocaleString("ar-SY")]
+    ["آخر ظهور", d.last_ok == null ? "—" : new Date(d.last_ok * 1000).toLocaleString("ar-SY")],
+    ["منذ", d.since ? fmtDur(((state.data && state.data.now) || Date.now()/1000) - d.since) : "—"]
   ];
+  if (d.maint_until && d.maint_until > ((state.data && state.data.now) || Date.now()/1000)) {
+    rows.push(["الصيانة", "مفعّلة حتى " + new Date(d.maint_until * 1000).toLocaleString("ar-SY")]);
+  }
   for (const [k, v] of rows){
     const dt = document.createElement("dt"); dt.textContent = k;
     const dd = document.createElement("dd"); dd.textContent = v;
