@@ -3859,6 +3859,39 @@ h2 .muted{font-weight:400}
 .foot{margin-top:6px;color:var(--dim);font-size:11.5px;text-align:center}
 .acts{display:flex;gap:5px}
 
+/* ---------------- ??????? ????? ????????? ---------------- */
+.card.clickable{cursor:pointer;user-select:none}
+.card.clickable.active{outline:2px solid rgba(88,166,255,.55);outline-offset:2px;border-color:rgba(88,166,255,.35);transform:translateY(-2px)}
+.card.clickable:focus-visible{outline:2px solid var(--info);outline-offset:2px}
+.filters-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-4px 0 2px}
+.filters-meta .chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;
+  background:rgba(22,35,51,.85);border:1px solid var(--line2);color:var(--mut);font-size:12px}
+.filters-meta .chip b{color:var(--tx)}
+.btn.linkish{background:transparent;border-color:transparent;color:var(--info);padding:6px 8px}
+.btn.linkish:hover{background:rgba(88,166,255,.08);border-color:rgba(88,166,255,.18)}
+.problems-panel{border:1px solid rgba(248,81,73,.24);background:linear-gradient(160deg,rgba(45,20,24,.72),rgba(15,20,28,.92));
+  border-radius:var(--rad);padding:14px 16px;box-shadow:var(--shadow),var(--inset)}
+.problems-panel.ok{border-color:rgba(63,185,80,.22);background:linear-gradient(160deg,rgba(14,38,24,.62),rgba(12,20,28,.92))}
+.problems-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.problems-head h3{margin:0;font-size:14px;font-weight:700}
+.problems-head .count{margin-inline-start:auto;color:var(--mut);font-size:12px}
+.problem-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.problem-item{padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.02)}
+.problem-item.down{border-color:rgba(248,81,73,.28);background:rgba(248,81,73,.05)}
+.problem-item.unreachable{border-color:rgba(210,153,34,.26);background:rgba(210,153,34,.05)}
+.problem-top{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:4px}
+.problem-name{font-weight:700;font-size:13px}
+.problem-reason{color:var(--mut);font-size:12px;line-height:1.7;white-space:normal}
+.problem-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;color:var(--dim);font-size:11px}
+.problem-meta span{padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.03);border:1px solid rgba(148,176,204,.08)}
+.empty-state{padding:28px 18px;text-align:center;color:var(--mut)}
+.empty-state .big{font-size:28px;margin-bottom:8px}
+.kbd-hint{color:var(--dim);font-size:11px}
+#q{padding-inline-start:34px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='%238ea0b3' viewBox='0 0 16 16'%3E%3Cpath d='M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85zm-5.242 1.656a5 5 0 1 1 0-10 5 5 0 0 1 0 10z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center}
+@media(max-width:700px){.problem-list{grid-template-columns:1fr}}
+
+/* ---------------- ??? ?????? ---------------- */
+
 /* ---------------- نوافذ ورسائل ---------------- */
 .modal{border:1px solid var(--line2);border-radius:18px;background:linear-gradient(160deg,#152132,#0d1622);
   color:var(--tx);padding:0;width:min(460px,93vw);box-shadow:0 36px 90px rgba(0,0,0,.68),var(--inset)}
@@ -4088,12 +4121,12 @@ h2 .muted{font-weight:400}
     <div id="net-sub" class="muted"></div>
   </section>
 
-  <section class="cards">
-    <div class="card neutral"><span class="ico">◈</span><span class="k">إجمالي الأجهزة</span><b id="c-total">0</b></div>
-    <div class="card ok"><span class="ico">●</span><span class="k">تعمل</span><b id="c-up">0</b></div>
-    <div class="card bad"><span class="ico">▲</span><span class="k">متوقفة</span><b id="c-down">0</b></div>
-    <div class="card warn"><span class="ico">◌</span><span class="k">لا يمكن الوصول إليها</span><b id="c-unreachable">0</b></div>
-    <div class="card"><span class="ico">◷</span><span class="k">قيد الفحص</span><b id="c-unknown">0</b></div>
+  <section class="cards" id="summary-cards">
+    <div class="card neutral clickable" data-filter="all" role="button" tabindex="0" title="??? ?? ???????"><span class="ico">?</span><span class="k">?????? ???????</span><b id="c-total">0</b></div>
+    <div class="card ok clickable" data-filter="up" role="button" tabindex="0" title="??? ??????? ???? ????"><span class="ico">?</span><span class="k">????</span><b id="c-up">0</b></div>
+    <div class="card bad clickable" data-filter="down" role="button" tabindex="0" title="??? ??????? ????????"><span class="ico">?</span><span class="k">?????</span><b id="c-down">0</b></div>
+    <div class="card warn clickable" data-filter="unreachable" role="button" tabindex="0" title="??? ??????? ???? ?? ???? ?????? ?????"><span class="ico">?</span><span class="k">?? ???? ?????? ?????</span><b id="c-unreachable">0</b></div>
+    <div class="card clickable" data-filter="unknown" role="button" tabindex="0" title="??? ??????? ??? ?????"><span class="ico">?</span><span class="k">??? ?????</span><b id="c-unknown">0</b></div>
   </section>
 
   <div class="bar">
@@ -4126,6 +4159,13 @@ h2 .muted{font-weight:400}
     </select>
     <span id="count" class="muted" style="margin-inline-start:auto"></span>
   </div>
+  <div class="filters-meta" id="filters-meta">
+    <span class="chip">???: <b id="count2">0</b></span>
+    <span class="chip" id="active-filters" hidden></span>
+    <button id="clear-filters" class="btn mini linkish" type="button" hidden>??? ???????</button>
+  </div>
+
+  <div id="problems-panel" class="problems-panel" hidden></div>
 
   <div class="scroll"><table>
     <thead><tr><th>الحالة</th><th>الاسم</th><th>العنوان</th><th class="col-kind">النوع</th>
@@ -4834,6 +4874,111 @@ function renderGroups(j){
   }
 }
 
+function renderFilterMeta(){
+  const active = [];
+  if (state.q.trim()) active.push("بحث: " + state.q.trim());
+  if (state.group) active.push("مجموعة: " + state.group);
+  if (state.kindFilter) active.push("النوع: " + ($("kindFilter").selectedOptions[0]?.textContent || state.kindFilter));
+  if (state.filter && state.filter !== "all") active.push("الحالة: " + ($("filter").selectedOptions[0]?.textContent || state.filter));
+  const box = $("active-filters");
+  const clear = $("clear-filters");
+  const has = active.length > 0;
+  box.hidden = !has;
+  box.textContent = has ? ("فلاتر نشطة: " + active.join(" · ")) : "";
+  clear.hidden = !has;
+  document.querySelectorAll("#summary-cards .card.clickable").forEach(c => {
+    const f = c.dataset.filter;
+    const on = (f === "all" && state.filter === "all" && !state.q && !state.group && !state.kindFilter)
+      || (f !== "all" && state.filter === f);
+    c.classList.toggle("active", !!on);
+  });
+}
+
+function renderProblems(j){
+  const panel = $("problems-panel");
+  if (!panel) return;
+  const probs = j.devices.filter(d => d.eff === "down" || d.eff === "unreachable")
+    .sort((a,b) => (ORD[a.eff]??9)-(ORD[b.eff]??9) || (b.down_since_seconds||0)-(a.down_since_seconds||0) || a.name.localeCompare(b.name,'ar'));
+  if (!probs.length){
+    panel.hidden = false;
+    panel.className = "problems-panel ok";
+    panel.replaceChildren();
+    const head = document.createElement("div");
+    head.className = "problems-head";
+    const h = document.createElement("h3");
+    h.textContent = (j.devices && j.devices.length) ? "✅ لا توجد مشاكل حالياً" : "👋 جاهز للبدء";
+    head.appendChild(h);
+    const c = document.createElement("span");
+    c.className = "count";
+    c.textContent = (j.devices && j.devices.length) ? "كل الأجهزة المستهدفة تستجيب" : "أضف أول جهاز من زر «إضافة جهاز» أو من الاكتشاف";
+    head.appendChild(c);
+    panel.appendChild(head);
+    return;
+  }
+  panel.hidden = false;
+  panel.className = "problems-panel";
+  panel.replaceChildren();
+  const head = document.createElement("div");
+  head.className = "problems-head";
+  const h = document.createElement("h3");
+  h.textContent = "⚠ ما الذي يحتاج انتباهاً الآن";
+  head.appendChild(h);
+  const c = document.createElement("span");
+  c.className = "count";
+  const down = probs.filter(x=>x.eff==="down").length;
+  const un = probs.filter(x=>x.eff==="unreachable").length;
+  c.textContent = probs.length + " جهاز" + (down ? (" · متوقف: " + down) : "") + (un ? (" · لا يصل: " + un) : "");
+  head.appendChild(c);
+  panel.appendChild(head);
+
+  const list = document.createElement("div");
+  list.className = "problem-list";
+  for (const d of probs.slice(0, 8)){
+    const item = document.createElement("div");
+    item.className = "problem-item " + (d.eff || "");
+    const top = document.createElement("div");
+    top.className = "problem-top";
+    const name = document.createElement("div");
+    name.className = "problem-name";
+    name.textContent = d.name;
+    top.appendChild(name);
+    const pill = document.createElement("span");
+    pill.className = "pill st-" + d.eff;
+    pill.textContent = LBL[d.eff] || d.eff;
+    top.appendChild(pill);
+    item.appendChild(top);
+
+    const reason = document.createElement("div");
+    reason.className = "problem-reason";
+    reason.textContent = d.reason || "—";
+    item.appendChild(reason);
+
+    const meta = document.createElement("div");
+    meta.className = "problem-meta";
+    const addMeta = (txt) => { const s = document.createElement("span"); s.textContent = txt; meta.appendChild(s); };
+    addMeta(d.ip);
+    if (d.kind) addMeta(d.kind);
+    if (d.group) addMeta(d.group);
+    if (d.blocked_by) addMeta("المسبب: " + d.blocked_by);
+    if (d.down_since_seconds) addMeta("منذ: " + fmtDur(d.down_since_seconds));
+    else if (d.since && j.now) addMeta("منذ: " + fmtDur(j.now - d.since));
+    item.appendChild(meta);
+
+    item.style.cursor = "pointer";
+    item.title = "فتح تفاصيل الجهاز";
+    item.addEventListener("click", () => openDetail(d.name));
+    list.appendChild(item);
+  }
+  panel.appendChild(list);
+  if (probs.length > 8){
+    const more = document.createElement("div");
+    more.className = "hint";
+    more.style.marginTop = "10px";
+    more.textContent = "يتم عرض أهم 8 مشاكل هنا. استخدم فلتر «المشاكل فقط» أو اضغط بطاقة «متوقف» لرؤية الكل.";
+    panel.appendChild(more);
+  }
+}
+
 function renderTable(j){
   const q = state.q.trim().toLowerCase();
   let rows = j.devices.filter(d => {
@@ -4866,8 +5011,19 @@ function renderTable(j){
       a.name.localeCompare(b.name, "ar", {numeric:true});
   });
 
+  $("count").textContent = rows.length + " / " + j.devices.length;
+  const c2 = $("count2"); if (c2) c2.textContent = rows.length + " من " + j.devices.length;
+  renderFilterMeta();
   const tb = $("tb");
   const frag = document.createDocumentFragment();
+  if (!rows.length){
+    const tr = document.createElement("tr");
+    const tdEmpty = document.createElement("td");
+    tdEmpty.colSpan = 10;
+    tdEmpty.innerHTML = '<div class="empty-state"><div class="big">🔎</div><div>لا توجد أجهزة مطابقة للفلاتر الحالية.</div><div class="hint" style="margin-top:6px">جرّب مسح الفلاتر أو تغيير كلمة البحث.</div></div>';
+    tr.appendChild(tdEmpty);
+    frag.appendChild(tr);
+  }
   for (const d of rows){
     const tr = document.createElement("tr");
     tr.className = d.eff;
@@ -5002,6 +5158,8 @@ function render(){
   renderNet(j);
   renderGroups(j);
   renderSnmpChip(j);
+  renderFilterMeta();
+  renderProblems(j);
   renderTable(j);
   renderEvents(j);
   renderTalkers(j);
@@ -5070,6 +5228,23 @@ $("group").addEventListener("change", () => { state.group = $("group").value; sa
 $("filter").addEventListener("change", () => { state.filter = $("filter").value; saveUi(); render(); });
 $("kindFilter").addEventListener("change", () => { state.kindFilter = $("kindFilter").value; saveUi(); render(); });
 $("sort").addEventListener("change", () => { state.sort = $("sort").value; saveUi(); render(); });
+$("clear-filters").addEventListener("click", () => {
+  state.q = ""; state.group = ""; state.kindFilter = ""; state.filter = "all";
+  $("q").value = ""; $("group").value = ""; $("kindFilter").value = ""; $("filter").value = "all";
+  saveUi(); render();
+});
+document.querySelectorAll("#summary-cards .card.clickable").forEach(card => {
+  const activate = () => {
+    const f = card.dataset.filter || "all";
+    state.filter = f;
+    $("filter").value = f;
+    saveUi(); render();
+    const target = document.querySelector(".bar");
+    if (target) target.scrollIntoView({behavior:"smooth", block:"start"});
+  };
+  card.addEventListener("click", activate);
+  card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } });
+});
 $("refresh").addEventListener("click", load);
 $("snmpchip").addEventListener("click", async () => {
   const chip = $("snmpchip");
