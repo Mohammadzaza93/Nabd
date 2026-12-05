@@ -86,6 +86,8 @@ jobs:
 
       - name: Outage diagnosis test
         run: python tests/test_diagnosis.py
+      - name: Access point clients
+        run: python tests/test_clients.py
 
       - name: Validate compose files
         run: |

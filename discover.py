@@ -77,6 +77,35 @@ def fetch(cfg):
             pass
 
 
+def fetch_names(cfg):
+    """جدولا ARP و DHCP فقط: لمعرفة عنوان واسم كل MAC متصل لاسلكياً."""
+    from librouteros import connect
+
+    router = cfg.get("router") or {}
+    api = connect(username=router["user"], password=str(router["password"]),
+                  host=router["host"], port=int(router.get("port", 8728)), timeout=10)
+    try:
+        names = {}
+        for path in (("ip", "arp"), ("ip", "dhcp-server", "lease")):
+            for row in api.path(*path):
+                mac = _mac(row.get("mac-address"))
+                if not mac:
+                    continue
+                item = names.setdefault(mac.lower(), {"ip": "", "name": ""})
+                ip = str(row.get("active-address") or row.get("address") or "")
+                if _valid_ip(ip):
+                    item["ip"] = ip
+                label = str(row.get("comment") or row.get("host-name") or "").strip()
+                if label:
+                    item["name"] = label
+        return names
+    finally:
+        try:
+            api.close()
+        except Exception:
+            pass
+
+
 def _resolve(name, vlan_parent):
     """يتتبع واجهة VLAN حتى المنفذ الفيزيائي تحتها."""
     seen = set()

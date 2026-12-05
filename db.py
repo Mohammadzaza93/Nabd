@@ -44,6 +44,8 @@ def _to_int(value, default, minimum=0):
 TABLE_COLUMNS = {
     "events": ["ts", "name", "ip", "etype"],
     "incidents": ["uid", "name", "ip", "kind", "item", "started", "ended", "cause", "details"],
+    "wifi_clients": ["ap", "mac", "ip", "name", "first_seen", "since",
+                     "last_seen", "missed", "details"],
     "samples": ["ts", "name", "rtt", "cpu", "mem", "in_bps",
                 "out_bps", "ports_up", "ports_total"],
     "sensor_samples": ["ts", "name", "sensor", "value", "state"],
@@ -314,6 +316,10 @@ class Database:
                     uid TEXT PRIMARY KEY, name TEXT, ip TEXT, kind TEXT, item TEXT,
                     started REAL, ended REAL, cause TEXT, details TEXT)""",
                 "CREATE INDEX IF NOT EXISTS idx_incidents_started ON incidents(started)",
+                """CREATE TABLE IF NOT EXISTS wifi_clients(
+                    ap TEXT NOT NULL, mac TEXT NOT NULL, ip TEXT, name TEXT,
+                    first_seen REAL, since REAL, last_seen REAL, missed INTEGER, details TEXT,
+                    PRIMARY KEY (ap, mac))""",
                 """CREATE TABLE IF NOT EXISTS samples(
                     ts REAL NOT NULL, name TEXT NOT NULL, rtt REAL, cpu REAL, mem REAL,
                     in_bps REAL, out_bps REAL, ports_up INTEGER, ports_total INTEGER)""",
@@ -355,6 +361,10 @@ class Database:
                 uid TEXT PRIMARY KEY, name TEXT, ip TEXT, kind TEXT, item TEXT,
                 started DOUBLE PRECISION, ended DOUBLE PRECISION, cause TEXT, details TEXT)""",
             "CREATE INDEX IF NOT EXISTS idx_incidents_started ON incidents(started)",
+            """CREATE TABLE IF NOT EXISTS wifi_clients(
+                    ap TEXT NOT NULL, mac TEXT NOT NULL, ip TEXT, name TEXT,
+                    first_seen DOUBLE PRECISION, since DOUBLE PRECISION, last_seen DOUBLE PRECISION, missed INTEGER, details TEXT,
+                    PRIMARY KEY (ap, mac))""",
             """CREATE TABLE IF NOT EXISTS samples(
                 ts DOUBLE PRECISION NOT NULL, name TEXT NOT NULL, rtt DOUBLE PRECISION,
                 cpu DOUBLE PRECISION, mem DOUBLE PRECISION, in_bps DOUBLE PRECISION,
