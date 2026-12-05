@@ -46,6 +46,7 @@ TABLE_COLUMNS = {
     "incidents": ["uid", "name", "ip", "kind", "item", "started", "ended", "cause", "details"],
     "wifi_clients": ["ap", "mac", "ip", "name", "first_seen", "since",
                      "last_seen", "missed", "details"],
+    "known_macs": ["mac", "label", "known", "first_seen"],
     "samples": ["ts", "name", "rtt", "cpu", "mem", "in_bps",
                 "out_bps", "ports_up", "ports_total"],
     "sensor_samples": ["ts", "name", "sensor", "value", "state"],
@@ -316,6 +317,8 @@ class Database:
                     uid TEXT PRIMARY KEY, name TEXT, ip TEXT, kind TEXT, item TEXT,
                     started REAL, ended REAL, cause TEXT, details TEXT)""",
                 "CREATE INDEX IF NOT EXISTS idx_incidents_started ON incidents(started)",
+                """CREATE TABLE IF NOT EXISTS known_macs(
+                    mac TEXT PRIMARY KEY, label TEXT, known INTEGER, first_seen REAL)""",
                 """CREATE TABLE IF NOT EXISTS wifi_clients(
                     ap TEXT NOT NULL, mac TEXT NOT NULL, ip TEXT, name TEXT,
                     first_seen REAL, since REAL, last_seen REAL, missed INTEGER, details TEXT,
@@ -361,6 +364,8 @@ class Database:
                 uid TEXT PRIMARY KEY, name TEXT, ip TEXT, kind TEXT, item TEXT,
                 started DOUBLE PRECISION, ended DOUBLE PRECISION, cause TEXT, details TEXT)""",
             "CREATE INDEX IF NOT EXISTS idx_incidents_started ON incidents(started)",
+            """CREATE TABLE IF NOT EXISTS known_macs(
+                    mac TEXT PRIMARY KEY, label TEXT, known INTEGER, first_seen DOUBLE PRECISION)""",
             """CREATE TABLE IF NOT EXISTS wifi_clients(
                     ap TEXT NOT NULL, mac TEXT NOT NULL, ip TEXT, name TEXT,
                     first_seen DOUBLE PRECISION, since DOUBLE PRECISION, last_seen DOUBLE PRECISION, missed INTEGER, details TEXT,

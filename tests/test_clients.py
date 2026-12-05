@@ -107,6 +107,33 @@ def check_tracking():
     assert statuses(aps, "AP1")[b] == "unknown" and aps["AP1"]["note"]
 
 
+def check_alerts():
+    sent = []
+    nabd.notify = lambda text, kind=None: sent.append((kind, text))
+    nabd.db_exec("DELETE FROM wifi_clients")
+    nabd.db_exec("DELETE FROM known_macs")
+    nabd.DEVS["AP1"].update(eff="up")
+    first, second = "aa:bb:cc:00:00:01", "aa:bb:cc:00:00:02"
+    poll("AP1", [wl(first)])
+    assert not sent, "أول قراءة خط أساس"
+    poll("AP1", [wl(first), wl(second)])
+    assert [k for k, _ in sent] == ["new_client"] and second in sent[0][1], sent
+    poll("AP1", [wl(first), wl(second)])
+    poll("AP2", [wl(second)])
+    assert len(sent) == 1, "لا يتكرر ولا ينبّه عن التنقل"
+    assert nabd.db_exec("SELECT COUNT(*) FROM events WHERE etype='new_client'")[0][0] == 1
+
+    api = nabd.app.test_client()
+    row = lambda: next(c for a in view().values() for c in a["clients"] if c["mac"] == second)
+    assert not row()["known"]
+    r = api.post("/api/clients/label", json={"mac": second.upper(), "label": "  هاتف   سامي "})
+    assert r.get_json()["ok"], r.get_json()
+    assert row()["name"] == "هاتف سامي" and row()["known"]
+    assert api.post("/api/clients/label", json={"mac": "zz"}).status_code == 400
+    assert api.post("/api/clients/label", json={"all": True}).get_json()["ok"]
+    assert all(c["known"] for a in view().values() for c in a["clients"])
+
+
 def check_page():
     page = nabd.app.test_client().get("/").get_data(as_text=True)
     assert 'data-view="clients"' in page and "المتصلون بنقاط الوصول" in page
@@ -115,5 +142,6 @@ def check_page():
 if __name__ == "__main__":
     check_parsing()
     check_tracking()
+    check_alerts()
     check_page()
     print("OK")

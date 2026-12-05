@@ -23,6 +23,7 @@ notifications:
   high_rtt: true
   sfp_low: true
   custom_sensor: true
+  new_client: true   # جهاز لم يُرَ من قبل اتصل بنقطة وصول
 
 check_interval: 10     # فحص كل كم ثانية
 fail_threshold: 3      # عدد الفشل المتتالي قبل اعتبار الجهاز متوقفاً (منع الإزعاج)

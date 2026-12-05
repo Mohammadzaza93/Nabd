@@ -177,7 +177,7 @@ DISC_ON = bool(_DR.get("host")) and bool(_DR.get("password")) and not str(_DR.ge
 
 NOTIF_KEYS = ("device_down", "device_up", "internet", "new_device", "daily_report",
               "port_down", "high_cpu", "high_mem", "high_rtt", "sfp_low",
-              "custom_sensor")
+              "custom_sensor", "new_client")
 NOTIF = dict(CFG.get("notifications") or {})
 CFG_LOCK = threading.RLock()
 DISCOVER_LOCK = threading.Lock()
@@ -536,6 +536,9 @@ def prune_events():
         db_exec("DELETE FROM events WHERE ts < ?", (cutoff,))
         db_exec("DELETE FROM incidents WHERE ended IS NOT NULL AND ended < ?", (cutoff,))
         db_exec("DELETE FROM wifi_clients WHERE last_seen < ?", (cutoff,))
+        # ننسى غير المعروف الذي لم يعد له أثر، ونُبقي ما سمّاه المستخدم
+        db_exec("DELETE FROM known_macs WHERE known=0 AND first_seen < ? "
+                "AND mac NOT IN (SELECT mac FROM wifi_clients)", (cutoff,))
     except Exception as e:
         log(f"تعذر تنظيف الأحداث القديمة: {e}")
 
@@ -2371,6 +2374,39 @@ def mac_directory():
     return found
 
 
+def note_new_macs(ap, current, directory, old, now):
+    """يسجّل العناوين التي لم تُرَ من قبل وينبّه إليها. يُستدعى تحت WIFI_LOCK."""
+    seen = {r[0] for r in db_exec("SELECT mac FROM known_macs")}
+    fresh = [mac for mac in current if mac not in seen]
+    if not fresh:
+        return
+    elsewhere = {r[0] for r in db_exec("SELECT DISTINCT mac FROM wifi_clients")}
+    db_execmany("INSERT INTO known_macs(mac,label,known,first_seen) VALUES (?,?,?,?)",
+                [(mac, "", 0, now) for mac in fresh])
+    # أول قراءة للنقطة هي خط الأساس: لا ننبّه عمّن كان متصلاً قبل بدء المتابعة
+    if not old:
+        return
+    fresh = [mac for mac in fresh if mac not in elsewhere]
+    if not fresh or suppressed(ap):
+        return
+    lines = []
+    for mac in fresh:
+        known = directory.get(mac) or {}
+        ip = current[mac].get("ip") or known.get("ip") or ""
+        label = known.get("name") or current[mac].get("name") or "بلا اسم"
+        lines.append(f"• {label} — {ip or 'IP غير معروف'} — {mac}")
+        log_event(now, ap, ip or mac, "new_client")
+    more = f"\n... و{len(lines) - 10} غيرها" if len(lines) > 10 else ""
+    notify(f"📶 جهاز غير معروف اتصل بـ {ap}\n" + "\n".join(lines[:10]) + more +
+           f"\nالوقت: {now_str()}", "new_client")
+
+
+def mac_labels():
+    """MAC -> (الاسم الذي أعطاه المستخدم، هل عُلّم معروفاً)."""
+    return {r[0]: (r[1] or "", bool(r[2]))
+            for r in db_exec("SELECT mac,label,known FROM known_macs")}
+
+
 def track_wifi(ap, wifi, arp, now):
     """يحفظ من اتصل بالنقطة ومن غادرها. يُستدعى بعد كل قراءة SNMP ناجحة فقط."""
     directory = mac_directory()
@@ -2379,6 +2415,7 @@ def track_wifi(ap, wifi, arp, now):
         old = {r[0]: r for r in db_exec(
             "SELECT mac,ip,name,first_seen,since,last_seen,missed,details "
             "FROM wifi_clients WHERE ap=?", (ap,))}
+        note_new_macs(ap, current, directory, old, now)
         inserts, updates = [], []
         for mac, w in current.items():
             known = directory.get(mac) or {}
@@ -3101,6 +3138,7 @@ EVENT_LABELS = {
     "high_mem": "ارتفاع الذاكرة", "high_rtt": "ارتفاع التأخير", "sfp_low": "ضعف SFP",
     "custom_sensor": "مستشعر مخصص", "maintenance_on": "بدء صيانة",
     "maintenance_off": "انتهاء صيانة", "reboot": "إعادة تشغيل",
+    "new_client": "جهاز غير معروف على الواي فاي",
 }
 
 
@@ -3277,6 +3315,7 @@ def api_clients():
     try:
         rows = db_exec("SELECT ap,mac,ip,name,first_seen,since,last_seen,missed,details "
                        "FROM wifi_clients")
+        labels = mac_labels()
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
     directory = mac_directory()
@@ -3319,9 +3358,11 @@ def api_clients():
             random_mac = bool(int(mac[:2], 16) & 2)
         except ValueError:
             random_mac = False
+        label_set, is_known = labels.get(mac, ("", False))
         clients[ap].append({
             **info, "mac": mac, "ip": ip, "link": "wireless", "status": status,
-            "name": (monitored or {}).get("name") or known.get("name") or label or "",
+            "name": label_set or (monitored or {}).get("name") or known.get("name") or label or "",
+            "label": label_set, "known": is_known or bool(monitored),
             "device": (monitored or {}).get("name") or "",
             "ping": (monitored or {}).get("eff") or "",
             "random_mac": random_mac,
@@ -3335,7 +3376,7 @@ def api_clients():
                 continue
             clients[ap].append({
                 "name": d["name"], "device": d["name"], "ip": d["ip"], "mac": "",
-                "link": "child", "ping": d["eff"], "since": d["since"], "rtt": d["rtt"],
+                "link": "child", "known": True, "ping": d["eff"], "since": d["since"], "rtt": d["rtt"],
                 "status": {"up": "connected", "down": "left"}.get(d["eff"], "unknown"),
                 "port": d.get("parent_port") or "",
             })
@@ -3360,6 +3401,36 @@ def api_clients():
         out.append({"name": ap, "ip": d["ip"], "eff": d["eff"], "read_at": st.get("at"),
                     "note": note, "clients": items})
     return jsonify({"ok": True, "now": now, "aps": out})
+
+
+@app.route("/api/clients/label", methods=["POST"])
+def api_clients_label():
+    """تسمية جهاز أو تعليمه معروفاً. بلا mac مع all=true: كل المتصلين معروفون."""
+    guard = _write_guard()
+    if guard:
+        return guard
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"ok": False, "error": "بيانات غير صالحة"}), 400
+    try:
+        with WIFI_LOCK:
+            if data.get("all") is True:
+                db_exec("UPDATE known_macs SET known=1")
+                return jsonify({"ok": True})
+            mac = norm_mac(data.get("mac"))
+            if not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
+                return jsonify({"ok": False, "error": "عنوان MAC غير صالح"}), 400
+            label = " ".join(str(data.get("label") or "").split())[:64]
+            known = 1 if (data.get("known") or label) else 0
+            if db_exec("SELECT mac FROM known_macs WHERE mac=?", (mac,)):
+                db_exec("UPDATE known_macs SET label=?, known=? WHERE mac=?", (label, known, mac))
+            else:
+                db_exec("INSERT INTO known_macs(mac,label,known,first_seen) VALUES (?,?,?,?)",
+                        (mac, label, known, time.time()))
+    except Exception as e:
+        log(f"تعذر حفظ اسم الجهاز: {e}")
+        return jsonify({"ok": False, "error": "تعذر الحفظ"}), 500
+    return jsonify({"ok": True})
 
 
 @app.route("/api/alerts")
@@ -4523,7 +4594,7 @@ tbody tr:last-child td{border-bottom:0}
 .st-unreachable,.ev-unreachable,.ev-sfp_low,.ev-high_cpu,.ev-high_mem,.ev-high_rtt,.ev-port_down,.ev-reboot{color:var(--warn);background:var(--warn-bg)}
 .st-unknown{color:var(--mut);background:var(--surface2)}
 .ev-custom_sensor{color:var(--violet);background:var(--violet-bg)}
-.ev-new_device,.ev-maintenance_on,.ev-maintenance_off{color:var(--info);background:var(--info-bg)}
+.ev-new_device,.ev-new_client,.ev-maintenance_on,.ev-maintenance_off{color:var(--info);background:var(--info-bg)}
 .rtt-ok,.sig-good,.known{color:var(--ok)}.rtt-mid,.sig-mid,.newdev{color:var(--warn)}.rtt-bad,.sig-bad{color:var(--bad)}
 .empty-state{padding:26px 18px;text-align:center;color:var(--mut);white-space:normal}
 .foot{margin-top:14px;color:var(--dim);font-size:11.5px;text-align:center}
@@ -4857,8 +4928,9 @@ button.card{text-align:start}
       <select id="cl-state" aria-label="حالة الاتصال">
         <option value="">كل الحالات</option><option value="connected">متصل</option>
         <option value="weak">إشارة ضعيفة</option><option value="left">غير متصل</option>
-        <option value="unknown">غير مؤكد</option>
+        <option value="unknown">غير مؤكد</option><option value="new">غير معروف</option>
       </select>
+      <button type="button" class="btn admin-only" id="cl-allknown">اعتبار الكل معروفاً</button>
     </div>
     <div id="cl-list" class="view"></div>
   </section>
@@ -4989,6 +5061,7 @@ button.card{text-align:start}
         <option value="custom_sensor">مستشعر مخصص</option>
         <option value="maintenance_on">بدء صيانة</option>
         <option value="maintenance_off">انتهاء صيانة</option>
+        <option value="new_client">جهاز غير معروف على الواي فاي</option>
       </select>
       <select id="ev-name" aria-label="الجهاز"><option value="">كل الأجهزة</option></select>
       <select id="ev-limit" aria-label="عدد النتائج">
@@ -5163,6 +5236,7 @@ button.card{text-align:start}
         <label><input type="checkbox" id="n-high_rtt"> ارتفاع التأخير</label>
         <label><input type="checkbox" id="n-sfp_low"> ضعف إشارة SFP</label>
         <label><input type="checkbox" id="n-custom_sensor"> مستشعر مخصص</label>
+        <label><input type="checkbox" id="n-new_client"> جهاز غير معروف على الواي فاي</label>
       </div>
       <div class="hint">تُطبَّق الاختيارات فوراً على كل الإشعارات القادمة.</div>
     </div>
@@ -5358,6 +5432,18 @@ button.card{text-align:start}
   </form>
 </dialog>
 
+<dialog id="cl-name" class="modal" aria-labelledby="cl-name-title">
+  <form method="dialog" id="cl-name-form">
+    <h3 id="cl-name-title">تسمية الجهاز</h3>
+    <div id="cl-name-mac" class="muted"></div>
+    <label>الاسم<input id="cl-name-input" maxlength="64" placeholder="مثل: هاتف سامي"></label>
+    <div id="cl-name-err" class="err" hidden></div>
+    <div class="modal-actions">
+      <button type="submit" class="btn primary">حفظ كجهاز معروف</button>
+      <button type="button" class="btn ghost" id="cl-name-cancel">إلغاء</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="detail" class="modal wide" aria-labelledby="dettitle">
   <form id="detail-form" onsubmit="return false">
     <h3 id="dettitle">تفاصيل الجهاز</h3>
@@ -5430,7 +5516,8 @@ const ORD = {down:0, unreachable:1, unknown:2, up:3};
 const EVC = {reboot:"إعادة تشغيل", down:"سقط", up:"رجع", unreachable:"تعذر الوصول (جهاز أعلى متوقف)",
   new_device:"جهاز جديد", port_down:"سقط منفذ", high_cpu:"ارتفاع CPU",
   high_mem:"ارتفاع الذاكرة", high_rtt:"ارتفاع التأخير", sfp_low:"ضعف إشارة SFP",
-  custom_sensor:"مستشعر مخصص", maintenance_on:"بدأت الصيانة", maintenance_off:"انتهت الصيانة"};
+  custom_sensor:"مستشعر مخصص", maintenance_on:"بدأت الصيانة", maintenance_off:"انتهت الصيانة",
+  new_client:"جهاز غير معروف على الواي فاي"};
 const EVI = {down:"🔴", up:"🟢", unreachable:"🟠", new_device:"🆕", port_down:"🔌",
   high_cpu:"🔥", high_mem:"🧠", high_rtt:"🐢", sfp_low:"🔻",
   custom_sensor:"📟", reboot:"🔁", maintenance_on:"🛠", maintenance_off:"✅"};
@@ -5955,6 +6042,21 @@ $("logoutbtn").addEventListener("click", async () => {
   location.replace("/login");
 });
 $("cl-q").addEventListener("input", renderClients);
+$("cl-name-cancel").addEventListener("click", () => $("cl-name").close());
+$("cl-name-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await postClientLabel({mac: clNaming, label: $("cl-name-input").value, known: true});
+    $("cl-name").close();
+  } catch (err) {
+    $("cl-name-err").textContent = err.message;
+    $("cl-name-err").hidden = false;
+  }
+});
+$("cl-allknown").addEventListener("click", async () => {
+  if (!confirm("اعتبار كل الأجهزة التي ظهرت حتى الآن معروفة؟")) return;
+  try { await postClientLabel({all: true}); } catch (err) { setError(err.message); }
+});
 $("cl-ap").addEventListener("change", renderClients);
 $("cl-state").addEventListener("change", renderClients);
 $("tb").addEventListener("click", (e) => {
@@ -6387,7 +6489,8 @@ async function dbMigrate(){
 const NOTIF_IDS = {device_down:"n-device_down", device_up:"n-device_up",
   internet:"n-internet", new_device:"n-new_device", daily_report:"n-daily_report",
   port_down:"n-port_down", high_cpu:"n-high_cpu", high_mem:"n-high_mem",
-  high_rtt:"n-high_rtt", sfp_low:"n-sfp_low", custom_sensor:"n-custom_sensor"};
+  high_rtt:"n-high_rtt", sfp_low:"n-sfp_low", custom_sensor:"n-custom_sensor",
+  new_client:"n-new_client"};
 
 async function openSettings(){
   msg("s-msg", "");
@@ -8003,7 +8106,9 @@ function clientRow(c, ap, now){
   box.addEventListener("toggle", () => box.open ? clOpen.add(key) : clOpen.delete(key));
   const line = mk("summary");
   const who = mk("span", "client-who");
-  who.append(mk("strong", "", c.name || "جهاز بلا اسم"), mk("span", "sub", c.ip || c.mac || "—"));
+  const title = mk("strong", "", c.name || "جهاز بلا اسم");
+  if (c.mac && !c.known) title.appendChild(mk("span", "maint-badge", "غير معروف"));
+  who.append(title, mk("span", "sub", c.ip || c.mac || "—"));
   const sig = c.signal != null ? mk("span", "client-sig " + sigClass(c.signal), c.signal + " dBm")
     : mk("span", "client-sig sub", c.link === "child" ? "تابع في المراقبة" : "—");
   const time = c.status === "connected" || c.status === "weak"
@@ -8036,6 +8141,12 @@ function clientRow(c, ap, now){
     list.append(mk("dt", "", label), mk("dd", "", value));
   }
   box.append(line, list);
+  if (c.mac){
+    const rename = mk("button", "btn mini admin-only", c.label ? "تغيير الاسم" : "تسمية الجهاز");
+    rename.type = "button";
+    rename.addEventListener("click", () => openClientName(c));
+    box.appendChild(rename);
+  }
   if (c.device){
     const btn = mk("button", "btn mini", "فتح صفحة الجهاز");
     btn.type = "button";
@@ -8066,7 +8177,7 @@ function renderClients(){
   const blocks = [];
   for (const a of aps){
     const apHit = q && (a.name + " " + a.ip).toLowerCase().includes(q);
-    const rows = a.clients.filter(c => (!st || c.status === st) && (!q || apHit ||
+    const rows = a.clients.filter(c => (!st || (st === "new" ? c.mac && !c.known : c.status === st)) && (!q || apHit ||
       [c.name, c.ip, c.mac, c.ssid].join(" ").toLowerCase().includes(q)));
     if ((q || st) && !rows.length) continue;
     shown += rows.length;
@@ -8083,6 +8194,21 @@ function renderClients(){
   $("cl-hint").textContent = "عرض " + shown + " من " + j.aps.reduce((n, a) => n + a.clients.length, 0);
   $("cl-list").replaceChildren(...(blocks.length ? blocks : [mk("div", "alerts-empty",
     j.aps.length ? "لا نتائج مطابقة." : "لا توجد نقاط وصول. اضبط نوع الجهاز إلى wifi أو ap ليظهر هنا.")]));
+}
+let clNaming = null;
+function openClientName(c){
+  clNaming = c.mac;
+  $("cl-name-mac").textContent = c.mac + (c.ip ? " · " + c.ip : "");
+  $("cl-name-input").value = c.label || c.name || "";
+  $("cl-name-err").hidden = true;
+  $("cl-name").showModal();
+}
+async function postClientLabel(body){
+  const r = await fetch("/api/clients/label", {method:"POST",
+    headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || "تعذر الحفظ");
+  await loadClients();
 }
 async function loadInfra(){
   try {
@@ -8783,6 +8909,7 @@ def render_config(cfg):
         f"  high_rtt: {str(nots['high_rtt']).lower()}",
         f"  sfp_low: {str(nots['sfp_low']).lower()}",
         f"  custom_sensor: {str(nots['custom_sensor']).lower()}",
+        f"  new_client: {str(nots['new_client']).lower()}",
         "",
         f"check_interval: {cfg['check_interval']}     # فحص كل كم ثانية",
         f"fail_threshold: {cfg['fail_threshold']}      # عدد الفشل المتتالي قبل اعتبار الجهاز متوقفاً",
