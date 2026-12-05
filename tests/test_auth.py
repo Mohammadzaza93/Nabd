@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""اختبار تسجيل الدخول وصلاحيات المدير والمشاهد وحظر التخمين."""
+import base64
+import importlib.util
+import os
+import pathlib
+import sys
+import tempfile
+
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TMP = pathlib.Path(tempfile.mkdtemp(prefix="nabd-auth-"))
+os.environ["NABD_HOME"] = str(TMP)
+for key in ("NABD_DASH_PASSWORD", "NABD_VIEWER_PASSWORD"):
+    os.environ.pop(key, None)
+sys.path.insert(0, str(ROOT))
+
+ADMIN, VIEWER = "مدير-123", "viewer-456"   # العربية يجب أن تعمل
+cfg = yaml.safe_load((ROOT / "config.example.yaml").read_text(encoding="utf-8"))
+cfg["database"] = {"driver": "sqlite", "sqlite_path": "a.db",
+                   "backup": {"dir": "backups", "enabled": False}}
+cfg["snmp"]["enabled"] = False
+cfg["metrics"]["enabled"] = False
+cfg["dashboard"].update(password=ADMIN, viewer_password=VIEWER, auth_max_fails=4)
+(TMP / "config.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+(TMP / "devices.csv").write_text("name,ip,kind\nR1,192.0.2.1,router\n", encoding="utf-8")
+
+spec = importlib.util.spec_from_file_location("nabd_auth_check", ROOT / "nabd.py")
+nabd = importlib.util.module_from_spec(spec)
+sys.modules["nabd_auth_check"] = nabd
+spec.loader.exec_module(nabd)
+nabd.init_db()
+nabd.DEVS.update(nabd.load_devices())
+
+ADMIN_GETS = ("/api/settings", "/api/db/status", "/api/db/backups")
+
+
+def login(password, ip="10.0.0.1"):
+    c = nabd.app.test_client()
+    r = c.post("/api/login", json={"password": password},
+               environ_base={"REMOTE_ADDR": ip})
+    return c, r
+
+
+def check_anonymous():
+    c = nabd.app.test_client()
+    r = c.get("/")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/login"), r
+    assert "كلمة المرور" in c.get("/login").get_data(as_text=True)
+    assert c.get("/healthz").status_code == 200
+    # طلبات بلا كلمة مرور لا تُحسب تخميناً
+    for _ in range(10):
+        assert c.get("/api/status").status_code == 401
+    assert c.post("/api/devices", json={"name": "x", "ip": "192.0.2.9"}).status_code == 401
+    assert "x" not in nabd.DEVS
+
+
+def check_roles():
+    admin, r = login(ADMIN)
+    assert r.status_code == 200 and r.get_json()["role"] == "admin", r.get_json()
+    cookie = r.headers["Set-Cookie"]
+    assert "HttpOnly" in cookie and "SameSite=Strict" in cookie, cookie
+    assert admin.get("/api/status").get_json()["role"] == "admin"
+    for path in ADMIN_GETS:
+        assert admin.get(path).status_code == 200, path
+
+    viewer, r = login(VIEWER)
+    assert r.get_json()["role"] == "viewer"
+    for path in ("/", "/api/status", "/api/clients", "/api/incidents", "/api/events"):
+        assert viewer.get(path).status_code == 200, path
+    for path in ADMIN_GETS + ("/api/db/backups/x.db/download",):
+        assert viewer.get(path).status_code == 403, path
+    writes = [r for r in nabd.app.url_map.iter_rules()
+              if r.rule not in ("/api/login", "/api/logout")
+              and r.methods & {"POST", "PUT", "DELETE"}]
+    assert len(writes) > 15
+    for rule in writes:
+        path = rule.rule.replace("<name>", "R1")
+        for method in rule.methods & {"POST", "PUT", "DELETE"}:
+            got = viewer.open(path, method=method, json={}).status_code
+            assert got == 403, (method, path, got)
+    assert "R1" in nabd.DEVS
+
+    # تسجيل الخروج يلغي الجلسة على الخادم لا في المتصفح فقط
+    name = nabd._session_cookie()
+    token = viewer.get_cookie(name).value
+    assert viewer.post("/api/logout", json={}).status_code == 200
+    thief = nabd.app.test_client()
+    thief.set_cookie(name, token)
+    assert thief.get("/api/status").status_code == 401
+    thief.set_cookie(name, "forged")
+    assert thief.get("/api/status").status_code == 401
+
+
+def check_basic_and_origin():
+    c = nabd.app.test_client()
+
+    def basic(pw):
+        return {"Authorization": "Basic " + base64.b64encode(f"u:{pw}".encode()).decode()}
+
+    assert c.get("/api/status", headers=basic("viewer-456")).status_code == 200
+    assert c.get("/api/settings", headers=basic("viewer-456")).status_code == 403
+    r = c.post("/api/login", json={"password": ADMIN},
+               headers={"Origin": "http://evil.example"})
+    assert r.status_code == 403, r.status_code
+    assert c.post("/api/login", data="password=x").status_code == 415
+
+
+def check_bruteforce():
+    codes = [login("wrong", ip="10.9.9.9")[1].status_code for _ in range(5)]
+    assert codes[:3] == [401, 401, 401] and codes[3] == 429 and codes[4] == 429, codes
+    assert login(ADMIN, ip="10.9.9.9")[1].status_code == 429
+    assert login(ADMIN, ip="10.0.0.2")[1].status_code == 200
+
+
+def check_password_change():
+    admin, _ = login(ADMIN, ip="10.0.0.3")
+    r = admin.put("/api/settings", json={"dashboard": {"viewer_password": ADMIN}})
+    assert r.status_code == 400, r.get_json()
+    r = admin.put("/api/settings", json={"dashboard": {"viewer_password": "new-viewer"}})
+    assert r.status_code == 200 and r.get_json()["password_changed"], r.get_json()
+    assert admin.get("/api/status").status_code == 401      # كل الجلسات انتهت
+    assert login(VIEWER, ip="10.0.0.4")[1].status_code == 401
+    assert login("new-viewer", ip="10.0.0.4")[1].get_json()["role"] == "viewer"
+    admin, _ = login(ADMIN, ip="10.0.0.3")
+    r = admin.put("/api/settings", json={"dashboard": {"clear_password": True}})
+    assert r.status_code == 200, r.get_json()
+    # بلا كلمة مرور للمدير تبقى اللوحة مفتوحة كما كانت سابقاً ولا يبقى حساب مشاهد
+    open_client = nabd.app.test_client()
+    assert open_client.get("/api/status").get_json()["role"] == "admin"
+    assert nabd.VIEWER_PW == ""
+
+
+if __name__ == "__main__":
+    check_anonymous()
+    check_roles()
+    check_basic_and_origin()
+    check_bruteforce()
+    check_password_change()
+    print("OK")

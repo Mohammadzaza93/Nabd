@@ -42,7 +42,7 @@ from urllib.parse import urlparse
 
 import requests
 import yaml
-from flask import Flask, Response, jsonify, request, send_file
+from flask import Flask, Response, g, jsonify, redirect, request, send_file
 
 try:
     from snmp import SNMPClient, SNMPError, SNMPTimeout, oid_under, to_int
@@ -50,6 +50,7 @@ try:
     from backend.api.status import collector_payload
     from backend.core.alerts import FailureTracker
     from backend.core.diagnosis import diagnose, root_cause
+    from backend.core import auth
     from backend.storage.retention import RetentionPolicy
     from backend.storage.time_series import SampleStore
     from collector.publisher import ResultPublisher
@@ -62,6 +63,7 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     from backend.api.status import collector_payload
     from backend.core.alerts import FailureTracker
     from backend.core.diagnosis import diagnose, root_cause
+    from backend.core import auth
     from backend.storage.retention import RetentionPolicy
     from backend.storage.time_series import SampleStore
     from collector.publisher import ResultPublisher
@@ -156,6 +158,8 @@ if HB_HOUR is not None:
 
 DASH = CFG.get("dashboard") or {}
 DASH_PW = os.environ.get("NABD_DASH_PASSWORD", "") or str(DASH.get("password") or "")
+VIEWER_PW = os.environ.get("NABD_VIEWER_PASSWORD", "") or str(DASH.get("viewer_password") or "")
+SESSIONS = auth.Sessions()
 DASH_HOST = str(DASH.get("host") or "127.0.0.1")
 DASH_PORT = _as_int(DASH.get("port", 8080), 8080, 1)
 LIVE_SECONDS = _as_int(DASH.get("live_seconds", 5), 5, 2)
@@ -252,6 +256,7 @@ def _normalize_config(cfg):
     dash["host"] = str(dash.get("host") or "127.0.0.1")
     dash["port"] = _as_int(dash.get("port", 8080), 8080, 1)
     dash["password"] = str(dash.get("password") or "")
+    dash["viewer_password"] = str(dash.get("viewer_password") or "")
     dash["live_seconds"] = _as_int(dash.get("live_seconds", 5), 5, 2)
     dash["auth_max_fails"] = _as_int(dash.get("auth_max_fails", 6), 6, 3)
     dash["auth_block_seconds"] = _as_int(dash.get("auth_block_seconds", 300), 300, 30)
@@ -372,7 +377,7 @@ def apply_runtime_config(cfg):
     """يطبّق الإعدادات فوراً على العاملين في الخلفية دون إعادة تشغيل."""
     global TOKEN, CHATS, TOKEN_OK, TG_ON, INTERVAL, THRESH, WORKERS, PROBE_TIMEOUT
     global PING_TRACKER, EVENTS_KEEP_DAYS, HB_HOUR
-    global DASH_PW, DASH_HOST, DASH_PORT, LIVE_SECONDS, DISC, SCAN, _DR, DISC_ON, NOTIF
+    global DASH_PW, VIEWER_PW, DASH_HOST, DASH_PORT, LIVE_SECONDS, DISC, SCAN, _DR, DISC_ON, NOTIF
     global AUTH_MAX_FAILS, AUTH_BLOCK_SECONDS
     global SNMP, SNMP_ON, EMAIL, METRICS, METRICS_ON, METRICS_STEP, METRICS_KEEP_DAYS
     global METRICS_ROLLUP_ON, METRICS_ROLLUP_KEEP_DAYS, RETENTION, WEBHOOK
@@ -406,7 +411,11 @@ def apply_runtime_config(cfg):
     EVENTS_KEEP_DAYS = cfg["events_retention_days"]
     HB_HOUR = cfg["heartbeat_hour"]
     dash = cfg["dashboard"]
+    old_passwords = (DASH_PW, VIEWER_PW)
     DASH_PW = os.environ.get("NABD_DASH_PASSWORD", "") or str(dash.get("password") or "")
+    VIEWER_PW = os.environ.get("NABD_VIEWER_PASSWORD", "") or str(dash.get("viewer_password") or "")
+    if (DASH_PW, VIEWER_PW) != old_passwords:
+        SESSIONS.clear()
     DASH_HOST = str(dash.get("host") or "127.0.0.1")
     DASH_PORT = _as_int(dash.get("port", 8080), 8080, 1)
     AUTH_MAX_FAILS = _as_int(dash.get("auth_max_fails", 6), 6, 3)
@@ -2829,15 +2838,22 @@ def _trusted_request_host():
     return name in allowed
 
 
-@app.before_request
-def _auth():
-    if request.endpoint in ("healthz", "favicon"):
-        return None
-    if not _trusted_request_host():
-        return Response("اسم المضيف غير مسموح به", 421)
-    if not DASH_PW:
-        return None
-    ip = request.remote_addr or "-"
+def _session_cookie():
+    # اسم لكل منفذ حتى لا تتصادم نسختان على المضيف نفسه
+    return f"nabd_session_{DASH_PORT}"
+
+
+def _blocked_reply(ip):
+    now = time.time()
+    with AUTH_FAIL_LOCK:
+        rec = AUTH_FAILS.get(ip)
+        if rec and rec["until"] > now:
+            return _rate_limit_reply(rec)
+    return None
+
+
+def _record_failure(ip):
+    """يعدّ محاولة بكلمة مرور خاطئة، ويعيد رد الحظر عند بلوغ الحد."""
     now = time.time()
     with AUTH_FAIL_LOCK:
         # تنظيف خفيف لذاكرة العناوين القديمة
@@ -2847,29 +2863,89 @@ def _auth():
                 if v["until"] <= now and (not v["times"] or
                                           now - v["times"][-1] > AUTH_WINDOW_SECONDS):
                     AUTH_FAILS.pop(k, None)
-        rec = AUTH_FAILS.get(ip)
-        if rec and rec["until"] > now:
-            return _rate_limit_reply(rec)
+        rec = AUTH_FAILS.setdefault(ip, {"until": 0.0, "times": deque()})
+        times = rec["times"]
+        times.append(now)
+        while times and now - times[0] > AUTH_WINDOW_SECONDS:
+            times.popleft()
+        if len(times) < AUTH_MAX_FAILS:
+            return None
+        rec["until"] = now + AUTH_BLOCK_SECONDS
+        times.clear()
+    log(f"حظر مؤقت للعنوان {ip} — محاولات دخول فاشلة متكررة")
+    return _rate_limit_reply(rec)
 
-    a = request.authorization
-    if not a or not hmac.compare_digest(str(a.password or ""), DASH_PW):
-        with AUTH_FAIL_LOCK:
-            rec = AUTH_FAILS.setdefault(ip, {"until": 0.0, "times": deque()})
-            times = rec["times"]
-            times.append(now)
-            while times and now - times[0] > AUTH_WINDOW_SECONDS:
-                times.popleft()
-            blocked = len(times) >= AUTH_MAX_FAILS
-            if blocked:
-                rec["until"] = now + AUTH_BLOCK_SECONDS
-                times.clear()
-                log(f"حظر مؤقت للعنوان {ip} — محاولات دخول فاشلة متكررة")
+
+@app.before_request
+def _auth():
+    g.role = auth.ADMIN
+    if request.endpoint in ("healthz", "favicon"):
+        return None
+    if not _trusted_request_host():
+        return Response("اسم المضيف غير مسموح به", 421)
+    if not DASH_PW or request.endpoint in ("login_page", "api_login"):
+        return None
+    ip = request.remote_addr or "-"
+    role = SESSIONS.role(request.cookies.get(_session_cookie()))
+    if not role:
+        blocked = _blocked_reply(ip)
         if blocked:
-            return _rate_limit_reply(rec)
-        return Response("مطلوب كلمة المرور", 401, {"WWW-Authenticate": 'Basic realm="Nabd"'})
+            return blocked
+        basic = request.authorization     # للسكربتات وأدوات المراقبة
+        if basic and basic.password is not None:
+            role = auth.role_for(basic.password, DASH_PW, VIEWER_PW)
+            if not role:
+                return _record_failure(ip) or Response("كلمة المرور خاطئة", 401)
+            with AUTH_FAIL_LOCK:
+                AUTH_FAILS.pop(ip, None)
+    if not role:
+        if request.path == "/":
+            return redirect("/login")
+        return jsonify({"ok": False, "error": "سجّل الدخول أولاً"}), 401
+    g.role = role
+    if not auth.allowed(role, request.method, request.path):
+        return jsonify({"ok": False, "error": "حسابك للمشاهدة فقط"}), 403
+    return None
+
+
+@app.route("/login")
+def login_page():
+    if not DASH_PW:
+        return redirect("/")
+    return Response(LOGIN_PAGE)
+
+
+@app.route("/api/login", methods=["POST"])
+def api_login():
+    guard = _write_guard()
+    if guard:
+        return guard
+    ip = request.remote_addr or "-"
+    blocked = _blocked_reply(ip)
+    if blocked:
+        return blocked
+    data = request.get_json(silent=True)
+    password = str(data.get("password") or "") if isinstance(data, dict) else ""
+    role = auth.role_for(password, DASH_PW, VIEWER_PW)
+    if not role:
+        return _record_failure(ip) or (jsonify({"ok": False, "error": "كلمة المرور خاطئة"}), 401)
     with AUTH_FAIL_LOCK:
         AUTH_FAILS.pop(ip, None)
-    return None
+    resp = jsonify({"ok": True, "role": role})
+    resp.set_cookie(_session_cookie(), SESSIONS.create(role), max_age=auth.SESSION_SECONDS,
+                    httponly=True, samesite="Strict", secure=request.is_secure)
+    return resp
+
+
+@app.route("/api/logout", methods=["POST"])
+def api_logout():
+    guard = _write_guard()
+    if guard:
+        return guard
+    SESSIONS.drop(request.cookies.get(_session_cookie()))
+    resp = jsonify({"ok": True})
+    resp.delete_cookie(_session_cookie())
+    return resp
 
 
 @app.after_request
@@ -2877,7 +2953,7 @@ def _headers(resp):
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
-    if request.path == "/" or request.path.startswith("/api/"):
+    if request.path in ("/", "/login") or request.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store, max-age=0"
     return resp
 
@@ -2974,6 +3050,7 @@ def api_status():
         "snmp": snmp_block,
         "alerts": alert_counts(),
         "auth": bool(DASH_PW),
+        "role": g.role,
         "devices": devs,
         "events": events,
     })
@@ -3418,6 +3495,7 @@ def api_settings():
                 "host": DASH_HOST,
                 "port": DASH_PORT,
                 "has_password": bool(DASH_PW),
+                "has_viewer_password": bool(VIEWER_PW),
                 "password_from_env": bool(os.environ.get("NABD_DASH_PASSWORD", "")),
                 "live_seconds": LIVE_SECONDS,
                 "auth_max_fails": AUTH_MAX_FAILS,
@@ -3474,7 +3552,7 @@ def api_settings():
     with CFG_LOCK:
         cfg = _normalize_config(CFG)
     old_host, old_port = DASH_HOST, DASH_PORT
-    old_pw = DASH_PW
+    old_pw = (DASH_PW, VIEWER_PW)
 
     mon = data.get("monitor") or {}
     cfg["check_interval"] = _as_int(mon.get("check_interval", INTERVAL), INTERVAL, 2)
@@ -3570,6 +3648,17 @@ def api_settings():
         cfg["dashboard"]["password"] = password
     if dash_in.get("clear_password"):
         cfg["dashboard"]["password"] = ""
+    viewer = str(dash_in.get("viewer_password") or "")
+    if viewer:
+        cfg["dashboard"]["viewer_password"] = viewer
+    if dash_in.get("clear_viewer_password") or dash_in.get("clear_password"):
+        cfg["dashboard"]["viewer_password"] = ""
+    admin_pw = os.environ.get("NABD_DASH_PASSWORD", "") or cfg["dashboard"]["password"]
+    viewer_pw = cfg["dashboard"].get("viewer_password") or ""
+    if viewer and not admin_pw:
+        return jsonify({"ok": False, "error": "عيّن كلمة مرور المدير قبل كلمة مرور المشاهد"}), 400
+    if viewer_pw and viewer_pw == admin_pw:
+        return jsonify({"ok": False, "error": "كلمة مرور المشاهد يجب أن تختلف عن كلمة مرور المدير"}), 400
 
     snmp_in = data.get("snmp") or {}
     sn = cfg["snmp"]
@@ -3692,13 +3781,13 @@ def api_settings():
         return jsonify({"ok": False, "error": "تعذر حفظ الإعدادات"}), 500
     apply_runtime_config(cfg)
     restart = (DASH_HOST != old_host or DASH_PORT != old_port)
-    password_changed = bool(DASH_PW) and DASH_PW != old_pw
+    password_changed = bool(DASH_PW) and (DASH_PW, VIEWER_PW) != old_pw
     log("حُدّثت الإعدادات من اللوحة" + (" (يتطلب إعادة تشغيل لتغيير المنفذ)" if restart else ""))
     message = "حُفظت الإعدادات وطُبّقت فوراً."
     if restart:
         message = "حُفظت الإعدادات. أعد تشغيل نبض لتطبيق تغيير المنفذ/الاستماع."
     if password_changed:
-        message += " أعد تحميل الصفحة وأدخل كلمة المرور الجديدة."
+        message += " سجّل الدخول من جديد."
     return jsonify({
         "ok": True,
         "restart_required": restart,
@@ -4207,6 +4296,50 @@ def favicon():
                     headers={"Cache-Control": "public, max-age=86400"})
 
 
+LOGIN_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تسجيل الدخول — نبض</title>
+<script>try{var t=localStorage.getItem("nabd.theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+:root{color-scheme:dark;--bg:#0c1118;--surface:#131a23;--line:#33435a;--tx:#e8eef6;--mut:#97a6ba;--accent:#3d82f6;--bad:#ff6b63}
+:root[data-theme="light"]{color-scheme:light;--bg:#f3f5f9;--surface:#fff;--line:#c9d2df;--tx:#151d29;--mut:#55657a;--accent:#2563d9;--bad:#c4302b}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:var(--bg);color:var(--tx);
+  font-family:system-ui,"Segoe UI",Tahoma,Arial,sans-serif}
+form{width:min(360px,100%);display:grid;gap:14px;padding:28px;background:var(--surface);border:1px solid var(--line);border-radius:16px}
+h1{margin:0;font-size:22px}
+p{margin:0;color:var(--mut);font-size:13px}
+label{display:grid;gap:6px;font-size:13px;color:var(--mut)}
+input,button{font:inherit;min-height:42px;border-radius:10px}
+input{padding:8px 12px;border:1px solid var(--line);background:transparent;color:var(--tx)}
+button{border:0;background:var(--accent);color:#fff;font-weight:700;cursor:pointer}
+button:disabled{opacity:.6}
+#msg{color:var(--bad);min-height:1.4em}
+</style></head><body>
+<form id="f">
+  <div><h1>نبض</h1><p>أدخل كلمة مرور المدير أو المشاهد</p></div>
+  <label>كلمة المرور<input id="pw" type="password" autocomplete="current-password" required autofocus></label>
+  <button id="go" type="submit">دخول</button>
+  <p id="msg" role="alert"></p>
+</form>
+<script>
+document.getElementById("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const go = document.getElementById("go"), msg = document.getElementById("msg");
+  go.disabled = true; msg.textContent = "";
+  try {
+    const r = await fetch("/api/login", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({password: document.getElementById("pw").value})});
+    if (r.ok) { location.replace("/"); return; }
+    const j = await r.json().catch(() => ({}));
+    msg.textContent = j.error || "تعذر الدخول";
+  } catch (err) { msg.textContent = "تعذر الاتصال بالخادم"; }
+  go.disabled = false;
+});
+</script></body></html>
+"""
+
 PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -4540,6 +4673,11 @@ button.card{text-align:start}
 .client dd{overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:right}
 .client .btn{margin-bottom:12px}
 
+/* المشاهد لا يرى أدوات التعديل (والخادم يرفضها أيضاً) */
+[data-role="viewer"] :is(#add,#netbtn,#settingsbtn,#snmpchip,#authwarn,.views [data-view="db"],
+  [data-action="edit"],[data-action="del"],.admin-only,#alert-ackall,.alert .ops .btn:not(:first-child),
+  #det-check,#det-snmp-test,#det-snmp-poll,[data-maint]){display:none !important}
+
 /* تجاوب */
 @media(max-width:1280px){.col-seen,.col-group{display:none}}
 @media(max-width:1040px){.col-parent,.col-kind{display:none}}
@@ -4590,7 +4728,7 @@ button.card{text-align:start}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
-<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol><symbol id="i-incidents" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-infra" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 9a6 6 0 0 1 8 0M5 6a10 10 0 0 1 14 0"/></symbol><symbol id="i-clients" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 8v4M5 16v-2h14v2"/></symbol><symbol id="i-reports" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol><symbol id="i-alerts" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4"/></symbol><symbol id="i-events" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol><symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20zM12 10v4M12 17h.01"/></symbol></svg>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol><symbol id="i-incidents" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-infra" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 9a6 6 0 0 1 8 0M5 6a10 10 0 0 1 14 0"/></symbol><symbol id="i-clients" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 8v4M5 16v-2h14v2"/></symbol><symbol id="i-reports" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol><symbol id="i-alerts" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4"/></symbol><symbol id="i-events" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol><symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20zM12 10v4M12 17h.01"/></symbol></svg>
 <div id="toastBox" class="toasts" aria-live="polite" aria-atomic="false"></div>
 <header>
   <div class="brand">
@@ -4606,6 +4744,7 @@ button.card{text-align:start}
     <button id="alertchip" class="btn ghost snmp-chip" type="button" title="مركز التنبيهات" aria-label="مركز التنبيهات"><svg class="i" aria-hidden="true"><use href="#i-alerts"/></svg><span id="alertchip-n">0</span></button>
     <button id="netbtn" class="btn ghost" type="button" title="فحص الشبكة والاكتشاف" aria-label="الشبكة"><svg class="i" aria-hidden="true"><use href="#i-net"/></svg><span class="btn-label">الشبكة</span></button>
     <button id="settingsbtn" class="btn ghost" type="button" title="الإعدادات والإشعارات" aria-label="الإعدادات"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">الإعدادات</span></button>
+    <button id="logoutbtn" class="btn ghost" type="button" title="تسجيل الخروج" aria-label="تسجيل الخروج" hidden><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg></button>
     <button id="themebtn" class="btn ghost" type="button" title="الوضع الفاتح / الداكن" aria-label="تبديل المظهر"><svg class="i" aria-hidden="true"><use href="#i-theme"/></svg></button>
     <button id="pause" class="btn ghost" type="button" title="إيقاف التحديث مؤقتاً" aria-label="إيقاف التحديث"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg></button>
     <button id="refresh" class="btn primary" type="button" aria-label="تحديث"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg><span class="btn-label">تحديث</span></button>
@@ -5174,12 +5313,16 @@ button.card{text-align:start}
       <h4>اللوحة</h4>
       <div class="grid2">
         <label>كلمة مرور جديدة (فارغة = بدون تغيير)<input id="s-dash-pass" type="password" autocomplete="new-password" placeholder="اتركها فارغة للإبقاء"></label>
+        <label>كلمة مرور المشاهد (يرى ولا يعدّل)<input id="s-viewer-pass" type="password" autocomplete="new-password" placeholder="اتركها فارغة للإبقاء"></label>
         <label>منفذ اللوحة (يتطلب إعادة تشغيل)<input id="s-dash-port" type="number" min="1" max="65535"></label>
         <label>محاولات الدخول قبل الحظر<input id="s-auth-fails" type="number" min="3" max="20" title="بعد تكرار المحاولات الفاشلة من نفس العنوان يُحظر مؤقتاً"></label>
         <label>مدة الحظر (ثانية)<input id="s-auth-block" type="number" min="30" max="86400"></label>
       </div>
       <label class="checks" style="color:var(--mut);font-size:12.5px">
         <input type="checkbox" id="s-dash-clear"> إزالة كلمة المرور الحالية (غير مستحسن)
+      </label>
+      <label class="checks" style="color:var(--mut);font-size:12.5px">
+        <input type="checkbox" id="s-viewer-clear"> إلغاء حساب المشاهد
       </label>
     </div>
 
@@ -5304,6 +5447,13 @@ const state = {q:"", group:"", kindFilter:"", filter:"all", sort:"status", pause
                mapLayout:null, alerts:null, alertsAt:0, alertCounts:null,
                alertMaint:[], reportAt:0, mapQ:"", mapStatus:"all", mapGroup:"",
               history:null, historyAt:0, historyRange:"24h", historyBusy:false, db:null, dbAt:0};
+// انتهت الجلسة أو تغيرت كلمة المرور: إلى صفحة الدخول
+const rawFetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const r = await rawFetch(...args);
+  if (r.status === 401) location.replace("/login");
+  return r;
+};
 const VIEWS = ["devices", "incidents", "infra", "clients", "map", "reports", "alerts", "events", "db"];
 
 function fmtDur(s){
@@ -5677,6 +5827,9 @@ function render(){
   for (const k of ["total", "up", "down", "unreachable", "unknown"]){
     $("c-" + k).textContent = j.counts[k] ?? 0;
   }
+  document.body.dataset.role = j.role || "admin";
+  $("logoutbtn").hidden = !j.auth;
+  if (j.role === "viewer" && state.view === "db") setView("devices");
   renderHero(j);
   renderNet(j);
   renderGroups(j);
@@ -5797,6 +5950,10 @@ $("snmpchip").addEventListener("click", async () => {
 });
 $("pause").addEventListener("click", () => setPaused(!state.paused));
 $("add").addEventListener("click", () => openForm(null));
+$("logoutbtn").addEventListener("click", async () => {
+  await fetch("/api/logout", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"});
+  location.replace("/login");
+});
 $("cl-q").addEventListener("input", renderClients);
 $("cl-ap").addEventListener("change", renderClients);
 $("cl-state").addEventListener("change", renderClients);
@@ -6271,6 +6428,9 @@ async function openSettings(){
     const dd = j.dashboard || {};
     $("s-dash-pass").value = "";
     $("s-dash-pass").placeholder = dd.has_password ? "•••••• (محفوظة — اتركها فارغة للإبقاء)" : "بدون كلمة مرور";
+    $("s-viewer-pass").value = "";
+    $("s-viewer-pass").placeholder = dd.has_viewer_password ? "•••••• (محفوظة — اتركها فارغة للإبقاء)" : "غير مفعّل";
+    $("s-viewer-clear").checked = false;
     $("s-dash-port").value = dd.port ?? 8080;
     $("s-auth-fails").value = dd.auth_max_fails ?? 6;
     $("s-auth-block").value = dd.auth_block_seconds ?? 300;
@@ -6371,7 +6531,9 @@ async function saveSettings(ev){
       auth_max_fails: Number($("s-auth-fails").value) || 6,
       auth_block_seconds: Number($("s-auth-block").value) || 300,
       live_seconds: Number($("s-live").value) || 5,
-      clear_password: $("s-dash-clear").checked
+      clear_password: $("s-dash-clear").checked,
+      viewer_password: $("s-viewer-pass").value,
+      clear_viewer_password: $("s-viewer-clear").checked
     },
     snmp: {
       enabled: $("s-snmp-on").checked,
@@ -7486,7 +7648,7 @@ function renderAlerts(){
       " · متبقٍ " + fmtDur(left)));
     card.appendChild(body);
     const ops = mk("div", "ops");
-    ops.appendChild(miniBtn("إيقاف الصيانة", "ghost", () => doMaint(m.name, 0)));
+    ops.appendChild(miniBtn("إيقاف الصيانة", "ghost admin-only", () => doMaint(m.name, 0)));
     card.appendChild(ops);
     mlist.appendChild(card);
   }
@@ -8847,7 +9009,8 @@ def cmd_setup():
         "fail_threshold": THRESH,
         "workers": WORKERS,
         "events_retention_days": EVENTS_KEEP_DAYS,
-        "dashboard": {"host": host, "port": port, "password": pw, "live_seconds": LIVE_SECONDS},
+        "dashboard": {"host": host, "port": port, "password": pw, "live_seconds": LIVE_SECONDS,
+                      "viewer_password": str((CFG.get("dashboard") or {}).get("viewer_password") or "")},
         "heartbeat_hour": HB_HOUR,
         "snmp": cur_snmp,
         "email": cur_email,

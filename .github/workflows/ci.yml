@@ -88,6 +88,8 @@ jobs:
         run: python tests/test_diagnosis.py
       - name: Access point clients
         run: python tests/test_clients.py
+      - name: Login and roles
+        run: python tests/test_auth.py
 
       - name: Validate compose files
         run: |
