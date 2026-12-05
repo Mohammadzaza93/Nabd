@@ -33,6 +33,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime
@@ -48,6 +49,7 @@ try:
     from db import Database
     from backend.api.status import collector_payload
     from backend.core.alerts import FailureTracker
+    from backend.core.diagnosis import diagnose, root_cause
     from backend.storage.retention import RetentionPolicy
     from backend.storage.time_series import SampleStore
     from collector.publisher import ResultPublisher
@@ -59,6 +61,7 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     from db import Database
     from backend.api.status import collector_payload
     from backend.core.alerts import FailureTracker
+    from backend.core.diagnosis import diagnose, root_cause
     from backend.storage.retention import RetentionPolicy
     from backend.storage.time_series import SampleStore
     from collector.publisher import ResultPublisher
@@ -522,6 +525,7 @@ def prune_events():
     cutoff = time.time() - EVENTS_KEEP_DAYS * 86400
     try:
         db_exec("DELETE FROM events WHERE ts < ?", (cutoff,))
+        db_exec("DELETE FROM incidents WHERE ended IS NOT NULL AND ended < ?", (cutoff,))
     except Exception as e:
         log(f"تعذر تنظيف الأحداث القديمة: {e}")
 
@@ -939,6 +943,7 @@ def make_dev(row):
         "ip": row["ip"],
         "kind": (row.get("kind") or "device").strip() or "device",
         "parent": (row.get("parent") or "").strip(),
+        "parent_port": (row.get("parent_port") or "").strip(),
         "group": (row.get("group") or "عام").strip() or "عام",
         "fails": 0,
         "raw": "unknown",
@@ -996,7 +1001,7 @@ def load_devices():
 # ---------------------------------------------------------------- إدارة ملف الأجهزة
 CSV_FIELDS = ("name", "ip", "kind", "parent", "group", "snmp",
               "snmp_community", "profile", "cpu_warn", "mem_warn",
-              "rtt_warn", "sfp_rx_min", "sensors")
+              "rtt_warn", "sfp_rx_min", "sensors", "parent_port")
 CSV_LOCK = threading.RLock()
 
 
@@ -1112,7 +1117,10 @@ def normalize_device(data):
     sensors_text = (json.dumps(sensors, ensure_ascii=False, separators=(",", ":"))
                     if sensors else "")
 
+    parent_port = str(data.get("parent_port") or "").strip()[:64] if parent else ""
+
     return {"name": name, "ip": ip, "kind": kind, "parent": parent, "group": group,
+            "parent_port": parent_port,
             "snmp": snmp_mode, "snmp_community": community, "profile": profile,
             "cpu_warn": threshold("cpu_warn", "حد CPU", 1, 100),
             "mem_warn": threshold("mem_warn", "حد الذاكرة", 1, 100),
@@ -1161,6 +1169,8 @@ def update_device(old_name, data):
         # اللوحة لا تستلم المجتمع المحفوظ، فالحقل الفارغ يعني «لا تغيّر»
         if not row["snmp_community"] and not data.get("clear_snmp_community"):
             row["snmp_community"] = (rows[idx].get("snmp_community") or "").strip()
+        if "parent_port" not in data and row["parent"]:
+            row["parent_port"] = (rows[idx].get("parent_port") or "").strip()
         merged = dict(rows[idx])
         merged.update(row)
         rows[idx] = merged
@@ -1173,7 +1183,7 @@ def update_device(old_name, data):
         old = DEVS.pop(old_name, None)
         if old and old_name == row["name"] and old["ip"] == row["ip"]:
             old.update({k: row[k] for k in ("kind", "parent", "group", "snmp",
-                                            "snmp_community", "profile")})
+                                            "snmp_community", "profile", "parent_port")})
             old["limits"] = dev_settings(row)
             DEVS[row["name"]] = old
         else:
@@ -1182,6 +1192,7 @@ def update_device(old_name, data):
             if d["parent"] == old_name and old_name != row["name"]:
                 d["parent"] = row["name"]
     if old_name != row["name"]:
+        close_incidents(old_name, time.time())
         with SNMP_LOCK:
             for store in (SNMP_STATE, SNMP_HISTORY, SNMP_PREV):
                 if old_name in store:
@@ -1209,6 +1220,7 @@ def delete_device(name):
         for d in DEVS.values():
             if d["parent"] == name:
                 d["parent"] = ""
+    close_incidents(name, time.time())
     try:
         db_exec("DELETE FROM sensor_samples WHERE name=?", (name,))
     except Exception as e:
@@ -1270,6 +1282,175 @@ def affected_by(name):
             seen.add(parent)
             parent = DEVS[parent]["parent"]
     return count
+
+
+# ------------------------------------------------------------- الانقطاعات
+INCIDENT_LOCK = threading.RLock()
+TCP_PROBE_PORTS = (80, 443, 22, 23, 8291, 53, 554, 8080, 445, 3389)
+
+
+def open_incident(name, ip, kind, started, cause, details, item=""):
+    """يفتح انقطاعاً جديداً، أو يعيد معرّف المفتوح لنفس الجهاز/المنفذ."""
+    with INCIDENT_LOCK:
+        try:
+            rows = db_exec("SELECT uid FROM incidents WHERE name=? AND kind=? AND item=? "
+                           "AND ended IS NULL", (name, kind, item))
+            if rows:
+                return rows[0][0]
+            uid = uuid.uuid4().hex
+            db_exec("INSERT INTO incidents(uid,name,ip,kind,item,started,ended,cause,details) "
+                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    (uid, name, ip, kind, item, started, None, cause,
+                     json.dumps(details, ensure_ascii=False)))
+            return uid
+        except Exception as e:
+            log(f"تعذر تسجيل انقطاع {name}: {e}")
+            return None
+
+
+def update_incident(uid, cause=None, **extra):
+    with INCIDENT_LOCK:
+        try:
+            rows = db_exec("SELECT cause,details FROM incidents WHERE uid=?", (uid,))
+            if not rows:
+                return
+            details = json.loads(rows[0][1] or "{}")
+            details.update(extra)
+            db_exec("UPDATE incidents SET cause=?, details=? WHERE uid=?",
+                    (cause or rows[0][0], json.dumps(details, ensure_ascii=False), uid))
+        except Exception as e:
+            log(f"تعذر تحديث الانقطاع: {e}")
+
+
+def close_incidents(name, ended, kind=None, item=None):
+    sql, args = "UPDATE incidents SET ended=? WHERE name=? AND ended IS NULL", [ended, name]
+    if kind:
+        sql += " AND kind=?"
+        args.append(kind)
+    if item is not None:
+        sql += " AND item=?"
+        args.append(item)
+    with INCIDENT_LOCK:
+        try:
+            db_exec(sql, tuple(args))
+        except Exception as e:
+            log(f"تعذر إغلاق انقطاع {name}: {e}")
+
+
+def tcp_alive(ip, timeout=0.8):
+    """أول منفذ TCP يرد (قبولاً أو رفضاً) يعني أن الجهاز حي رغم فشل ping."""
+    def attempt(port):
+        try:
+            with socket.create_connection((ip, port), timeout=timeout):
+                return port
+        except ConnectionRefusedError:
+            return port
+        except OSError:
+            return None
+    with ThreadPoolExecutor(max_workers=len(TCP_PROBE_PORTS)) as ex:
+        for port in ex.map(attempt, TCP_PROBE_PORTS):
+            if port is not None:
+                return port
+    return None
+
+
+def diagnose_down(items):
+    """يشخّص دفعة أجهزة انقطعت للتو. يعمل في خيط مستقل حتى لا يؤخر الفحص.
+
+    items: قائمة (uid, name, إرسال_إشعار).
+    """
+    with LOCK:
+        devs = {n: dict(d) for n, d in DEVS.items()}
+    roots = {n: root_cause(n, devs) for _, n, _ in items if n in devs}
+    # قراءة منافذ الأب الآن: قراءة ما قبل الانقطاع لا تظهر سقوط الرابط
+    parents = {}
+    if SNMP_ON:
+        wanted = {devs[n]["parent"] for n, root in roots.items()
+                  if not root and devs[n]["parent"] in devs}
+        allowed = {d["name"] for d in snmp_candidates()}
+        for parent in wanted & allowed:
+            if devs[parent]["raw"] != "up":
+                continue
+            try:
+                if poll_device(parent, force=True).get("ok"):
+                    parents[parent] = snmp_snapshot(parent)
+            except Exception as e:
+                log(f"تعذر قراءة منافذ {parent}: {e}")
+    for uid, name, announce in items:
+        if name not in devs:
+            continue
+        try:
+            dev = devs[name]
+            alive = None if roots.get(name) else tcp_alive(dev["ip"])
+            found = diagnose(name, devs, parents.get(dev["parent"]), alive,
+                             snmp_snapshot(name))
+            update_incident(uid, found["cause"], code=found["code"],
+                            confidence=found["confidence"], evidence=found["evidence"],
+                            advice=found["advice"], affected=found["affected"])
+            if announce:
+                notify(f"🔎 تشخيص {name} ({dev['ip']})\nالسبب المرجّح: {found['cause']}\n"
+                       f"الثقة: {found['confidence']}\n• " + "\n• ".join(found["advice"]),
+                       "device_down")
+        except Exception as e:
+            log(f"تعذر تشخيص {name}: {e}")
+
+
+def poll_recovered(names):
+    """استعلام فوري بعد العودة لاكتشاف إعادة التشغيل."""
+    allowed = {d["name"] for d in snmp_candidates()}
+    for name in names:
+        if name in allowed:
+            try:
+                poll_device(name, force=True)
+            except Exception as e:
+                log(f"تعذر استعلام {name} بعد عودته: {e}")
+
+
+def track_snmp_changes(dev, previous, uptime, interfaces, now):
+    """يسجل إعادة التشغيل وسقوط المنافذ وعودتها من مقارنة قراءتين."""
+    name, ip = dev["name"], dev["ip"]
+    before_up = (previous.get("sys") or {}).get("uptime_seconds")
+    if before_up and uptime is not None and uptime < before_up:
+        booted = now - uptime
+        cause = "أعيد تشغيل الجهاز (انقطاع كهرباء أو إعادة تشغيل يدوية/تلقائية)"
+        evidence = [f"مدة التشغيل صارت {fmt_dur(uptime)} بعد أن كانت {fmt_dur(before_up)}"]
+        uid = open_incident(name, ip, "reboot", booted, cause, {"evidence": evidence})
+        if uid:
+            close_incidents(name, now, "reboot")
+        try:
+            # الانقطاع الذي انتهى بإعادة التشغيل يأخذ هذا الدليل
+            for row in db_exec("SELECT uid FROM incidents WHERE name=? AND kind='device' "
+                               "AND (ended IS NULL OR ended>=?) ORDER BY started DESC LIMIT 1",
+                               (name, booted - 600)):
+                update_incident(row[0], after_return=cause)
+        except Exception as e:
+            log(f"تعذر ربط إعادة التشغيل بالانقطاع: {e}")
+        log_event(now, name, ip, "reboot")
+
+    old = {r["name"]: r for r in (previous.get("interfaces") or [])}
+    for row in interfaces:
+        port = str(row.get("name"))
+        before = old.get(row["name"])
+        if row.get("oper") == 1:
+            close_incidents(name, now, "port", port)
+        elif before and before.get("oper") == 1:
+            disabled = row.get("admin") == 2
+            with LOCK:
+                behind = [d["name"] for d in DEVS.values() if d["parent"] == name
+                          and d.get("parent_port", "").lower() == port.lower()]
+            evidence = [f"السرعة قبل السقوط: {before.get('speed') or '—'} Mbps",
+                        f"أخطاء المنفذ: {row.get('in_errors') or 0} دخول / "
+                        f"{row.get('out_errors') or 0} خروج"]
+            if row.get("alias"):
+                evidence.append(f"وصف المنفذ: {row['alias']}")
+            open_incident(
+                name, ip, "port", now,
+                f"المنفذ {port} معطّل إدارياً" if disabled else
+                f"انقطع الرابط على المنفذ {port}",
+                {"evidence": evidence, "affected": behind,
+                 "advice": ["فعّل المنفذ من إعدادات الجهاز"] if disabled else
+                           ["تحقق من الكابل ومن الجهاز المتصل بالمنفذ"]},
+                item=port)
 
 
 # ---------------------------------------------------------------- تيليجرام
@@ -1601,6 +1782,20 @@ def cycle():
                 if old != "unknown":
                     log_event(now, d["name"], d["ip"], "up")
 
+        # الانقطاعات: تُفتح عند السقوط وتُغلق عند العودة (حتى بعد إعادة تشغيل نبض)
+        to_diagnose, recovered = [], []
+        for d in DEVS.values():
+            if d["eff"] in ("down", "unreachable") and d["since"] == now:
+                uid = open_incident(d["name"], d["ip"], "device", d.get("down_at") or now,
+                                    "قيد التشخيص", {"state": d["eff"]})
+                if uid:
+                    update_incident(uid, state=d["eff"])
+                    announce = d["eff"] == "down" and d["name"] not in maint
+                    to_diagnose.append((uid, d["name"], announce))
+            elif d["eff"] == "up" and d["since"] == now:
+                close_incidents(d["name"], now, "device")
+                recovered.append(d["name"])
+
         deps = {d["name"]: affected_by(d["name"]) for d in downs}
         down_dur = {d["name"]: now - (d["down_at"] or d["since"]) for d in ups}
 
@@ -1641,6 +1836,10 @@ def cycle():
     send_group(ups, "🟢", "رجع", lambda d: f"مدة الانقطاع: {fmt_dur(down_dur.get(d['name'], 0))}\n", "device_up")
     if net_msg:
         notify(net_msg, "internet")
+    if to_diagnose:
+        threading.Thread(target=diagnose_down, args=(to_diagnose,), daemon=True).start()
+    if recovered and SNMP_ON:
+        threading.Thread(target=poll_recovered, args=(recovered,), daemon=True).start()
 
 
 def monitor_loop():
@@ -2129,6 +2328,9 @@ def poll_device(name, force=False):
             SNMP_STATE[name] = prev
         return {"ok": False, "error": err, "at": now}
 
+    # نقارن بآخر قراءة ناجحة حتى لو تخللها استعلام فاشل
+    track_snmp_changes(dev, state_prev, sysmap.get("uptime_seconds"), interfaces, now)
+
     port_alerts = []
     prev_state = state_prev if state_prev.get("ok") else {}
     prev_interfaces = {r["name"]: r for r in (prev_state.get("interfaces") or [])}
@@ -2370,6 +2572,11 @@ def active_alerts():
     global_rtt = _as_range(SNMP.get("rtt_warn", 200.0), 200.0, 1, 600000)
     global_sfp = _as_range(SNMP.get("sfp_rx_min", -20.0), -20.0, -60, 10)
     alerts = []
+    try:
+        causes = dict(db_exec("SELECT name,cause FROM incidents WHERE kind='device' "
+                              "AND ended IS NULL"))
+    except Exception:
+        causes = {}
 
     def add(key, d, severity, etype, message, since, detail=""):
         alerts.append({
@@ -2387,7 +2594,7 @@ def active_alerts():
         if d["eff"] == "down":
             add("device:" + name, d, "critical", "device_down",
                 "الجهاز لا يستجيب للـ ping", d.get("down_at") or d.get("since"),
-                "توقف كامل — تحقق من الطاقة والشبكة")
+                "السبب المرجّح: " + causes.get(name, "قيد التشخيص"))
         elif d["eff"] == "unreachable":
             add("unreachable:" + name, d, "warning", "unreachable",
                 "لا يمكن الوصول إليه بسبب توقف جهاز أعلى", d.get("since"),
@@ -2561,7 +2768,7 @@ def api_status():
     limit = max(1, min(200, limit))
     with LOCK:
         devs = [
-            {k: d[k] for k in ("name", "ip", "kind", "group", "parent", "eff", "rtt",
+            {k: d[k] for k in ("name", "ip", "kind", "group", "parent", "parent_port", "eff", "rtt",
                                "since", "last_ok", "down_at", "ports", "ports_at",
                                "snmp", "profile", "limits", "fails", "raw")}
             | {"has_snmp_community": bool(d.get("snmp_community"))}
@@ -2570,6 +2777,11 @@ def api_status():
         net = {k: NET[k] for k in ("state", "since", "down_at", "probes", "probes_up", "ready")}
     maint = maintenance_map()
     by_name = {d["name"]: d for d in devs}
+    try:
+        causes = dict(db_exec("SELECT name,cause FROM incidents WHERE kind='device' "
+                              "AND ended IS NULL"))
+    except Exception:
+        causes = {}
     for d in devs:
         d["maint_until"] = maint.get(d["name"], 0)
         d["snmp_info"] = snmp_summary(d["name"])
@@ -2605,8 +2817,10 @@ def api_status():
         else:
             d["reason"] = "يستجيب بشكل طبيعي"
             si = d.get("snmp_info") or {}
-            if si.get("ok") and si.get("sys_name"):
-                d["reason"] = f"يستجيب — SNMP: {si.get('sys_name')}"
+            if si.get("ok") and si.get("sysname"):
+                d["reason"] = f"يستجيب — SNMP: {si.get('sysname')}"
+        if d["eff"] in ("down", "unreachable") and causes.get(d["name"]) not in (None, "قيد التشخيص"):
+            d["reason"] = "السبب المرجّح: " + causes[d["name"]]
         d.pop("raw", None)
     snmp_list = [d["snmp_info"] for d in devs if d.get("snmp_info")]
     with SNMP_LOCK:
@@ -2682,6 +2896,15 @@ def api_reports_export():
                              'attachment; filename="nabd-sla-' + rng + '.csv"'})
 
 
+EVENT_LABELS = {
+    "down": "سقوط جهاز", "up": "عودة جهاز", "unreachable": "تعذر الوصول",
+    "new_device": "جهاز جديد", "port_down": "سقوط منفذ", "high_cpu": "ارتفاع CPU المعالج",
+    "high_mem": "ارتفاع الذاكرة", "high_rtt": "ارتفاع التأخير", "sfp_low": "ضعف SFP",
+    "custom_sensor": "مستشعر مخصص", "maintenance_on": "بدء صيانة",
+    "maintenance_off": "انتهاء صيانة", "reboot": "إعادة تشغيل",
+}
+
+
 def event_filters():
     q = str(request.args.get("q") or "").strip()[:120]
     etype = str(request.args.get("type") or "").strip()[:40]
@@ -2698,8 +2921,15 @@ def event_filters():
         clauses.append("ts>=?")
         args.append(time.time() - SAMPLE_RANGES[rng])
     if q:
-        clauses.append("(name LIKE ? OR ip LIKE ? OR etype LIKE ?)")
-        args.extend(["%" + q + "%"] * 3)
+        # LOWER لأن LIKE حساس لحالة الأحرف في PostgreSQL، والأنواع مخزنة بالإنجليزية
+        like = "%" + q.lower() + "%"
+        matched = [code for code, label in EVENT_LABELS.items() if q.lower() in label.lower()]
+        parts = ["LOWER(name) LIKE ?", "LOWER(ip) LIKE ?", "LOWER(etype) LIKE ?"]
+        args.extend([like] * 3)
+        if matched:
+            parts.append("etype IN (" + ",".join("?" * len(matched)) + ")")
+            args.extend(matched)
+        clauses.append("(" + " OR ".join(parts) + ")")
     if etype:
         clauses.append("etype=?")
         args.append(etype)
@@ -2748,6 +2978,89 @@ def api_events_export():
     return Response("\ufeff" + buf.getvalue(),
                     mimetype="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="nabd-events.csv"'})
+
+
+@app.route("/api/incidents")
+def api_incidents():
+    state_f = request.args.get("state", "all")
+    kind = request.args.get("kind", "")
+    q = str(request.args.get("q") or "").strip().lower()[:120]
+    days = max(1, min(365, request.args.get("days", 7, type=int) or 7))
+    clauses, args = ["(ended IS NULL OR started>=?)"], [time.time() - days * 86400]
+    if state_f == "open":
+        clauses.append("ended IS NULL")
+    elif state_f == "closed":
+        clauses.append("ended IS NOT NULL")
+    if kind in ("device", "port", "reboot"):
+        clauses.append("kind=?")
+        args.append(kind)
+    if q:
+        clauses.append("(LOWER(name) LIKE ? OR LOWER(ip) LIKE ? OR LOWER(cause) LIKE ? "
+                       "OR LOWER(item) LIKE ?)")
+        args.extend(["%" + q + "%"] * 4)
+    try:
+        rows = db_exec("SELECT uid,name,ip,kind,item,started,ended,cause,details FROM incidents "
+                       "WHERE " + " AND ".join(clauses) +
+                       " ORDER BY started DESC LIMIT 300", tuple(args))
+    except Exception as e:
+        log(f"تعذر جلب الانقطاعات: {e}")
+        return jsonify({"ok": False, "error": "تعذر جلب الانقطاعات"}), 500
+    now = time.time()
+    items = [{"id": r[0], "name": r[1], "ip": r[2], "kind": r[3], "item": r[4],
+              "started": r[5], "ended": r[6], "cause": r[7],
+              "duration": max(0, (r[6] or now) - r[5]),
+              "details": json.loads(r[8] or "{}")} for r in rows]
+    return jsonify({"ok": True, "now": now, "incidents": items,
+                    "open": sum(1 for x in items if x["ended"] is None)})
+
+
+INFRA_TYPES = {"switch": ("switch",), "ap": ("wifi", "ap", "ubiquiti"),
+               "router": ("router", "mikrotik", "routeros")}
+
+
+@app.route("/api/infra")
+def api_infra():
+    """السويتشات ونقاط الوصول والراوترات مع منافذها وعملائها."""
+    with LOCK:
+        devs = {n: dict(d) for n, d in DEVS.items()}
+    with SNMP_LOCK:
+        states = {n: copy.deepcopy(s) for n, s in SNMP_STATE.items()}
+    out = []
+    for name, d in devs.items():
+        kind = (d.get("kind") or "").lower()
+        kind_type = next((t for t, kinds in INFRA_TYPES.items() if kind in kinds), None)
+        if not kind_type:
+            continue
+        st = states.get(name) or {}
+        clients = [w for w in (st.get("wifi") or []) if w.get("kind") == "client"]
+        signals = [w["signal"] for w in clients if isinstance(w.get("signal"), (int, float))]
+        children = [c for c in devs.values() if c["parent"] == name]
+        out.append({
+            "name": name, "ip": d["ip"], "type": kind_type, "group": d["group"],
+            "eff": d["eff"], "rtt": d["rtt"], "since": d["since"],
+            "snmp_ok": bool(st.get("ok")), "snmp_error": st.get("error") or "",
+            "snmp_at": st.get("at"),
+            "cpu": st.get("cpu"), "mem": (st.get("mem") or {}).get("pct"),
+            "temp": st.get("temp"),
+            "uptime": (st.get("sys") or {}).get("uptime_seconds"),
+            "traffic": st.get("total") or {},
+            "ports": [{"name": r.get("name"), "alias": r.get("alias") or "",
+                       "up": r.get("oper") == 1, "disabled": r.get("admin") == 2,
+                       "speed": r.get("speed"),
+                       "errors": (r.get("in_errors") or 0) + (r.get("out_errors") or 0),
+                       "devices": [c["name"] for c in children if c.get("parent_port") and
+                                   c["parent_port"].lower() == str(r.get("name")).lower()]}
+                      for r in (st.get("interfaces") or [])],
+            "clients": [{"name": w.get("name") or w.get("mac") or "—", "mac": w.get("mac"),
+                         "signal": w.get("signal"), "ssid": w.get("ssid")} for w in clients],
+            "weak_clients": sum(1 for v in signals if v < -75),
+            "avg_signal": round(sum(signals) / len(signals)) if signals else None,
+            "children": [{"name": c["name"], "eff": c["eff"]} for c in children],
+        })
+    order = {"down": 0, "unreachable": 1, "unknown": 2, "up": 3}
+    out.sort(key=lambda x: (order.get(x["eff"], 9), x["name"]))
+    return jsonify({"ok": True, "now": time.time(), "snmp_enabled": bool(SNMP_ON),
+                    "devices": out})
 
 
 @app.route("/api/alerts")
@@ -3859,7 +4172,7 @@ h2 .muted{font-weight:400}
 .foot{margin-top:6px;color:var(--dim);font-size:11.5px;text-align:center}
 .acts{display:flex;gap:5px}
 
-/* ---------------- ??????? ????? ????????? ---------------- */
+/* ---------------- بطاقات الفلترة ولوحة المشاكل ---------------- */
 .card.clickable{cursor:pointer;user-select:none}
 .card.clickable.active{outline:2px solid rgba(88,166,255,.55);outline-offset:2px;border-color:rgba(88,166,255,.35);transform:translateY(-2px)}
 .card.clickable:focus-visible{outline:2px solid var(--info);outline-offset:2px}
@@ -3867,6 +4180,7 @@ h2 .muted{font-weight:400}
 .filters-meta .chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;
   background:rgba(22,35,51,.85);border:1px solid var(--line2);color:var(--mut);font-size:12px}
 .filters-meta .chip b{color:var(--tx)}
+.filters-meta [hidden]{display:none !important}
 .btn.linkish{background:transparent;border-color:transparent;color:var(--info);padding:6px 8px}
 .btn.linkish:hover{background:rgba(88,166,255,.08);border-color:rgba(88,166,255,.18)}
 .problems-panel{border:1px solid rgba(248,81,73,.24);background:linear-gradient(160deg,rgba(45,20,24,.72),rgba(15,20,28,.92));
@@ -3890,7 +4204,7 @@ h2 .muted{font-weight:400}
 #q{padding-inline-start:34px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='%238ea0b3' viewBox='0 0 16 16'%3E%3Cpath d='M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85zm-5.242 1.656a5 5 0 1 1 0-10 5 5 0 0 1 0 10z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center}
 @media(max-width:700px){.problem-list{grid-template-columns:1fr}}
 
-/* ---------------- ??? ?????? ---------------- */
+/* ---------------- نهاية القسم ---------------- */
 
 /* ---------------- نوافذ ورسائل ---------------- */
 .modal{border:1px solid var(--line2);border-radius:18px;background:linear-gradient(160deg,#152132,#0d1622);
@@ -3901,6 +4215,18 @@ h2 .muted{font-weight:400}
 .modal form{display:grid;gap:11px;padding:20px;max-height:88vh;overflow:auto}
 .modal h3{margin:0 0 3px;font-size:18px}
 .modal h3::after{content:"";display:block;width:38px;height:3px;border-radius:3px;background:var(--grad);margin-top:9px}
+.inc-list{display:grid;gap:10px}
+.inc,.ifc{border:1px solid rgba(139,148,158,.25);border-radius:12px;padding:12px 14px;display:grid;gap:7px;min-width:0}
+.inc.open,.ifc.down{border-color:#f85149}
+.ifc.unreachable{border-color:#d29922}
+.inc-head,.ifc-head{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.inc-cause{font-weight:700}
+.inc ul{margin:4px 0;padding-inline-start:20px}
+.infra-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr))}
+.ports{display:flex;flex-wrap:wrap;gap:4px}
+.port{font-size:11px;border-radius:5px;padding:3px 6px;border:1px solid #6e7681;color:var(--mut);direction:ltr}
+.port.up{border-color:#3fb950;color:#3fb950}
+.port.bad{border-color:#f85149;color:#f85149}
 .modal label{display:grid;gap:5px;font-size:12.5px;color:var(--mut)}
 .modal textarea{resize:vertical;min-height:46px;font-size:13px}
 .modal .err{margin:0;font-size:13px}
@@ -4106,6 +4432,8 @@ h2 .muted{font-weight:400}
   <nav class="views" id="views" aria-label="عروض اللوحة">
     <div class="nav-cap">لوحة التحكم</div>
     <button type="button" data-view="devices" class="active">🖥 الأجهزة</button>
+    <button type="button" data-view="incidents">⚡ الانقطاعات</button>
+    <button type="button" data-view="infra">🔀 السويتشات والأكسس</button>
     <button type="button" data-view="map">🗺 الخريطة</button>
     <button type="button" data-view="reports">📊 التقارير</button>
     <button type="button" data-view="alerts">🔔 التنبيهات <span id="alerts-badge" class="badge zero">0</span></button>
@@ -4122,11 +4450,11 @@ h2 .muted{font-weight:400}
   </section>
 
   <section class="cards" id="summary-cards">
-    <div class="card neutral clickable" data-filter="all" role="button" tabindex="0" title="??? ?? ???????"><span class="ico">?</span><span class="k">?????? ???????</span><b id="c-total">0</b></div>
-    <div class="card ok clickable" data-filter="up" role="button" tabindex="0" title="??? ??????? ???? ????"><span class="ico">?</span><span class="k">????</span><b id="c-up">0</b></div>
-    <div class="card bad clickable" data-filter="down" role="button" tabindex="0" title="??? ??????? ????????"><span class="ico">?</span><span class="k">?????</span><b id="c-down">0</b></div>
-    <div class="card warn clickable" data-filter="unreachable" role="button" tabindex="0" title="??? ??????? ???? ?? ???? ?????? ?????"><span class="ico">?</span><span class="k">?? ???? ?????? ?????</span><b id="c-unreachable">0</b></div>
-    <div class="card clickable" data-filter="unknown" role="button" tabindex="0" title="??? ??????? ??? ?????"><span class="ico">?</span><span class="k">??? ?????</span><b id="c-unknown">0</b></div>
+    <div class="card neutral clickable" data-filter="all" role="button" tabindex="0" title="عرض كل الأجهزة"><span class="ico">◈</span><span class="k">إجمالي الأجهزة</span><b id="c-total">0</b></div>
+    <div class="card ok clickable" data-filter="up" role="button" tabindex="0" title="عرض الأجهزة التي تعمل"><span class="ico">●</span><span class="k">تعمل</span><b id="c-up">0</b></div>
+    <div class="card bad clickable" data-filter="down" role="button" tabindex="0" title="عرض الأجهزة المتوقفة"><span class="ico">▲</span><span class="k">متوقفة</span><b id="c-down">0</b></div>
+    <div class="card warn clickable" data-filter="unreachable" role="button" tabindex="0" title="عرض الأجهزة التي لا يمكن الوصول إليها"><span class="ico">◌</span><span class="k">لا يمكن الوصول إليها</span><b id="c-unreachable">0</b></div>
+    <div class="card clickable" data-filter="unknown" role="button" tabindex="0" title="عرض الأجهزة قيد الفحص"><span class="ico">◷</span><span class="k">قيد الفحص</span><b id="c-unknown">0</b></div>
   </section>
 
   <div class="bar">
@@ -4160,9 +4488,9 @@ h2 .muted{font-weight:400}
     <span id="count" class="muted" style="margin-inline-start:auto"></span>
   </div>
   <div class="filters-meta" id="filters-meta">
-    <span class="chip">???: <b id="count2">0</b></span>
+    <span class="chip">المعروض: <b id="count2">0</b></span>
     <span class="chip" id="active-filters" hidden></span>
-    <button id="clear-filters" class="btn mini linkish" type="button" hidden>??? ???????</button>
+    <button id="clear-filters" class="btn mini linkish" type="button" hidden>مسح الفلاتر</button>
   </div>
 
   <div id="problems-panel" class="problems-panel" hidden></div>
@@ -4182,6 +4510,34 @@ h2 .muted{font-weight:400}
     <thead><tr><th>منذ</th><th>الجهاز</th><th>الحدث</th></tr></thead>
     <tbody id="ev"></tbody>
   </table></div>
+  </section>
+
+  <section id="view-incidents" class="view" hidden>
+    <div class="viewhead">
+      <h2>⚡ الانقطاعات وأسبابها</h2>
+      <span class="hint">السبب «مرجّح» ويعتمد على الأدلة المتاحة. اضغط «التفاصيل» لرؤيتها.</span>
+    </div>
+    <div class="bar">
+      <input type="search" id="in-q" placeholder="بحث بالجهاز أو العنوان أو السبب…" aria-label="بحث في الانقطاعات">
+      <select id="in-state" aria-label="حالة الانقطاع"><option value="all">الكل</option><option value="open">مستمر الآن</option><option value="closed">انتهى</option></select>
+      <select id="in-kind" aria-label="نوع الانقطاع"><option value="">كل الأنواع</option><option value="device">جهاز</option><option value="port">منفذ</option><option value="reboot">إعادة تشغيل</option></select>
+      <select id="in-days" aria-label="المدة"><option value="1">24 ساعة</option><option value="7" selected>7 أيام</option><option value="30">30 يوماً</option></select>
+      <span id="in-count" class="muted" style="margin-inline-start:auto"></span>
+    </div>
+    <div id="in-list" class="inc-list"></div>
+  </section>
+
+  <section id="view-infra" class="view" hidden>
+    <div class="viewhead">
+      <h2>🔀 السويتشات ونقاط الوصول</h2>
+      <span class="hint" id="if-hint"></span>
+    </div>
+    <div class="bar">
+      <input type="search" id="if-q" placeholder="بحث بالاسم أو العنوان أو المنفذ أو العميل…" aria-label="بحث">
+      <select id="if-type" aria-label="النوع"><option value="">الكل</option><option value="switch">سويتشات</option><option value="ap">أكسس بوينت</option><option value="router">راوترات</option></select>
+      <select id="if-state" aria-label="الحالة"><option value="all">كل الحالات</option><option value="problems">المشاكل فقط</option></select>
+    </div>
+    <div id="if-list" class="infra-grid"></div>
   </section>
 
   <section id="view-map" class="view" hidden>
@@ -4277,6 +4633,7 @@ h2 .muted{font-weight:400}
         <option value="high_cpu">ارتفاع CPU</option>
         <option value="high_mem">ارتفاع الذاكرة</option>
         <option value="high_rtt">ارتفاع التأخير</option>
+        <option value="reboot">إعادة تشغيل</option>
         <option value="sfp_low">ضعف SFP</option>
         <option value="custom_sensor">مستشعر مخصص</option>
         <option value="maintenance_on">بدء صيانة</option>
@@ -4388,6 +4745,7 @@ h2 .muted{font-weight:400}
       </label>
     </div>
     <label>مجتمع SNMP خاص بهذا الجهاز (اختياري)<input id="f-community" maxlength="64" autocomplete="off" placeholder="اتركه فارغاً لاستخدام المجتمع العام"></label>
+    <label>منفذ الجهاز على الأب (لتشخيص أدق، مثل ether3)<input id="f-parent-port" maxlength="64" autocomplete="off" placeholder="اختياري"></label>
     <div id="f-community-clear-row" hidden><div class="checks"><label><input id="f-community-clear" type="checkbox"> حذف المجتمع الخاص واستخدام العام</label></div></div>
     <details id="f-limits-box">
       <summary>عتبات التنبيه لهذا الجهاز (اختياري)</summary>
@@ -4714,13 +5072,13 @@ h2 .muted{font-weight:400}
 const $ = (id) => document.getElementById(id);
 const LBL = {up:"يعمل", down:"متوقف", unreachable:"لا يمكن الوصول", unknown:"قيد الفحص"};
 const ORD = {down:0, unreachable:1, unknown:2, up:3};
-const EVC = {down:"سقط", up:"رجع", unreachable:"تعذر الوصول (جهاز أعلى متوقف)",
+const EVC = {reboot:"إعادة تشغيل", down:"سقط", up:"رجع", unreachable:"تعذر الوصول (جهاز أعلى متوقف)",
   new_device:"جهاز جديد", port_down:"سقط منفذ", high_cpu:"ارتفاع CPU",
   high_mem:"ارتفاع الذاكرة", high_rtt:"ارتفاع التأخير", sfp_low:"ضعف إشارة SFP",
   custom_sensor:"مستشعر مخصص", maintenance_on:"بدأت الصيانة", maintenance_off:"انتهت الصيانة"};
 const EVI = {down:"🔴", up:"🟢", unreachable:"🟠", new_device:"🆕", port_down:"🔌",
   high_cpu:"🔥", high_mem:"🧠", high_rtt:"🐢", sfp_low:"🔻",
-  custom_sensor:"📟", maintenance_on:"🛠", maintenance_off:"✅"};
+  custom_sensor:"📟", reboot:"🔁", maintenance_on:"🛠", maintenance_off:"✅"};
 const SKEY = "nabd.ui.v2";
 
 const state = {q:"", group:"", kindFilter:"", filter:"all", sort:"status", paused:false,
@@ -4734,7 +5092,7 @@ const state = {q:"", group:"", kindFilter:"", filter:"all", sort:"status", pause
                mapLayout:null, alerts:null, alertsAt:0, alertCounts:null,
                alertMaint:[], reportAt:0, mapQ:"", mapStatus:"all", mapGroup:"",
               history:null, historyAt:0, historyRange:"24h", historyBusy:false, db:null, dbAt:0};
-const VIEWS = ["devices", "map", "reports", "alerts", "events", "db"];
+const VIEWS = ["devices", "incidents", "infra", "map", "reports", "alerts", "events", "db"];
 
 function fmtDur(s){
   s = Math.max(0, Math.floor(Number(s) || 0));
@@ -4822,6 +5180,8 @@ function setView(v){
   else if (v === "events"){ if (!state.history) loadHistory(); else renderHistory(); }
   else if (v === "db"){ if (!state.db) loadDb(); else renderDb(); }
   else if (v === "map") renderMap();
+  else if (v === "incidents") loadIncidents();
+  else if (v === "infra") loadInfra();
 }
 
 function renderNet(j){
@@ -4848,7 +5208,17 @@ function renderNet(j){
   }
 }
 
+function fillSelect(sel, first, values, current){
+  const key = values.join("\\u0000");
+  if (sel.dataset.key === key) return;
+  sel.dataset.key = key;
+  sel.replaceChildren(new Option(first, ""), ...values.map(v => new Option(v, v)));
+  sel.value = current;
+}
 function renderGroups(j){
+  const names = j.devices.map(d => d.name).sort((a, b) => a.localeCompare(b, "ar"));
+  const evn = $("ev-name");
+  fillSelect(evn, "كل الأجهزة", names, evn.value);
   const gs = Array.from(new Set(j.devices.map(d => d.group).filter(Boolean)))
     .sort((a, b) => a.localeCompare(b, "ar"));
   if (state.group && !gs.includes(state.group)) { state.group = ""; saveUi(); }
@@ -4863,14 +5233,6 @@ function renderGroups(j){
     ms.replaceChildren(new Option("كل المجموعات", ""));
     for (const g of gs) ms.appendChild(new Option(g, g));
     ms.value = state.mapGroup;
-  }
-  const ns = $("ev-name");
-  if (ns && j.devices.length){
-    const chosen = ns.value;
-    ns.replaceChildren(new Option("كل الأجهزة", ""));
-    for (const d of j.devices.slice().sort((a, b) => a.name.localeCompare(b.name, "ar")))
-      ns.appendChild(new Option(d.name, d.name));
-    ns.value = chosen;
   }
 }
 
@@ -5165,6 +5527,8 @@ function render(){
   renderTalkers(j);
   updateAlertBadges(j.alerts);
   if (state.view === "db" && Date.now() - (state.dbAt || 0) > 60000) loadDb();
+  if (state.view === "incidents") loadIncidents();
+  if (state.view === "infra") loadInfra();
   if (state.view === "map") renderMap();
   else if (state.view === "alerts" && Date.now() - (state.alertsAt || 0) > 15000) loadAlerts();
   else if (state.view === "events" && Date.now() - (state.historyAt || 0) > 30000) loadHistory();
@@ -5227,6 +5591,10 @@ $("q").addEventListener("input", () => { state.q = $("q").value; saveUi(); rende
 $("group").addEventListener("change", () => { state.group = $("group").value; saveUi(); render(); });
 $("filter").addEventListener("change", () => { state.filter = $("filter").value; saveUi(); render(); });
 $("kindFilter").addEventListener("change", () => { state.kindFilter = $("kindFilter").value; saveUi(); render(); });
+for (const id of ["in-q","in-state","in-kind","in-days"])
+  $(id).addEventListener(id === "in-q" ? "input" : "change", () => loadIncidents());
+for (const id of ["if-q","if-type","if-state"])
+  $(id).addEventListener(id === "if-q" ? "input" : "change", renderInfra);
 $("sort").addEventListener("change", () => { state.sort = $("sort").value; saveUi(); render(); });
 $("clear-filters").addEventListener("click", () => {
   state.q = ""; state.group = ""; state.kindFilter = ""; state.filter = "all";
@@ -5359,6 +5727,7 @@ function openForm(dev){
   $("f-kind").value = dev ? (dev.kind || "device") : "device";
   $("f-group").value = dev ? (dev.group || "") : "عام";
   $("f-parent").value = dev ? (dev.parent || "") : "";
+  $("f-parent-port").value = dev ? (dev.parent_port || "") : "";
   $("f-snmp").value = dev ? (dev.snmp || "auto") : "auto";
   $("f-profile").value = dev ? (dev.profile || "auto") : "auto";
   $("f-community").value = "";
@@ -5389,6 +5758,7 @@ async function saveDevice(ev){
     kind: $("f-kind").value.trim() || "device",
     group: $("f-group").value.trim() || "عام",
     parent: $("f-parent").value.trim(),
+    parent_port: $("f-parent-port").value.trim(),
     snmp: $("f-snmp").value,
     profile: $("f-profile").value,
     snmp_community: $("f-community").value.trim(),
@@ -7213,6 +7583,142 @@ function renderHistory(){
     frag.appendChild(tr);
   }
   body.replaceChildren(frag);
+}
+const INC_KIND = {device:"جهاز", port:"منفذ", reboot:"إعادة تشغيل"};
+const openIncidents = new Set();
+let incidentSeq = 0;
+async function loadIncidents(){
+  const seq = ++incidentSeq;
+  const p = new URLSearchParams({state:$("in-state").value, kind:$("in-kind").value,
+    days:$("in-days").value, q:$("in-q").value.trim()});
+  try {
+    const r = await fetch("/api/incidents?" + p, {cache:"no-store"});
+    const j = await r.json();
+    if (seq !== incidentSeq) return;
+    if (!j.ok) throw new Error(j.error || ("HTTP " + r.status));
+    renderIncidents(j);
+  } catch (e) { setError("تعذر جلب الانقطاعات: " + e.message); }
+}
+function bulletList(title, items){
+  const box = mk("div", "");
+  box.appendChild(mk("strong", "", title));
+  const ul = mk("ul", "");
+  for (const x of items) ul.appendChild(mk("li", "", x));
+  box.appendChild(ul);
+  return box;
+}
+function renderIncidents(j){
+  $("in-count").textContent = j.incidents.length + " انقطاع · المستمر " + j.open;
+  const cards = j.incidents.map(x => {
+    const d = x.details || {};
+    const card = mk("div", "inc" + (x.ended == null ? " open" : ""));
+    const head = mk("div", "inc-head");
+    head.append(mk("strong", "", x.name + (x.item ? " · " + x.item : "")),
+      mk("span", "muted", x.ip), mk("span", "pill", INC_KIND[x.kind] || x.kind),
+      mk("span", "pill " + (x.ended == null ? "st-down" : "st-up"),
+        x.kind === "reboot" ? "حدث" : (x.ended == null ? "مستمر" : "انتهى")));
+    card.append(head, mk("div", "inc-cause", "السبب المرجّح: " + x.cause));
+    let when = "بدأ " + new Date(x.started * 1000).toLocaleString("ar-SY");
+    if (x.kind !== "reboot"){
+      if (x.ended != null) when += " · انتهى " + new Date(x.ended * 1000).toLocaleString("ar-SY");
+      when += " · المدة " + fmtDur(x.duration);
+    }
+    card.appendChild(mk("div", "muted", when));
+    const more = document.createElement("details");
+    more.open = openIncidents.has(x.id);
+    more.addEventListener("toggle", () =>
+      more.open ? openIncidents.add(x.id) : openIncidents.delete(x.id));
+    more.appendChild(mk("summary", "", "التفاصيل"));
+    if (d.confidence) more.appendChild(mk("div", "", "درجة الثقة: " + d.confidence));
+    if (d.after_return) more.appendChild(mk("div", "", "بعد العودة: " + d.after_return));
+    if ((d.evidence || []).length) more.appendChild(bulletList("الأدلة", d.evidence));
+    if ((d.affected || []).length) more.appendChild(bulletList("الأجهزة المتأثرة", d.affected));
+    if ((d.advice || []).length) more.appendChild(bulletList("ماذا تفعل", d.advice));
+    card.appendChild(more);
+    return card;
+  });
+  $("in-list").replaceChildren(...(cards.length ? cards :
+    [mk("div", "hint", "لا توجد انقطاعات مطابقة. يبدأ التسجيل من لحظة تشغيل هذه النسخة.")]));
+}
+async function loadInfra(){
+  try {
+    const r = await fetch("/api/infra", {cache:"no-store"});
+    state.infra = await r.json();
+    renderInfra();
+  } catch (e) { setError("تعذر جلب السويتشات: " + e.message); }
+}
+function renderInfra(){
+  const j = state.infra;
+  if (!j) return;
+  const q = $("if-q").value.trim().toLowerCase(), type = $("if-type").value;
+  const problems = $("if-state").value === "problems";
+  const rows = j.devices.filter(d => {
+    if (type && d.type !== type) return false;
+    if (problems && d.eff === "up" && (d.snmp_ok || !d.snmp_at) && !d.weak_clients &&
+        !d.ports.some(p => !p.up && p.devices.length) &&
+        !d.children.some(c => c.eff !== "up")) return false;
+    if (!q) return true;
+    return [d.name, d.ip, d.group, ...d.ports.flatMap(p => [p.name, p.alias, ...p.devices]),
+      ...d.clients.flatMap(c => [c.name, c.mac]), ...d.children.map(c => c.name)]
+      .join(" ").toLowerCase().includes(q);
+  });
+  $("if-hint").textContent = "عرض " + rows.length + " من " + j.devices.length +
+    (j.snmp_enabled ? "" : " · SNMP متوقف، فعّله لرؤية المنافذ والعملاء");
+  const cards = rows.map(d => {
+    const card = mk("div", "ifc " + d.eff);
+    const head = mk("div", "ifc-head");
+    const info = mk("button", "btn mini", "تفاصيل");
+    info.type = "button";
+    info.addEventListener("click", () => openDetail(d.name));
+    head.append(mk("span", "pill st-" + d.eff, LBL[d.eff] || d.eff), mk("strong", "", d.name),
+      mk("span", "muted", d.ip), info);
+    card.appendChild(head);
+    if (!d.snmp_ok){
+      card.appendChild(mk("div", "muted", d.snmp_at ? "SNMP: " + (d.snmp_error || "لا استجابة") +
+        " (القيم أدناه من آخر قراءة ناجحة)" : "لا توجد قراءة SNMP بعد"));
+    }
+    const stats = [];
+    if (d.cpu != null) stats.push("المعالج " + Math.round(d.cpu) + "%");
+    if (d.mem != null) stats.push("الذاكرة " + d.mem + "%");
+    if (d.temp != null) stats.push("الحرارة " + Math.round(d.temp) + "°");
+    if (d.uptime) stats.push("يعمل منذ " + fmtDur(d.uptime));
+    if (d.traffic.in_bps != null) stats.push("دخول " + fmtBps(d.traffic.in_bps) + " / خروج " + fmtBps(d.traffic.out_bps));
+    if (stats.length) card.appendChild(mk("div", "muted", stats.join(" · ")));
+    if (d.ports.length){
+      card.appendChild(mk("div", "", "المنافذ: " + d.ports.filter(p => p.up).length + " من " + d.ports.length + " تعمل"));
+      const grid = mk("div", "ports");
+      for (const p of d.ports){
+        const bad = !p.up && !p.disabled && p.devices.length;
+        const chip = mk("span", "port" + (p.up ? " up" : (bad ? " bad" : "")), p.name);
+        chip.title = (p.up ? "يعمل" : (p.disabled ? "معطّل" : "بلا رابط")) +
+          (p.speed ? " · " + p.speed + " Mbps" : "") + (p.errors ? " · أخطاء " + p.errors : "") +
+          (p.alias ? " · " + p.alias : "") + (p.devices.length ? " · " + p.devices.join("، ") : "");
+        grid.appendChild(chip);
+      }
+      card.appendChild(grid);
+    }
+    if (d.type === "ap" || d.clients.length){
+      card.appendChild(mk("div", "", "العملاء المتصلون: " + (d.snmp_at ? d.clients.length : "—") +
+        (d.avg_signal != null ? " · متوسط الإشارة " + d.avg_signal + " dBm" : "") +
+        (d.weak_clients ? " · إشارة ضعيفة: " + d.weak_clients : "")));
+      if (d.clients.length){
+        const more = document.createElement("details");
+        more.appendChild(mk("summary", "", "قائمة العملاء"));
+        for (const c of d.clients)
+          more.appendChild(mk("div", sigClass(c.signal), c.name + " · " +
+            (c.signal == null ? "—" : c.signal + " dBm")));
+        card.appendChild(more);
+      }
+    }
+    if (d.children.length){
+      const down = d.children.filter(c => c.eff !== "up");
+      card.appendChild(mk("div", "muted", "أجهزة خلفه: " + d.children.length +
+        (down.length ? " · لا تعمل: " + down.map(c => c.name).join("، ") : "")));
+    }
+    return card;
+  });
+  $("if-list").replaceChildren(...(cards.length ? cards :
+    [mk("div", "hint", "لا توجد أجهزة مطابقة. اضبط نوع الجهاز إلى switch أو wifi أو router.")]));
 }
 function renderMap(){
   const wrap = $("mapwrap");
