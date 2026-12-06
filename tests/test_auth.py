@@ -123,6 +123,14 @@ def check_bruteforce():
     assert login(ADMIN, ip="10.0.0.2")[1].status_code == 200
 
 
+def check_config_roundtrip():
+    # حفظ الإعدادات يجب ألا يُسقط مفاتيح اللوحة من config.yaml
+    cfg = nabd._normalize_config(nabd.CFG)
+    cfg["dashboard"].update(viewer_password="v-pass", tls_cert="/c.pem", tls_key="/k.pem")
+    saved = yaml.safe_load(nabd.render_config(cfg))["dashboard"]
+    assert (saved["viewer_password"], saved["tls_cert"], saved["tls_key"]) == ("v-pass", "/c.pem", "/k.pem"), saved
+
+
 def check_password_change():
     admin, _ = login(ADMIN, ip="10.0.0.3")
     r = admin.put("/api/settings", json={"dashboard": {"viewer_password": ADMIN}})
@@ -147,5 +155,6 @@ if __name__ == "__main__":
     check_roles()
     check_basic_and_origin()
     check_bruteforce()
+    check_config_roundtrip()
     check_password_change()
     print("OK")

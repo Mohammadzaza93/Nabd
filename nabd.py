@@ -259,6 +259,8 @@ def _normalize_config(cfg):
     dash["port"] = _as_int(dash.get("port", 8080), 8080, 1)
     dash["password"] = str(dash.get("password") or "")
     dash["viewer_password"] = str(dash.get("viewer_password") or "")
+    dash["tls_cert"] = str(dash.get("tls_cert") or "")
+    dash["tls_key"] = str(dash.get("tls_key") or "")
     dash["live_seconds"] = _as_int(dash.get("live_seconds", 5), 5, 2)
     dash["auth_max_fails"] = _as_int(dash.get("auth_max_fails", 6), 6, 3)
     dash["auth_block_seconds"] = _as_int(dash.get("auth_block_seconds", 300), 300, 30)
@@ -9063,9 +9065,12 @@ def render_config(cfg):
         f"  host: {_yaml_str(d['host'])}",
         f"  port: {d['port']}",
         f"  password: {_yaml_str(d['password'])}   # فارغة = بدون كلمة مرور",
+        f"  viewer_password: {_yaml_str(d['viewer_password'])}   # حساب مشاهدة فقط (اختياري)",
         f"  live_seconds: {d['live_seconds']}      # تحديث الصفحة كل كم ثانية",
         f"  auth_max_fails: {d['auth_max_fails']}   # محاولات دخول فاشلة قبل الحظر المؤقت",
         f"  auth_block_seconds: {d['auth_block_seconds']}   # مدة الحظر بالثواني",
+        f"  tls_cert: {_yaml_str(d['tls_cert'])}   # مسار شهادة HTTPS (.pem)",
+        f"  tls_key: {_yaml_str(d['tls_key'])}   # مسار المفتاح الخاص (.pem)",
         "",
         f"heartbeat_hour: {hb}      # ساعة التقرير اليومي (0-23)، null لإلغائه",
         "",
@@ -9279,7 +9284,9 @@ def cmd_setup():
         "workers": WORKERS,
         "events_retention_days": EVENTS_KEEP_DAYS,
         "dashboard": {"host": host, "port": port, "password": pw, "live_seconds": LIVE_SECONDS,
-                      "viewer_password": str((CFG.get("dashboard") or {}).get("viewer_password") or "")},
+                      "viewer_password": str((CFG.get("dashboard") or {}).get("viewer_password") or ""),
+                      "tls_cert": str((CFG.get("dashboard") or {}).get("tls_cert") or ""),
+                      "tls_key": str((CFG.get("dashboard") or {}).get("tls_key") or "")},
         "heartbeat_hour": HB_HOUR,
         "snmp": cur_snmp,
         "email": cur_email,
