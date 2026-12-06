@@ -3255,6 +3255,20 @@ INFRA_TYPES = {"switch": ("switch",), "ap": ("wifi", "ap", "ubiquiti"),
                "router": ("router", "mikrotik", "routeros")}
 
 
+@app.route("/api/incidents/summary")
+def api_incidents_summary():
+    """بدايات انقطاع الأجهزة خلال آخر 7 أيام لرسوم الصفحة الرئيسية."""
+    since = time.time() - 7 * 86400
+    try:
+        rows = db_exec("SELECT name,started FROM incidents WHERE kind='device' AND started>=? "
+                       "ORDER BY started DESC LIMIT 5000", (since,))
+    except Exception as e:
+        log(f"تعذر تلخيص الانقطاعات: {e}")
+        return jsonify({"ok": False, "error": "تعذر تلخيص الانقطاعات"}), 500
+    return jsonify({"ok": True, "now": time.time(),
+                    "starts": [{"name": r[0], "at": r[1]} for r in rows]})
+
+
 @app.route("/api/infra")
 def api_infra():
     """السويتشات ونقاط الوصول والراوترات مع منافذها وعملائها."""
@@ -4749,6 +4763,25 @@ button.card{text-align:start}
   [data-action="edit"],[data-action="del"],.admin-only,#alert-ackall,.alert .ops .btn:not(:first-child),
   #det-check,#det-snmp-test,#det-snmp-poll,[data-maint]){display:none !important}
 
+/* ملخص الأسبوع */
+.summary>summary{color:var(--tx);font-weight:700;font-size:14px;cursor:pointer;padding:2px 0 8px}
+.summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.panel{min-width:0;padding:13px 16px;background:var(--surface);border:1px solid var(--line);border-radius:var(--rad)}
+.panel h3{margin:0 0 10px;font-size:13px}
+.daybars{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;direction:rtl}
+.daybar{display:grid;gap:3px;justify-items:center;padding:0;border:0;background:transparent;min-width:0}
+.daybar:hover{background:var(--hover);border-radius:6px}
+.daybar-n{min-height:16px;font-size:11px;color:var(--mut)}
+.daybar-plot{display:flex;align-items:flex-end;justify-content:center;height:84px;width:100%;border-bottom:1px solid var(--line2)}
+.daybar-plot i{display:block;width:min(22px,70%);background:var(--accent);border-radius:4px 4px 0 0}
+.daybar-day{font-size:10.5px;color:var(--mut);white-space:nowrap}
+.meters{display:grid;gap:8px}
+.meter-row{display:grid;gap:4px;width:100%;padding:0;border:0;background:transparent;text-align:start}
+.meter-head{display:flex;justify-content:space-between;gap:8px;font-size:12.5px}
+.meter{display:flex;gap:2px;height:6px;border-radius:4px;overflow:hidden;background:var(--line)}
+.meter i{display:block;height:100%}
+.meter i.ok{background:var(--ok)}.meter i.bad{background:var(--bad)}.meter i.count{background:var(--accent)}
+
 /* تجاوب */
 @media(max-width:1280px){.col-seen,.col-group{display:none}}
 @media(max-width:1040px){.col-parent,.col-kind{display:none}}
@@ -4767,6 +4800,14 @@ button.card{text-align:start}
   .toasts{bottom:80px}
 }
 @media(max-width:720px){
+  .scroll:has(table.stack){max-height:none;background:transparent;border:0;overflow:visible}
+  table.stack,table.stack tbody{display:block}
+  table.stack thead{display:none}
+  table.stack tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:12px;margin-bottom:8px;
+    background:var(--surface);border:1px solid var(--line);border-radius:var(--rad)}
+  table.stack td{display:block;min-width:0;border:0;padding:0;white-space:normal;overflow-wrap:anywhere}
+  table.stack td[data-label]::before{content:attr(data-label);display:block;color:var(--dim);font-size:11px}
+  table.stack td[colspan]{grid-column:1/-1}
   .client summary{grid-template-columns:auto minmax(0,1fr) 14px;gap:4px 10px}
   .client summary::after{grid-column:3;grid-row:1}
   .client-sig{grid-column:1;grid-row:2;text-align:start}
@@ -4775,7 +4816,8 @@ button.card{text-align:start}
   header{padding:8px 12px;gap:8px}
   .brand p,.brand h1,.btn-label,#upd,#snmpchip{display:none}
   .head-right{gap:2px;flex-wrap:nowrap}
-  .head-right .btn{padding:0 9px}
+  .head-right .btn{padding:0 6px;min-width:32px}
+  .head-right .conn{font-size:0;gap:0;padding:8px}
   .net{margin:0;width:100%}
   .cards{grid-template-columns:repeat(3,1fr)}
   .card{padding:8px 10px}.card b{font-size:20px}.card .k{font-size:11px}
@@ -4866,6 +4908,16 @@ button.card{text-align:start}
 
   <div id="problems-panel" class="problems-panel" hidden></div>
 
+  <details id="summary" class="summary" open>
+    <summary>ملخص الأسبوع</summary>
+    <div class="summary-grid">
+      <div class="panel"><h3>انقطاعات الأجهزة يومياً</h3><div id="sum-days" class="daybars"></div>
+        <div id="sum-read" class="muted" aria-live="polite"></div></div>
+      <div class="panel"><h3>الأكثر انقطاعاً</h3><div id="sum-top" class="meters"></div></div>
+      <div class="panel"><h3>حالة المجموعات</h3><div id="sum-groups" class="meters"></div></div>
+    </div>
+  </details>
+
   <div class="bar">
     <button id="add" class="btn primary" type="button"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>إضافة جهاز</button>
     <input type="search" id="q" placeholder="بحث بالاسم أو العنوان أو المجموعة…" aria-label="بحث">
@@ -4913,7 +4965,7 @@ button.card{text-align:start}
   <div id="talkers" class="talkers"></div>
 
   <h2>آخر الأحداث <span id="evcount" class="muted"></span></h2>
-  <div class="scroll"><table>
+  <div class="scroll"><table class="stack">
     <thead><tr><th>منذ</th><th>الجهاز</th><th>الحدث</th></tr></thead>
     <tbody id="ev"></tbody>
   </table></div>
@@ -5008,7 +5060,7 @@ button.card{text-align:start}
     </div>
     <div class="cards" id="rep-cards"></div>
     <div class="hint" id="rep-hint" style="margin-bottom:9px">جارٍ حساب التقارير…</div>
-    <div class="scroll"><table>
+    <div class="scroll"><table class="stack">
       <thead><tr><th>الجهاز</th><th>التوفر</th><th>آخر 30 يوماً</th><th>متوسط التأخير</th>
       <th>انقطاعات</th><th>زمن التوقف</th><th>MTTR</th><th>CPU</th><th>الذاكرة</th>
       <th>ذروة الحركة</th><th>العينات</th></tr></thead>
@@ -5073,7 +5125,7 @@ button.card{text-align:start}
       <span id="ev-count" class="muted" style="margin-inline-start:auto"></span>
     </div>
     <div class="cards" id="ev-cards"></div>
-    <div class="scroll"><table>
+    <div class="scroll"><table class="stack">
       <thead><tr><th>الوقت</th><th>منذ</th><th>الجهاز</th><th>العنوان</th><th>الحدث</th></tr></thead>
       <tbody id="ev-tbody"></tbody>
     </table></div>
@@ -5131,7 +5183,7 @@ button.card{text-align:start}
       <span class="spacer"></span>
       <button type="button" class="btn ghost mini" id="db-migrate">استيراد من SQLite</button>
     </div>
-    <div class="scroll"><table>
+    <div class="scroll"><table class="stack">
       <thead><tr><th>الوقت</th><th>السبب</th><th>الحجم</th><th>التحقق</th><th>إجراءات</th></tr></thead>
       <tbody id="db-tbody"></tbody>
     </table></div>
@@ -5918,6 +5970,8 @@ function render(){
   $("logoutbtn").hidden = !j.auth;
   if (j.role === "viewer" && state.view === "db") setView("devices");
   renderHero(j);
+  renderGroupSummary(j);
+  loadSummary();
   renderNet(j);
   renderGroups(j);
   renderSnmpChip(j);
@@ -6037,6 +6091,13 @@ $("snmpchip").addEventListener("click", async () => {
 });
 $("pause").addEventListener("click", () => setPaused(!state.paused));
 $("add").addEventListener("click", () => openForm(null));
+for (const body of document.querySelectorAll("table.stack tbody"))
+  new MutationObserver(() => labelCells(body)).observe(body, {childList: true});
+try { if (localStorage.getItem("nabd.summary") === "closed") $("summary").open = false; } catch (e) {}
+$("summary").addEventListener("toggle", () => {
+  try { localStorage.setItem("nabd.summary", $("summary").open ? "open" : "closed"); } catch (e) {}
+  loadSummary();
+});
 $("logoutbtn").addEventListener("click", async () => {
   await fetch("/api/logout", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"});
   location.replace("/login");
@@ -8092,13 +8153,6 @@ async function loadClients(){
     renderClients();
   } catch (e) { setError("تعذر جلب المتصلين: " + e.message); }
 }
-function fmtBytes(v){
-  if (v == null) return null;
-  const units = ["B","KB","MB","GB","TB"];
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1){ v /= 1024; i++; }
-  return (i ? v.toFixed(1) : v) + " " + units[i];
-}
 function clientRow(c, ap, now){
   const key = ap + "|" + (c.mac || c.device);
   const box = mk("details", "client");
@@ -8132,8 +8186,8 @@ function clientRow(c, ap, now){
     ["جودة الارتباط CCQ", c.ccq == null ? null : c.ccq + "%"],
     ["سرعة الإرسال إليه", mbps(c.tx_rate)],
     ["سرعة الاستقبال منه", mbps(c.rx_rate)],
-    ["بيانات أُرسلت إليه", fmtBytes(c.tx_bytes)],
-    ["بيانات استُقبلت منه", fmtBytes(c.rx_bytes)],
+    ["بيانات أُرسلت إليه", c.tx_bytes == null ? null : fmtBytes(c.tx_bytes)],
+    ["بيانات استُقبلت منه", c.rx_bytes == null ? null : fmtBytes(c.rx_bytes)],
     ["المسافة", c.distance ? c.distance + " م" : null],
     ["أول ظهور", when(c.first_seen)],
     ["آخر ظهور", when(c.last_seen)]]){
@@ -8209,6 +8263,92 @@ async function postClientLabel(body){
   const j = await r.json();
   if (!j.ok) throw new Error(j.error || "تعذر الحفظ");
   await loadClients();
+}
+let summaryAt = 0;
+function meterRow(label, text, parts, onClick){
+  const row = mk("button", "meter-row");
+  row.type = "button";
+  const track = mk("span", "meter");
+  for (const [cls, width] of parts){
+    const fill = mk("i", cls);
+    fill.style.width = width + "%";
+    track.appendChild(fill);
+  }
+  const head = mk("span", "meter-head");
+  head.append(mk("span", "", label), mk("span", "muted", text));
+  row.append(head, track);
+  if (onClick) row.addEventListener("click", onClick);
+  return row;
+}
+function renderGroupSummary(j){
+  const groups = new Map();
+  for (const d of j.devices){
+    const g = groups.get(d.group || "عام") || {total:0, up:0, bad:0};
+    g.total++;
+    if (d.eff === "up") g.up++;
+    else if (d.eff !== "unknown") g.bad++;
+    groups.set(d.group || "عام", g);
+  }
+  const rows = [...groups].sort((a, b) => b[1].bad - a[1].bad || b[1].total - a[1].total).slice(0, 6);
+  $("sum-groups").replaceChildren(...rows.map(([name, g]) =>
+    meterRow(name, "يعمل " + g.up + " من " + g.total + (g.bad ? " · متأثر " + g.bad : ""),
+      [["ok", 100 * g.up / g.total], ["bad", 100 * g.bad / g.total]],
+      () => { $("group").value = name; $("group").dispatchEvent(new Event("change")); })));
+}
+async function loadSummary(){
+  if (Date.now() - summaryAt < 60000 || !$("summary").open) return;
+  summaryAt = Date.now();
+  try {
+    const r = await fetch("/api/incidents/summary", {cache:"no-store"});
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error);
+    renderSummary(j);
+  } catch (e) { summaryAt = 0; }
+}
+function renderSummary(j){
+  const days = [];
+  const today = new Date(j.now * 1000);
+  for (let back = 6; back >= 0; back--){
+    const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() - back);
+    days.push({key: day.toDateString(), name: back ? day.toLocaleDateString("ar-SY", {weekday:"short"}) : "اليوم",
+      full: day.toLocaleDateString("ar-SY", {weekday:"long", day:"numeric", month:"long"}), n: 0});
+  }
+  const byName = new Map();
+  for (const x of j.starts){
+    const day = days.find(d => d.key === new Date(x.at * 1000).toDateString());
+    if (!day) continue;
+    day.n++;
+    byName.set(x.name, (byName.get(x.name) || 0) + 1);
+  }
+  const max = Math.max(1, ...days.map(d => d.n));
+  const total = days.reduce((n, d) => n + d.n, 0);
+  const idle = "المجموع خلال 7 أيام: " + total;
+  $("sum-days").replaceChildren(...days.map(d => {
+    const col = mk("button", "daybar");
+    col.type = "button";
+    const text = d.full + ": " + d.n + " انقطاع";
+    col.setAttribute("aria-label", text);
+    const bar = mk("i");
+    bar.style.height = (d.n ? Math.max(6, 100 * d.n / max) : 0) + "%";
+    const plot = mk("span", "daybar-plot");
+    plot.appendChild(bar);
+    col.append(mk("span", "daybar-n", d.n || ""), plot, mk("span", "daybar-day", d.name));
+    for (const ev of ["pointerenter", "focus"]) col.addEventListener(ev, () => $("sum-read").textContent = text);
+    for (const ev of ["pointerleave", "blur"]) col.addEventListener(ev, () => $("sum-read").textContent = idle);
+    col.addEventListener("click", () => setView("incidents"));
+    return col;
+  }));
+  $("sum-read").textContent = idle;
+  const top = [...byName].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  $("sum-top").replaceChildren(...(top.length ? top.map(([name, n]) =>
+    meterRow(name, n + " مرة", [["count", 100 * n / top[0][1]]], () => openDetail(name)))
+    : [mk("div", "muted", "لا انقطاعات خلال 7 أيام.")]));
+}
+// على الهاتف تُعرض الصفوف بطاقات، فنكتب اسم العمود بجانب كل قيمة
+function labelCells(body){
+  const names = [...body.parentElement.querySelectorAll("thead th")].map(th => th.textContent.trim());
+  for (const row of body.rows)
+    [...row.cells].forEach((cell, i) => { if (cell.colSpan === 1) cell.dataset.label = names[i] || ""; });
 }
 async function loadInfra(){
   try {

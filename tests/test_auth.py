@@ -5,6 +5,7 @@ import base64
 import importlib.util
 import os
 import pathlib
+import re
 import sys
 import tempfile
 
@@ -55,6 +56,13 @@ def check_anonymous():
         assert c.get("/api/status").status_code == 401
     assert c.post("/api/devices", json={"name": "x", "ip": "192.0.2.9"}).status_code == 401
     assert "x" not in nabd.DEVS
+
+
+def check_page_script():
+    # دالتان بالاسم نفسه تلغي إحداهما الأخرى بصمت (حدث ذلك مع فلتر المجموعات)
+    names = re.findall(r"^(?:async )?function (\w+)\(", nabd.PAGE, re.M)
+    assert len(names) > 50 and len(names) == len(set(names)), \
+        sorted(n for n in set(names) if names.count(n) > 1)
 
 
 def check_roles():
@@ -134,6 +142,7 @@ def check_password_change():
 
 
 if __name__ == "__main__":
+    check_page_script()
     check_anonymous()
     check_roles()
     check_basic_and_origin()
