@@ -142,7 +142,8 @@ def test_retention_and_batch_store():
         db.init_schema()
         store = SampleStore(db)
         now = time.time()
-        old = now - 10 * 86400
+        # بداية ساعة + 10 دقائق، حتى لا تقع العينتان على جانبي حد الساعة صدفة
+        old = (now - 10 * 86400) // 3600 * 3600 + 600
         fresh = now - 60
         store.append_rows([
             (old, "sw1", 12.0, 30.0, 40.0, 100.0, 200.0, 5, 6),
