@@ -38,6 +38,8 @@ dashboard:
   live_seconds: 5      # تحديث الصفحة كل كم ثانية
   auth_max_fails: 6       # محاولات دخول فاشلة قبل الحظر المؤقت
   auth_block_seconds: 300 # مدة الحظر بالثواني
+  tls_cert: ""    # مسار شهادة HTTPS (.pem)؛ مع tls_key يفعّل التشفير
+  tls_key: ""     # مسار المفتاح الخاص (.pem)
 
 heartbeat_hour: 8      # ساعة التقرير اليومي (0-23)، null لإلغائه
 

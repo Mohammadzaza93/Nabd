@@ -160,6 +160,8 @@ DASH = CFG.get("dashboard") or {}
 DASH_PW = os.environ.get("NABD_DASH_PASSWORD", "") or str(DASH.get("password") or "")
 VIEWER_PW = os.environ.get("NABD_VIEWER_PASSWORD", "") or str(DASH.get("viewer_password") or "")
 SESSIONS = auth.Sessions()
+TLS_CERT = os.environ.get("NABD_TLS_CERT", "") or str(DASH.get("tls_cert") or "")
+TLS_KEY = os.environ.get("NABD_TLS_KEY", "") or str(DASH.get("tls_key") or "")
 DASH_HOST = str(DASH.get("host") or "127.0.0.1")
 DASH_PORT = _as_int(DASH.get("port", 8080), 8080, 1)
 LIVE_SECONDS = _as_int(DASH.get("live_seconds", 5), 5, 2)
@@ -9465,6 +9467,12 @@ def cmd_db_health():
 
 def _serve_web_once():
     """تشغيل خادم الويب دون معرفة بقية الخدمات."""
+    if TLS_CERT and TLS_KEY:
+        # waitress لا يدعم TLS، فنستعمل خادم werkzeug متعدد المسارات عند تفعيل HTTPS
+        from werkzeug.serving import run_simple
+        run_simple(DASH_HOST, DASH_PORT, app, threaded=True, use_reloader=False,
+                   ssl_context=(TLS_CERT, TLS_KEY))
+        return
     try:
         from waitress import serve
     except ImportError:
@@ -9534,9 +9542,10 @@ def main():
     threading.Thread(target=snmp_loop, daemon=True, name="snmp").start()
     notify(f"🚀 بدأ نبض العمل — يراقب {len(DEVS)} جهاز\nالوقت: {now_str()}")
 
-    log(f"لوحة التحكم: http://localhost:{DASH_PORT}")
+    scheme = "https" if (TLS_CERT and TLS_KEY) else "http"
+    log(f"لوحة التحكم: {scheme}://localhost:{DASH_PORT}")
     for ip in lan_ips():
-        log(f"              http://{ip}:{DASH_PORT}")
+        log(f"              {scheme}://{ip}:{DASH_PORT}")
     web = threading.Thread(target=web_supervisor, daemon=False, name="web")
     web.start()
     while web.is_alive():
