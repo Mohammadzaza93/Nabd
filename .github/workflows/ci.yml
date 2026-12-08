@@ -8,6 +8,29 @@ on:
 jobs:
   checks:
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: nabd
+          POSTGRES_USER: nabd
+          POSTGRES_PASSWORD: nabd-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nabd -d nabd"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      NABD_PG_HOST: 127.0.0.1
+      NABD_PG_PORT: 5432
+      NABD_PG_DATABASE: nabd
+      NABD_PG_USER: nabd
+      NABD_PG_PASSWORD: nabd-ci
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -20,60 +43,40 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
+          if [ -f requirements.lock ]; then
+            python -m pip install -r requirements.lock
+          else
+            python -m pip install -r requirements.txt
+          fi
 
       - name: Syntax check
         run: |
           python -m py_compile nabd.py snmp.py db.py discover.py docker_entrypoint.py
           python -m py_compile collector/*.py collector/probes/*.py backend/*.py backend/*/*.py frontend/*.py frontend/*/*.py
 
-      - name: SNMP client test (local fake agent)
+      - name: SNMP client test
         run: python tests/test_snmp.py
 
       - name: Database and backup test
         run: python tests/test_db.py
 
-      - name: Deeper monitoring test (thresholds and custom sensors)
+      - name: Regression tests
+        run: python tests/test_regressions.py
+
+      - name: Deeper monitoring test
         run: python tests/test_monitor.py
 
-      - name: Docker entrypoint test (config seeding, no daemon needed)
+      - name: Docker entrypoint test
         run: python tests/test_docker_entrypoint.py
 
-      - name: Architecture test (probes, scheduler, alerts, retention)
-        run: |
-          set +e
-          python tests/test_architecture.py > architecture.log 2>&1
-          code=$?
-          set -e
-          tail -n 50 architecture.log
-          if [ "$code" -ne 0 ]; then
-            {
-              echo "### Architecture test failure"
-              echo '```'
-              tail -n 50 architecture.log
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-          exit "$code"
+      - name: Architecture test
+        run: python tests/test_architecture.py
 
-      - name: Reports and metrics test (SQLite)
+      - name: Reports and metrics test SQLite
         run: |
           cp config.example.yaml config.yaml
           cp devices.example.csv devices.csv
-          set +e
-          python tests/test_metrics.py > metrics.log 2>&1
-          code=$?
-          set -e
-          tail -n 50 metrics.log
-          if [ "$code" -ne 0 ]; then
-            {
-              echo "### Reports test failure"
-              echo '```'
-              tail -n 50 metrics.log
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-          exit "$code"
+          python tests/test_metrics.py
 
       - name: SNMP polling and alerts test
         run: python tests/test_poll.py
@@ -86,8 +89,10 @@ jobs:
 
       - name: Outage diagnosis test
         run: python tests/test_diagnosis.py
+
       - name: Access point clients
         run: python tests/test_clients.py
+
       - name: Login and roles
         run: python tests/test_auth.py
 
