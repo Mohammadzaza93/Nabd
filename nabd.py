@@ -79,7 +79,7 @@ try:
 except Exception:
     pass
 
-VERSION = "2.6"
+VERSION = "2.7"
 BASE = os.environ.get("NABD_HOME") or os.path.dirname(os.path.abspath(__file__))
 IS_WIN = platform.system() == "Windows"
 DB = os.path.join(BASE, "nabd.db")
@@ -435,7 +435,7 @@ def _normalize_config(cfg):
     pg["dbname"] = str(pg.get("dbname") or "nabd")
     pg["user"] = str(pg.get("user") or "nabd")
     pg["password"] = str(pg.get("password") or "")
-    pg["sslmode"] = str(pg.get("sslmode") or "disable")
+    pg["sslmode"] = str(pg.get("sslmode") or "prefer")
     pg["bin_dir"] = str(pg.get("bin_dir") or "")
     wd = pg.get("watchdog")
     pg["watchdog"] = (bool(wd.get("enabled", True)) if isinstance(wd, dict)
@@ -1459,7 +1459,7 @@ def update_device(old_name, data):
     if old_name != row["name"]:
         close_incidents(old_name, time.time())
         try:
-            db_exec("UPDATE wifi_clients SET ap=? WHERE ap=?", (name, old_name))
+            db_exec("UPDATE wifi_clients SET ap=? WHERE ap=?", (row["name"], old_name))
         except Exception as e:
             log(f"تعذر نقل سجل المتصلين من {old_name}: {e}")
         with SNMP_LOCK:
@@ -1537,6 +1537,7 @@ def ping(ip, timeout=PING_TIMEOUT, samples=PING_SAMPLES, interval=PING_INTERVAL)
 def check_http(ip, port=80, timeout=PING_TIMEOUT):
     """Check HTTP/HTTPS endpoint availability and basic responsiveness."""
     import ssl
+    started = time.time()
     try:
         context = ssl.create_default_context()
         context.check_hostname = False
@@ -1547,7 +1548,7 @@ def check_http(ip, port=80, timeout=PING_TIMEOUT):
                 ssock.settimeout(timeout)
                 ssock.send(b"GET / HTTP/1.0\r\nHost: {}\r\n\r\n".format(ip).encode())
                 response = ssock.recv(4096)
-        return True, round((time.time() - t0) * 1000, 1) if 't0' in dir() else 0, "OK"
+        return True, round((time.time() - started) * 1000, 1), "OK"
     except Exception as e:
         return False, 0, str(e)[:100]
 
@@ -7283,6 +7284,24 @@ def web_supervisor():
             time.sleep(2)
 
 
+def _security_warnings():
+    """تحذيرات إعدادات غير آمنة — تُطبع عند بدء التشغيل فقط."""
+    try:
+        pg = DBM.pg or {}
+        host = str(pg.get("host") or "").strip()
+        sslmode = str(pg.get("sslmode") or "").strip().lower()
+        external = host and host not in ("127.0.0.1", "localhost", "::1", "db")
+        if DBM.driver == "postgres" and external and sslmode in ("", "disable"):
+            log("تحذير أمني: PostgreSQL على خادم خارجي بلا تشفير (sslmode=disable). "
+                "استخدم require أو verify-full في الإنتاج.")
+        community = str((SNMP or {}).get("community") or "").strip()
+        if community == "public":
+            log("تحذير أمني: SNMP community = public. استخدم مجتمعاً خاصاً للقراءة فقط "
+                "أو SNMPv3 إن كان جهازك يدعمه.")
+    except Exception as e:
+        log(f"تعذر فحص تحذيرات الأمان: {e}")
+
+
 def main():
     if "--setup" in sys.argv:
         return cmd_setup()
@@ -7314,6 +7333,7 @@ def main():
         log("تنبيه: تيليجرام غير مفعّل (أكمل config.yaml). الإشعارات ستظهر في هذه النافذة فقط.")
     if not DASH_PW and DASH_HOST in ("0.0.0.0", "::"):
         log("تحذير: لوحة التحكم مفتوحة لكل من يصل للشبكة بدون كلمة مرور. عيّن dashboard.password.")
+    _security_warnings()
 
     threading.Thread(target=db_watchdog_loop, daemon=True, name="db-watchdog").start()
     threading.Thread(target=tg_worker, daemon=True, name="telegram").start()
