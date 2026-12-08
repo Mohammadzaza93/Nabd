@@ -10,6 +10,8 @@ import re
 from typing import Any, Dict, List, Optional
 
 CONFIDENCE = {"high": "مرتفعة", "medium": "متوسطة", "low": "منخفضة"}
+# درجة رقمية 0-100 مشتقة من مستوى الثقة + عدد الأدلة (تبقى تقديرية دائماً)
+CONFIDENCE_SCORE = {"high": 85, "medium": 60, "low": 30}
 
 
 def find_port(interfaces: List[dict], port: str, child_name: str) -> Optional[dict]:
@@ -66,8 +68,12 @@ def diagnose(name: str, devices: Dict[str, dict], parent_snmp: Optional[dict] = 
     evidence: List[str] = []
 
     def result(code, cause, confidence, advice):
+        score = CONFIDENCE_SCORE[confidence]
+        if len(evidence) >= 2:
+            score = min(95, score + 5)   # أدلة متعددة ترفع الثقة قليلاً
         return {"code": code, "cause": cause, "confidence": CONFIDENCE[confidence],
-                "evidence": evidence, "advice": advice, "affected": affected}
+                "score": score, "evidence": evidence, "advice": advice,
+                "affected": affected}
 
     # أدلة من آخر قراءة للجهاز نفسه قبل انقطاعه
     if last_snmp:
