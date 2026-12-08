@@ -4280,7 +4280,8 @@ def api_clients():
             note = "تعذرت قراءة SNMP: " + (st.get("error") or "لا استجابة")
         elif not wireless:
             note = ("لم تُرجع النقطة أي عميل لاسلكي. القراءة مدعومة على MikroTik (حزمة wireless) "
-                    "و Ubiquiti airMAX، وأجهزة أخرى كثيرة لا توفر هذا الجدول عبر SNMP.")
+                    "و Ubiquiti airMAX. نقاط Ruijie (RAP) لا تُعرّض جدول المحطات عبر SNMP — "
+                    "المتصلون يظهرون عبر السويتش/الكونترولر في أقسامها.")
         out.append({"name": ap, "ip": d["ip"], "eff": d["eff"], "read_at": st.get("at"),
                     "note": note, "clients": items})
     return jsonify({"ok": True, "now": now, "aps": out})
