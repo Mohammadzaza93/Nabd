@@ -1,15 +1,17 @@
-"""جلسات اللوحة وصلاحياتها: مدير (كل شيء) ومشاهد (قراءة فقط)."""
+"""جلسات اللوحة وصلاحياتها: مدير (كل شيء)، مشغّل (عمليات دون إعدادات/نسخ)، ومشاهد (قراءة فقط)."""
 import hashlib
 import hmac
 import secrets
 import threading
 import time
 
-ADMIN, VIEWER = "admin", "viewer"
+ADMIN, OPERATOR, VIEWER = "admin", "operator", "viewer"
 SESSION_SECONDS = 7 * 86400     # تتجدد مع كل استعمال
 MAX_SESSIONS = 500
 # ما لا يراه المشاهد حتى بالقراءة: فيه إعدادات ونسخ كاملة من قاعدة البيانات
-ADMIN_ONLY_PREFIXES = ("/api/settings", "/api/db/")
+ADMIN_ONLY_PREFIXES = ("/api/settings", "/api/db/", "/api/tokens", "/api/mfa")
+# ما لا يسمح به المشغّل رغم أنه يكتب: إعدادات النظام والنسخ والصلاحيات
+OPERATOR_DENY_PREFIXES = ("/api/settings", "/api/db/", "/api/tokens", "/api/mfa")
 
 
 def same(a, b):
@@ -17,10 +19,12 @@ def same(a, b):
     return hmac.compare_digest(str(a).encode("utf-8"), str(b).encode("utf-8"))
 
 
-def role_for(password, admin_password, viewer_password):
+def role_for(password, admin_password, viewer_password, operator_password=""):
     """دور صاحب كلمة المرور، أو None إن كانت خاطئة."""
     if admin_password and same(password, admin_password):
         return ADMIN
+    if operator_password and same(password, operator_password):
+        return OPERATOR
     if admin_password and viewer_password and same(password, viewer_password):
         return VIEWER
     return None
@@ -31,7 +35,15 @@ def allowed(role, method, path):
         return True
     if path == "/api/logout":
         return True
-    return method in ("GET", "HEAD", "OPTIONS") and not path.startswith(ADMIN_ONLY_PREFIXES)
+    read_only = method in ("GET", "HEAD", "OPTIONS")
+    if role == VIEWER:
+        return read_only and not path.startswith(ADMIN_ONLY_PREFIXES)
+    if role == OPERATOR:
+        # المشغّل ينفّذ العمليات لكن لا يرى/يغيّر الإعدادات أو النسخ أو الرموز
+        if path.startswith(OPERATOR_DENY_PREFIXES):
+            return False
+        return True
+    return False
 
 
 class Sessions:
