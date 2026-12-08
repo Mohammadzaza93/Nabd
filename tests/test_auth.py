@@ -14,17 +14,18 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TMP = pathlib.Path(tempfile.mkdtemp(prefix="nabd-auth-"))
 os.environ["NABD_HOME"] = str(TMP)
-for key in ("NABD_DASH_PASSWORD", "NABD_VIEWER_PASSWORD"):
+for key in ("NABD_DASH_PASSWORD", "NABD_VIEWER_PASSWORD", "NABD_OPERATOR_PASSWORD"):
     os.environ.pop(key, None)
 sys.path.insert(0, str(ROOT))
 
-ADMIN, VIEWER = "مدير-123", "viewer-456"   # العربية يجب أن تعمل
+ADMIN, VIEWER, OPERATOR = "مدير-123", "viewer-456", "operator-789"   # العربية يجب أن تعمل
 cfg = yaml.safe_load((ROOT / "config.example.yaml").read_text(encoding="utf-8"))
 cfg["database"] = {"driver": "sqlite", "sqlite_path": "a.db",
                    "backup": {"dir": "backups", "enabled": False}}
 cfg["snmp"]["enabled"] = False
 cfg["metrics"]["enabled"] = False
-cfg["dashboard"].update(password=ADMIN, viewer_password=VIEWER, auth_max_fails=4)
+cfg["dashboard"].update(password=ADMIN, viewer_password=VIEWER,
+                       operator_password=OPERATOR, auth_max_fails=4)
 (TMP / "config.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
 (TMP / "devices.csv").write_text("name,ip,kind\nR1,192.0.2.1,router\n", encoding="utf-8")
 
@@ -123,6 +124,66 @@ def check_bruteforce():
     assert login(ADMIN, ip="10.0.0.2")[1].status_code == 200
 
 
+def check_operator():
+    # المشغّل: يقرأ ويعمل العمليات، لكن لا يلمس الإعدادات/النسخ/الرموز
+    oper, r = login(OPERATOR, ip="10.0.0.5")
+    assert r.status_code == 200 and r.get_json()["role"] == "operator", r.get_json()
+    for path in ("/api/status", "/api/clients", "/api/events"):
+        assert oper.get(path).status_code == 200, path
+    for path in ("/api/settings", "/api/db/status", "/api/tokens", "/api/audit"):
+        assert oper.get(path).status_code == 403, path
+    r = oper.put("/api/settings", json={"dashboard": {"viewer_password": "x"}})
+    assert r.status_code == 403, r.status_code
+    # عمليات مسموحة للمشغّل (JSON صالح حتى لا يصطدم بحارس الكتابة)
+    r = oper.post("/api/alerts/ack", json={"key": "device:none", "ack": False})
+    assert r.status_code == 200, r.status_code
+    # المشاهد لا يكتب شيئاً حتى لو كان التنبيه موجوداً
+    viewer, _ = login(VIEWER, ip="10.0.0.6")
+    assert viewer.post("/api/alerts/ack", json={"key": "device:none", "ack": False}).status_code == 403
+
+
+def check_api_tokens():
+    admin, _ = login(ADMIN, ip="10.0.0.7")
+    r = admin.post("/api/tokens", json={"name": "t1", "role": "viewer", "days": 1})
+    assert r.status_code == 200, r.get_json()
+    token = r.get_json()["token"]
+    hdr = {"Authorization": "Bearer " + token}
+    c = nabd.app.test_client()
+    assert c.get("/api/status", headers=hdr).status_code == 200
+    assert c.get("/api/settings", headers=hdr).status_code == 403   # viewer token
+    assert c.post("/api/alerts/ack", json={"key": "x", "ack": False},
+                  headers=hdr).status_code == 403
+    # رمز معطوب يُرفض
+    assert c.get("/api/status", headers={"Authorization": "Bearer nabd_bogus"}).status_code == 401
+    # الإلغاء يوقف الرمز فوراً
+    assert admin.delete("/api/tokens/t1").status_code == 200
+    assert c.get("/api/status", headers=hdr).status_code == 401
+
+
+def check_mfa():
+    admin, _ = login(ADMIN, ip="10.0.0.8")
+    r = admin.post("/api/mfa/enroll", json={})
+    assert r.status_code == 200, r.get_json()
+    secret = r.get_json()["secret"]
+    code = nabd.totp_code(secret)
+    assert not nabd.MFA_SECRET   # لم يُفعّل بعد التأكيد
+    assert admin.post("/api/mfa/verify", json={"code": "000000"}
+                      ).status_code == 401
+    r = admin.post("/api/mfa/verify", json={"code": code})
+    assert r.status_code == 200 and r.get_json()["enabled"], r.get_json()
+    # الدخول بكلمة المرور وحدها مرفوض، ومع الرمز ينجح
+    r = login(ADMIN, ip="10.0.0.8")[1]
+    assert r.status_code == 401 and r.get_json().get("mfa_required"), r.get_json()
+    c = nabd.app.test_client()
+    r = c.post("/api/login", json={"password": ADMIN, "code": nabd.totp_code(nabd.MFA_SECRET)},
+               environ_base={"REMOTE_ADDR": "10.0.0.8"})
+    assert r.status_code == 200, r.get_json()
+    # الإيقاف يتطلب رمزاً صحيحاً
+    assert admin.post("/api/mfa/disable", json={"code": "000000"}).status_code == 401
+    assert admin.post("/api/mfa/disable", json={"code": nabd.totp_code(nabd.MFA_SECRET)}).status_code == 200
+    assert not nabd.MFA_SECRET
+
+
 def check_config_roundtrip():
     # حفظ الإعدادات يجب ألا يُسقط مفاتيح اللوحة من config.yaml
     cfg = nabd._normalize_config(nabd.CFG)
@@ -153,6 +214,9 @@ if __name__ == "__main__":
     check_page_script()
     check_anonymous()
     check_roles()
+    check_operator()
+    check_api_tokens()
+    check_mfa()
     check_basic_and_origin()
     check_bruteforce()
     check_config_roundtrip()
