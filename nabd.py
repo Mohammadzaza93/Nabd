@@ -392,6 +392,8 @@ def _normalize_config(cfg):
     hook["enabled"] = bool(hook.get("enabled", False))
     hook["url"] = str(hook.get("url") or "").strip()
     hook["secret"] = str(hook.get("secret") or "")
+    hook["slack_url"] = str(hook.get("slack_url") or "").strip()
+    hook["teams_url"] = str(hook.get("teams_url") or "").strip()
     kinds = hook.get("kinds") or []
     if isinstance(kinds, str):
         kinds = re.split(r"[,،\s]+", kinds)
@@ -993,6 +995,67 @@ def set_maintenance(name, minutes):
         db_exec("INSERT INTO maintenance_log(name, started, ended) VALUES (?,?,?)",
                 (name, now, until))
     return until
+
+
+MAINT_SCHED_DONE = {}
+
+
+def apply_maintenance_schedules(now=None):
+    """يفعّل نوافذ الصيانة الأسبوعية المتكررة عند حلول وقتها.
+
+    النطاق: اسم جهاز، أو "group:اسم المجموعة" لكل أجهزتها. تُسجَّل النافذة في
+    maintenance_log أيضاً حتى تُستبعد من تقارير SLA بأثر رجعي.
+    """
+    now = now or time.time()
+    try:
+        rows = db_exec("SELECT id, scope, weekday, start_min, duration_min "
+                       "FROM maintenance_schedule WHERE enabled=1")
+    except Exception:
+        return 0
+    if not rows:
+        return 0
+    dt = datetime.fromtimestamp(now)
+    applied = 0
+    for sid, scope, weekday, start_min, duration_min in rows:
+        try:
+            if int(weekday) != dt.weekday():
+                continue
+            midnight = dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+            start = midnight + int(start_min) * 60
+            end = start + max(5, int(duration_min)) * 60
+        except (TypeError, ValueError):
+            continue
+        if not (start <= now < end):
+            continue
+        if MAINT_SCHED_DONE.get(sid) == start:
+            continue
+        scope = str(scope or "")
+        with LOCK:
+            if scope.startswith("group:"):
+                group = scope[6:]
+                names = [d["name"] for d in DEVS.values()
+                         if (d.get("group") or "") == group]
+            else:
+                names = [scope] if scope in DEVS else []
+        for name in names:
+            if end <= maintenance_until(name):
+                continue
+            try:
+                db_exec("INSERT OR REPLACE INTO maintenance VALUES (?,?)", (name, end))
+                db_exec("INSERT INTO maintenance_log(name, started, ended) VALUES (?,?,?)",
+                        (name, start, end))
+            except Exception as e:
+                log(f"تعذر تفعيل صيانة مجدولة لـ {name}: {e}")
+                continue
+            with LOCK:
+                ip = (DEVS.get(name) or {}).get("ip", "-")
+            log_event(now, name, ip, "maintenance_on")
+            applied += 1
+        MAINT_SCHED_DONE[sid] = start
+    if applied:
+        log(f"بدأت صيانة مجدولة لـ {applied} جهاز")
+        bump_status()
+    return applied
 
 
 def maintenance_windows(name, since, until=None):
@@ -1724,6 +1787,12 @@ def webhook_on(kind):
     return not kinds or not kind or kind in kinds
 
 
+def chat_kinds_on(kind):
+    """هل يُرسل هذا النوع إلى Slack/Teams؟ يتبع نفس قائمة الأنواع."""
+    kinds = (WEBHOOK or {}).get("kinds") or []
+    return not kinds or not kind or kind in kinds
+
+
 def _fill_template(tpl, values):
     """يستبدل {key} بالقيم المعروفة فقط، ويترك غير المعروف كما هو."""
     def sub(m):
@@ -1787,7 +1856,17 @@ def notify(text, kind=None, escalate=True):
                 HOOKQ.get_nowait()
         except Exception:
             pass
-        HOOKQ.put((final_text, send_kind or "info"))
+        HOOKQ.put((final_text, send_kind or "info", "webhook"))
+    if chat_kinds_on(send_kind):
+        for channel in ("slack", "teams"):
+            if not (WEBHOOK or {}).get(channel + "_url"):
+                continue
+            try:
+                while HOOKQ.qsize() >= HOOK_MAX_QUEUE:
+                    HOOKQ.get_nowait()
+            except Exception:
+                pass
+            HOOKQ.put((final_text, send_kind or "info", channel))
     if not TG_ON:
         return
     try:
@@ -1956,13 +2035,40 @@ def webhook_send(text, kind="info", url=None, secret=None):
     return f"drop ({r.status_code})"
 
 
+def chat_send(text, channel="slack", url=None):
+    """يرسل نصاً إلى Slack أو Teams Incoming Webhook. يعيد ok/drop/retry."""
+    wh = WEBHOOK or {}
+    if channel == "slack":
+        url = str(url if url is not None else wh.get("slack_url") or "").strip()
+        payload = {"text": str(text)[:3900]}
+    else:
+        url = str(url if url is not None else wh.get("teams_url") or "").strip()
+        first = (str(text).splitlines() or ["نبض"])[0][:120]
+        payload = {"@type": "MessageCard",
+                   "@context": "https://schema.org/extensions",
+                   "summary": first, "themeColor": "D62222",
+                   "text": str(text)[:3900].replace("\n", "\n\n")}
+    if not url.startswith(("http://", "https://")) or len(url) > 2000:
+        return "drop (رابط غير مضبوط)"
+    try:
+        r = _hook_session.post(url, json=payload, timeout=12)
+    except Exception:
+        return "retry"
+    if 200 <= r.status_code < 300:
+        return "ok"
+    if r.status_code in (408, 429) or r.status_code >= 500:
+        return f"retry ({r.status_code})"
+    return f"drop ({r.status_code})"
+
+
 def webhook_worker():
-    pending = deque()  # [نص, نوع, محاولات]
+    pending = deque()  # [نص, نوع, قناة, محاولات]
     while True:
         try:
             while True:
-                text, kind = HOOKQ.get_nowait()
-                pending.append([text, kind, 0])
+                item = HOOKQ.get_nowait()
+                text, kind, channel = (item if len(item) == 3 else (item[0], item[1], "webhook"))
+                pending.append([text, kind, channel, 0])
         except queue.Empty:
             pass
         while len(pending) > HOOK_MAX_QUEUE:
@@ -1970,17 +2076,18 @@ def webhook_worker():
         if not pending:
             time.sleep(1)
             continue
-        text, kind, tries = pending[0]
-        result = webhook_send(text, kind)
+        text, kind, channel, tries = pending[0]
+        result = (webhook_send(text, kind) if channel == "webhook"
+                  else chat_send(text, channel))
         if result == "ok" or result.startswith("drop"):
             pending.popleft()
             if result.startswith("drop"):
-                log(f"Webhook رفض الإرسال: {result}")
+                log(f"{channel} رفض الإرسال: {result}")
             continue
         tries += 1
-        pending[0][2] = tries
+        pending[0][3] = tries
         if tries >= 3:
-            log(f"تعذر إرسال Webhook بعد 3 محاولات: {result}")
+            log(f"تعذر إرسال {channel} بعد 3 محاولات: {result}")
             pending.popleft()
         else:
             time.sleep(min(60, 10 * tries))
@@ -2145,6 +2252,10 @@ def monitor_loop():
     last_ext_sync = 0.0
     while True:
         started = time.time()
+        try:
+            apply_maintenance_schedules()
+        except Exception as e:
+            log(f"خطأ في الصيانة المجدولة: {e}")
         try:
             cycle()
             bump_status()
@@ -3698,7 +3809,8 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
 
 EVENT_LABELS = {
     "down": "سقوط جهاز", "up": "عودة جهاز", "unreachable": "تعذر الوصول",
-    "new_device": "جهاز جديد", "port_down": "سقوط منفذ", "high_cpu": "ارتفاع CPU المعالج",
+    "new_device": "جهاز جديد", "ip_change": "تغيّر عنوان IP",
+    "port_down": "سقوط منفذ", "high_cpu": "ارتفاع CPU المعالج",
     "high_mem": "ارتفاع الذاكرة", "high_rtt": "ارتفاع التأخير", "sfp_low": "ضعف SFP",
     "custom_sensor": "مستشعر مخصص", "maintenance_on": "بدء صيانة",
     "maintenance_off": "انتهاء صيانة", "reboot": "إعادة تشغيل",
@@ -4198,6 +4310,48 @@ def api_alerts_ack():
     return jsonify({"ok": True, "key": key, "acked": ack, "status": status if ack else "", "note": note})
 
 
+@app.route("/api/maintenance/schedules", methods=["GET", "POST"])
+def api_maint_schedules():
+    if request.method == "GET":
+        try:
+            rows = db_exec("SELECT id, scope, weekday, start_min, duration_min, enabled "
+                           "FROM maintenance_schedule ORDER BY id")
+        except Exception as e:
+            return jsonify({"ok": False, "error": f"تعذر جلب الجدولة: {e}"}), 500
+        return jsonify({"ok": True, "now": time.time(), "schedules": [
+            {"id": r[0], "scope": r[1], "weekday": r[2], "start_min": r[3],
+             "duration_min": r[4], "enabled": bool(r[5])} for r in rows]})
+    guard = _write_guard()
+    if guard:
+        return guard
+    data = request.get_json(silent=True) or {}
+    scope = str(data.get("scope") or "").strip()[:200]
+    if not scope:
+        return jsonify({"ok": False, "error": "اختر جهازاً أو مجموعة"}), 400
+    weekday = _as_int(data.get("weekday", 0), 0, 0)
+    if weekday > 6:
+        return jsonify({"ok": False, "error": "يوم غير صالح (0-6)"}), 400
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", str(data.get("start") or "02:00"))
+    if not m:
+        return jsonify({"ok": False, "error": "وقت البداية غير صالح (HH:MM)"}), 400
+    start_min = min(23, int(m.group(1))) * 60 + min(59, int(m.group(2)))
+    duration = min(1440, _as_int(data.get("duration_min", 60), 60, 5))
+    db_exec("INSERT INTO maintenance_schedule(scope, weekday, start_min, duration_min, enabled) "
+            "VALUES (?,?,?,?,1)", (scope, weekday, start_min, duration))
+    return jsonify({"ok": True, "scope": scope, "weekday": weekday,
+                    "start_min": start_min, "duration_min": duration})
+
+
+@app.route("/api/maintenance/schedules/<int:sid>", methods=["DELETE"])
+def api_maint_schedule_delete(sid):
+    guard = _write_guard()
+    if guard:
+        return guard
+    db_exec("DELETE FROM maintenance_schedule WHERE id=?", (sid,))
+    MAINT_SCHED_DONE.pop(sid, None)
+    return jsonify({"ok": True})
+
+
 @app.route("/api/devices/<name>/maintenance", methods=["POST"])
 def api_device_maintenance(name):
     guard = _write_guard()
@@ -4390,6 +4544,8 @@ def api_settings():
             "webhook": {
                 "enabled": bool(cfg["webhook"]["enabled"]),
                 "url": cfg["webhook"]["url"],
+                "slack_url": cfg["webhook"].get("slack_url") or "",
+                "teams_url": cfg["webhook"].get("teams_url") or "",
                 "has_secret": bool(cfg["webhook"]["secret"]),
                 "kinds": list(cfg["webhook"]["kinds"]),
                 "ready": webhook_ready(),
@@ -4640,6 +4796,16 @@ def api_settings():
             wh["secret"] = secret
     if hook_in.get("clear_secret"):
         wh["secret"] = ""
+    for channel in ("slack", "teams"):
+        key = channel + "_url"
+        if key in hook_in:
+            curl_ = str(hook_in.get(key) or "").strip()
+            if curl_ and not curl_.startswith(("http://", "https://")):
+                return jsonify({"ok": False,
+                                "error": f"رابط {channel} يجب أن يبدأ بـ http:// أو https://"}), 400
+            if len(curl_) > 2000:
+                return jsonify({"ok": False, "error": "رابط طويل جداً"}), 400
+            wh[key] = curl_
     if "kinds" in hook_in:
         raw_kinds = hook_in.get("kinds") or []
         if isinstance(raw_kinds, str):
@@ -4764,14 +4930,20 @@ def api_scan_add():
     else:
         wanted = {str(x) for x in (data.get("ips") or [])}
         chosen = [r for r in results if r.get("ip") in wanted]
-    added, skipped = add_scan_candidates(chosen)
+    added, skipped, changes = add_scan_candidates(chosen)
     if added:
         for x in added:
             log_event(time.time(), x["name"], x["ip"], "new_device")
         notify(f"🆕 أُضيف {len(added)} جهاز من فحص الشبكة إلى المراقبة\n"
                + "، ".join(f"{x['name']} ({x['ip']})" for x in added[:10]),
                "new_device")
-    return jsonify({"ok": True, "added": added, "skipped": skipped})
+    for ch in changes:
+        log_event(time.time(), ch["name"], ch["new_ip"], "ip_change")
+    if changes:
+        notify("🔄 تغيّر عنوان IP لـ " + str(len(changes)) + " جهاز\n" +
+               "، ".join(f"{x['name']}: {x['old_ip']} ← {x['new_ip']}" for x in changes[:10]),
+               "new_device")
+    return jsonify({"ok": True, "added": added, "skipped": skipped, "changes": changes})
 
 
 @app.route("/api/discover", methods=["POST"])
@@ -5468,7 +5640,7 @@ tbody tr:last-child td{border-bottom:0}
 .st-unreachable,.ev-unreachable,.ev-sfp_low,.ev-high_cpu,.ev-high_mem,.ev-high_rtt,.ev-port_down,.ev-reboot{color:var(--warn);background:var(--warn-bg);border-color:var(--warn)}
 .st-unknown{color:var(--tx);background:var(--surface2);border-style:dashed;border-color:var(--mut)}
 .ev-custom_sensor{color:var(--violet);background:var(--violet-bg)}
-.ev-new_device,.ev-new_client,.ev-maintenance_on,.ev-maintenance_off{color:var(--info);background:var(--info-bg)}
+.ev-new_device,.ev-new_client,.ev-ip_change,.ev-maintenance_on,.ev-maintenance_off{color:var(--info);background:var(--info-bg)}
 .rtt-ok,.sig-good,.known{color:var(--ok)}.rtt-mid,.sig-mid,.newdev{color:var(--warn)}.rtt-bad,.sig-bad{color:var(--bad)}
 .empty-state{padding:26px 18px;text-align:center;color:var(--mut);white-space:normal}
 .foot{margin-top:14px;color:var(--dim);font-size:11.5px;text-align:center}
@@ -5706,6 +5878,7 @@ button.card{text-align:start}
 .saved-filters button.active{background:var(--accent);color:var(--accent-tx);border-color:var(--accent)}
 .saved-filters .del{color:var(--bad);padding-inline:6px}
 .ackrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
+[data-role="viewer"] .ackrow{display:none !important}
 .ackrow select,.ackrow input{min-height:28px;padding:3px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--surface2);color:var(--tx);font-size:12px}
 .ackrow input{min-width:180px}
 .alert .status{font-size:11px;border-radius:999px;padding:1px 8px;background:var(--info-bg);color:var(--info)}
@@ -6001,6 +6174,7 @@ body.hide-w-talkers #talkers-title{display:none !important}
         <option value="up">عودة جهاز</option>
         <option value="unreachable">تعذر الوصول</option>
         <option value="new_device">جهاز جديد</option>
+        <option value="ip_change">تغيّر عنوان IP</option>
         <option value="port_down">سقوط منفذ</option>
         <option value="high_cpu">ارتفاع CPU</option>
         <option value="high_mem">ارتفاع الذاكرة</option>
@@ -6331,6 +6505,8 @@ body.hide-w-talkers #talkers-title{display:none !important}
         </span>
       </label>
       <label>رابط الاستقبال<input id="w-url" type="url" placeholder="https://hooks.example.com/nabd" autocomplete="off"></label>
+      <label>Slack Incoming Webhook (اختياري)<input id="w-slack" type="url" placeholder="https://hooks.slack.com/services/…" autocomplete="off"></label>
+      <label>Microsoft Teams Webhook (اختياري)<input id="w-teams" type="url" placeholder="https://outlook.office.com/webhook/…" autocomplete="off"></label>
       <label>مفتاح التوقيع السري (اختياري)<input id="w-secret" type="password" autocomplete="new-password" placeholder="اتركه فارغاً للإبقاء"></label>
       <label class="checks" style="color:var(--mut);font-size:12.5px">
         <input type="checkbox" id="w-clear-secret"> إزالة المفتاح الحالي
@@ -6525,6 +6701,21 @@ body.hide-w-talkers #talkers-title{display:none !important}
       <button type="button" class="btn" data-min="1440">24 ساعة</button>
       <button type="button" class="btn ghost" data-min="0">إيقاف الصيانة</button>
     </div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+    <h4 style="margin:0 0 6px">صيانة أسبوعية متكررة</h4>
+    <div class="grid2">
+      <label>النطاق<select id="ms-scope"></select></label>
+      <label>اليوم<select id="ms-day">
+        <option value="0">الإثنين</option><option value="1">الثلاثاء</option>
+        <option value="2">الأربعاء</option><option value="3">الخميس</option>
+        <option value="4">الجمعة</option><option value="5">السبت</option>
+        <option value="6">الأحد</option>
+      </select></label>
+      <label>البداية<input id="ms-start" type="time" value="02:00"></label>
+      <label>المدة (دقائق)<input id="ms-dur" type="number" min="5" max="1440" value="60"></label>
+    </div>
+    <div class="modal-actions"><button type="button" class="btn mini" id="ms-add">إضافة الجدول</button></div>
+    <div id="ms-list" class="alerts"></div>
     <div class="modal-actions">
       <button type="button" class="btn ghost" id="maint-close" style="margin-inline-start:auto">إغلاق</button>
     </div>
@@ -6537,11 +6728,11 @@ const $ = (id) => document.getElementById(id);
 const LBL = {up:"يعمل", down:"متوقف", unreachable:"لا يمكن الوصول", unknown:"قيد الفحص"};
 const ORD = {down:0, unreachable:1, unknown:2, up:3};
 const EVC = {reboot:"إعادة تشغيل", down:"سقط", up:"رجع", unreachable:"تعذر الوصول (جهاز أعلى متوقف)",
-  new_device:"جهاز جديد", port_down:"سقط منفذ", high_cpu:"ارتفاع CPU",
+  new_device:"جهاز جديد", ip_change:"تغيّر عنوان IP", port_down:"سقط منفذ", high_cpu:"ارتفاع CPU",
   high_mem:"ارتفاع الذاكرة", high_rtt:"ارتفاع التأخير", sfp_low:"ضعف إشارة SFP",
   custom_sensor:"مستشعر مخصص", maintenance_on:"بدأت الصيانة", maintenance_off:"انتهت الصيانة",
   new_client:"جهاز غير معروف على الواي فاي"};
-const EVI = {down:"🔴", up:"🟢", unreachable:"🟠", new_device:"🆕", port_down:"🔌",
+const EVI = {down:"🔴", up:"🟢", unreachable:"🟠", new_device:"🆕", ip_change:"🔄", port_down:"🔌",
   high_cpu:"🔥", high_mem:"🧠", high_rtt:"🐢", sfp_low:"🔻",
   custom_sensor:"📟", reboot:"🔁", maintenance_on:"🛠", maintenance_off:"✅"};
 const SKEY = "nabd.ui.v2";
@@ -7672,6 +7863,8 @@ async function openSettings(){
     const wh = j.webhook || {};
     $("w-enabled").checked = !!wh.enabled;
     $("w-url").value = wh.url || "";
+    $("w-slack").value = wh.slack_url || "";
+    $("w-teams").value = wh.teams_url || "";
     $("w-secret").value = "";
     $("w-secret").placeholder = wh.has_secret ? "•••••• (محفوظ — اتركه فارغاً للإبقاء)" : "مفتاح توقيع اختياري";
     $("w-clear-secret").checked = false;
@@ -7765,6 +7958,8 @@ async function saveSettings(ev){
     webhook: {
       enabled: $("w-enabled").checked,
       url: $("w-url").value.trim(),
+      slack_url: $("w-slack").value.trim(),
+      teams_url: $("w-teams").value.trim(),
       secret: $("w-secret").value,
       clear_secret: $("w-clear-secret").checked,
       kinds: Array.from($("w-kinds").selectedOptions).map(o => o.value)
@@ -8821,6 +9016,8 @@ function miniBtn(text, cls, fn){
   b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
   return b;
 }
+const ACK_LBL = {acknowledged: "تم الاستلام", in_progress: "جارٍ المعالجة", resolved: "تم الحل"};
+
 function renderAlerts(){
   const list = $("alert-list");
   const mlist = $("maint-list");
@@ -8849,16 +9046,43 @@ function renderAlerts(){
     const meta = mk("div", "meta", a.name + " · " + a.ip + " · منذ " + fmtDur(a.duration) +
       (a.detail ? " · " + a.detail : ""));
     body.appendChild(meta);
+    if (a.acked && a.ack_status){
+      body.appendChild(mk("div", "meta",
+        "الحالة: " + (ACK_LBL[a.ack_status] || a.ack_status) +
+        (a.ack_note ? " · ملاحظة: " + a.ack_note : "") +
+        (a.ack_at ? " · " + new Date(a.ack_at * 1000).toLocaleString("ar-SY") : "")));
+    }
+    const ackrow = mk("div", "ackrow");
+    const sel = document.createElement("select");
+    for (const [v, t] of Object.entries(ACK_LBL)){
+      const o = document.createElement("option");
+      o.value = v; o.textContent = t;
+      if ((a.ack_status || "acknowledged") === v) o.selected = true;
+      sel.appendChild(o);
+    }
+    const note = document.createElement("input");
+    note.placeholder = "ملاحظة (اختياري)";
+    note.maxLength = 200;
+    note.value = a.ack_note || "";
+    ackrow.append(sel, note,
+      miniBtn(a.acked ? "تحديث" : "تأكيد", "", async () => {
+        try {
+          await postJSON("/api/alerts/ack", {key: a.key, ack: true,
+            status: sel.value, note: note.value, name: a.name});
+          loadAlerts();
+        } catch (e) { setError("تعذر تحديث التنبيه: " + e.message); }
+      }));
+    if (a.acked){
+      ackrow.appendChild(miniBtn("إلغاء", "ghost", async () => {
+        try { await postJSON("/api/alerts/ack", {key: a.key, ack: false}); loadAlerts(); }
+        catch (e) { setError("تعذر إلغاء التأكيد"); }
+      }));
+    }
     const ops = mk("div", "ops");
     ops.appendChild(miniBtn("تفاصيل", "ghost", () => openDetail(a.name)));
-    ops.appendChild(miniBtn(a.acked ? "إلغاء التأكيد" : "تأكيد", "ghost", async () => {
-      try {
-        await postJSON("/api/alerts/ack", {key: a.key, ack: !a.acked});
-        loadAlerts();
-      } catch (e) { setError("تعذر تحديث التنبيه"); }
-    }));
     ops.appendChild(miniBtn("صيانة", "ghost", () => openMaint(a.name)));
-    card.append(sev, body, ops);
+    card.append(sev, body, ackrow, ops);
+    if (a.ack_status === "resolved") card.classList.add("resolved");
     list.appendChild(card);
   }
   mlist.replaceChildren();
@@ -8890,8 +9114,61 @@ function openMaint(name){
   $("maint-text").textContent = until
     ? "الجهاز " + name + " في وضع الصيانة حتى " + until + ". لن تُرسل تنبيهات حتى انتهاء المدة."
     : "اختر مدة الصيانة للجهاز " + name + " — لن تُرسل تنبيهات خلالها ولن يظهر في مركز التنبيهات.";
+  loadSchedules();
   $("maint").showModal();
 }
+
+const DAY_LBL = ["الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"];
+function hm(min){ const h = Math.floor(min / 60), m = min % 60; return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0"); }
+async function loadSchedules(){
+  const box = $("ms-list");
+  if (!box) return;
+  const sel = $("ms-scope");
+  if (sel && !sel.options.length){
+    const d = state.data || {};
+    const groups = [...new Set((d.devices || []).map(x => x.group).filter(Boolean))].sort();
+    const frag = document.createDocumentFragment();
+    for (const gr of groups){
+      const o = document.createElement("option"); o.value = "group:" + gr; o.textContent = "مجموعة: " + gr;
+      frag.appendChild(o);
+    }
+    for (const dev of (d.devices || []).slice().sort((a, b) => a.name.localeCompare(b.name))){
+      const o = document.createElement("option"); o.value = dev.name; o.textContent = dev.name;
+      frag.appendChild(o);
+    }
+    sel.appendChild(frag);
+  }
+  try {
+    const j = await fetch("/api/maintenance/schedules", {cache: "no-store"}).then(r => r.json());
+    const rows = j.schedules || [];
+    box.replaceChildren();
+    if (!rows.length){ box.appendChild(mk("div", "hint", "لا توجد نوافذ صيانة مجدولة.")); return; }
+    for (const s of rows){
+      const card = mk("div", "alert info");
+      const body = mk("div", "msg");
+      body.appendChild(mk("b", "", s.scope.startsWith("group:") ? "مجموعة " + s.scope.slice(6) : s.scope));
+      body.appendChild(mk("div", "meta", DAY_LBL[s.weekday] + " · " + hm(s.start_min) + " · " + s.duration_min + " دقيقة"));
+      const ops = mk("div", "ops");
+      ops.appendChild(miniBtn("حذف", "ghost", async () => {
+        try { await fetch("/api/maintenance/schedules/" + s.id, {method: "DELETE"}); loadSchedules(); }
+        catch(e){ setError("تعذر الحذف"); }
+      }));
+      card.append(mk("span", "sev info", "جدولة"), body, ops);
+      box.appendChild(card);
+    }
+  } catch(e){ box.replaceChildren(mk("div", "msg bad", "تعذر جلب الجدولة")); }
+}
+if ($("ms-add")) $("ms-add").addEventListener("click", async () => {
+  try {
+    await postJSON("/api/maintenance/schedules", {
+      scope: $("ms-scope").value,
+      weekday: Number($("ms-day").value),
+      start: $("ms-start").value || "02:00",
+      duration_min: Number($("ms-dur").value) || 60
+    });
+    loadSchedules();
+  } catch(e){ setError("تعذر إضافة الجدول: " + e.message); }
+});
 function updateMaintHint(){
   const el = $("det-maint-hint");
   if (!el) return;
@@ -10227,11 +10504,18 @@ def _scan_worker(auto_add=False):
 
 
 def add_scan_candidates(items):
-    added, skipped = [], 0
+    """يضيف الأجهزة المكتشفة الجديدة، ويكتشف تغيّر IP بدل تكرار الجهاز.
+
+    يعيد (added, skipped, changes) حيث عناصر changes هي
+    {"name", "old_ip", "new_ip"} للجهاز نفسه الذي تغيّر عنوانه.
+    """
+    added, skipped, changes = [], 0, []
     with CSV_LOCK:
         rows, fields = _read_csv_rows()
         names = {(r.get("name") or "").strip().lower() for r in rows}
         ips = {(r.get("ip") or "").strip() for r in rows}
+        by_name = {(r.get("name") or "").strip().lower(): r for r in rows}
+        changed_rows = False
         with LOCK:
             names |= {n.lower() for n in DEVS}
             ips |= {d["ip"] for d in DEVS.values()}
@@ -10241,20 +10525,38 @@ def add_scan_candidates(items):
             except ValueError:
                 skipped += 1
                 continue
-            if row["name"].lower() in names or row["ip"] in ips:
+            key = row["name"].lower()
+            existing = by_name.get(key)
+            if existing is not None and (existing.get("ip") or "").strip() != row["ip"]:
+                # الجهاز نفسه بعنوان جديد: حدّث العنوان بدل إضافة نسخة مكررة
+                old_ip = (existing.get("ip") or "").strip()
+                changes.append({"name": row["name"], "old_ip": old_ip,
+                                "new_ip": row["ip"]})
+                ips.discard(old_ip)
+                existing["ip"] = row["ip"]
+                ips.add(row["ip"])
+                changed_rows = True
+                continue
+            if key in names or row["ip"] in ips:
                 skipped += 1
                 continue
             rows.append(row)
-            names.add(row["name"].lower())
+            by_name[key] = row
+            names.add(key)
             ips.add(row["ip"])
             added.append(row)
-        if added:
+        if added or changed_rows:
             _write_csv_rows(rows, fields)
     if added:
         with LOCK:
             for row in added:
                 DEVS[row["name"]] = make_dev(row)
-    return added, skipped
+    if changes:
+        with LOCK:
+            for ch in changes:
+                if ch["name"] in DEVS:
+                    DEVS[ch["name"]]["ip"] = ch["new_ip"]
+    return added, skipped, changes
 
 
 def run_scan(live=True):
@@ -10264,7 +10566,9 @@ def run_scan(live=True):
     skipped = sum(1 for r in results if not r.get("known") and not r.get("ports"))
     if not live:
         return new, skipped
-    added, _ = add_scan_candidates(new)
+    added, _, changes = add_scan_candidates(new)
+    for ch in changes:
+        log_event(time.time(), ch["name"], ch["new_ip"], "ip_change")
     return added, skipped
 
 
@@ -10449,6 +10753,8 @@ def render_config(cfg):
         "webhook:",
         f"  enabled: {str(cfg['webhook']['enabled']).lower()}",
         f"  url: {_yaml_str(cfg['webhook']['url'])}   # مثلاً: https://hooks.example.com/nabd",
+        f"  slack_url: {_yaml_str(cfg['webhook'].get('slack_url') or '')}   # Slack Incoming Webhook (اختياري)",
+        f"  teams_url: {_yaml_str(cfg['webhook'].get('teams_url') or '')}   # Microsoft Teams Incoming Webhook (اختياري)",
         f"  secret: {_yaml_str(cfg['webhook']['secret'])}   # يُوقّع به الطلب HMAC-SHA256 (اختياري)",
         f"  kinds: [{', '.join(cfg['webhook']['kinds'])}]   # فارغ = كل أنواع الإشعارات",
         "",
