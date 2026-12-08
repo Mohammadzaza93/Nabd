@@ -34,11 +34,12 @@ import sys
 import threading
 import time
 import uuid
+import base64
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime
 from email.message import EmailMessage
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote
 
 import requests
 import yaml
@@ -180,6 +181,8 @@ THRESHOLDS_DEFAULTS = {
 DASH = CFG.get("dashboard") or {}
 DASH_PW = os.environ.get("NABD_DASH_PASSWORD", "") or str(DASH.get("password") or "")
 VIEWER_PW = os.environ.get("NABD_VIEWER_PASSWORD", "") or str(DASH.get("viewer_password") or "")
+OPERATOR_PW = os.environ.get("NABD_OPERATOR_PASSWORD", "") or str(DASH.get("operator_password") or "")
+MFA_SECRET = os.environ.get("NABD_MFA_SECRET", "") or str(DASH.get("mfa_secret") or "")
 SESSIONS = auth.Sessions()
 TLS_CERT = os.environ.get("NABD_TLS_CERT", "") or str(DASH.get("tls_cert") or "")
 TLS_KEY = os.environ.get("NABD_TLS_KEY", "") or str(DASH.get("tls_key") or "")
@@ -330,6 +333,8 @@ def _normalize_config(cfg):
     dash["port"] = _as_int(dash.get("port", 8080), 8080, 1)
     dash["password"] = str(dash.get("password") or "")
     dash["viewer_password"] = str(dash.get("viewer_password") or "")
+    dash["operator_password"] = str(dash.get("operator_password") or "")
+    dash["mfa_secret"] = str(dash.get("mfa_secret") or "")
     dash["tls_cert"] = str(dash.get("tls_cert") or "")
     dash["tls_key"] = str(dash.get("tls_key") or "")
     dash["live_seconds"] = _as_int(dash.get("live_seconds", 5), 5, 2)
@@ -445,6 +450,8 @@ def _normalize_config(cfg):
     bk["keep_weekly"] = _as_int(bk.get("keep_weekly", 4), 4, 0)
     bk["keep_monthly"] = _as_int(bk.get("keep_monthly", 3), 3, 0)
     bk["dir"] = str(bk.get("dir") or "backups")
+    bk["external"] = str(bk.get("external") or "")
+    bk["external_keep"] = _as_int(bk.get("external_keep", 30), 30, 0)
     return cfg
 
 
@@ -452,7 +459,7 @@ def apply_runtime_config(cfg):
     """يطبّق الإعدادات فوراً على العاملين في الخلفية دون إعادة تشغيل."""
     global TOKEN, CHATS, TOKEN_OK, TG_ON, INTERVAL, THRESH, WORKERS, PROBE_TIMEOUT
     global PING_TRACKER, EVENTS_KEEP_DAYS, HB_HOUR
-    global DASH_PW, VIEWER_PW, DASH_HOST, DASH_PORT, LIVE_SECONDS, DISC, SCAN, _DR, DISC_ON, NOTIF
+    global DASH_PW, VIEWER_PW, OPERATOR_PW, MFA_SECRET, DASH_HOST, DASH_PORT, LIVE_SECONDS, DISC, SCAN, _DR, DISC_ON, NOTIF
     global AUTH_MAX_FAILS, AUTH_BLOCK_SECONDS
     global SNMP, SNMP_ON, EMAIL, METRICS, METRICS_ON, METRICS_STEP, METRICS_KEEP_DAYS
     global METRICS_ROLLUP_ON, METRICS_ROLLUP_KEEP_DAYS, RETENTION, WEBHOOK
@@ -465,6 +472,8 @@ def apply_runtime_config(cfg):
     DBM.backup_dir = (_bdir if os.path.isabs(_bdir)
                       else os.path.join(BASE, _bdir))
     DBM.backup_cfg["dir"] = _bdir
+    DBM.backup_cfg["external_keep"] = bk["external_keep"]
+    DBM.external_dir = bk["external"]
     pg = cfg["database"].get("postgres") or {}
     DBM.watchdog["enabled"] = bool(pg.get("watchdog", True))
     DBM.watchdog["interval"] = _as_int(pg.get("watchdog_seconds", 15), 15, 5)
@@ -486,10 +495,12 @@ def apply_runtime_config(cfg):
     EVENTS_KEEP_DAYS = cfg["events_retention_days"]
     HB_HOUR = cfg["heartbeat_hour"]
     dash = cfg["dashboard"]
-    old_passwords = (DASH_PW, VIEWER_PW)
+    old_passwords = (DASH_PW, VIEWER_PW, OPERATOR_PW)
     DASH_PW = os.environ.get("NABD_DASH_PASSWORD", "") or str(dash.get("password") or "")
     VIEWER_PW = os.environ.get("NABD_VIEWER_PASSWORD", "") or str(dash.get("viewer_password") or "")
-    if (DASH_PW, VIEWER_PW) != old_passwords:
+    OPERATOR_PW = os.environ.get("NABD_OPERATOR_PASSWORD", "") or str(dash.get("operator_password") or "")
+    MFA_SECRET = os.environ.get("NABD_MFA_SECRET", "") or str(dash.get("mfa_secret") or "")
+    if (DASH_PW, VIEWER_PW, OPERATOR_PW) != old_passwords:
         SESSIONS.clear()
     DASH_HOST = str(dash.get("host") or "127.0.0.1")
     DASH_PORT = _as_int(dash.get("port", 8080), 8080, 1)
@@ -2066,6 +2077,7 @@ def cycle():
 def monitor_loop():
     last_hb = None
     last_prune = None
+    last_ext_sync = 0.0
     while True:
         started = time.time()
         try:
@@ -2087,6 +2099,16 @@ def monitor_loop():
                 DBM.maybe_backup()
             except Exception as e:
                 log(f"تعذر إنشاء نسخة احتياطية تلقائية: {e}")
+            if DBM.external_dir and time.time() - last_ext_sync >= 3600:
+                last_ext_sync = time.time()
+                try:
+                    ext = DBM.sync_external()
+                    if ext.get("error"):
+                        log(f"مزامنة النسخ الخارجية: {ext['error']}")
+                    elif ext.get("copied"):
+                        log(f"نُسخت {len(ext['copied'])} نسخة إلى المجلد الخارجي {ext.get('path')}")
+                except Exception as e:
+                    log(f"تعذر مزامنة النسخ الخارجية: {e}")
             now = datetime.now()
             if HB_HOUR is not None and now.hour == HB_HOUR and last_hb != today:
                 last_hb = today
@@ -3102,6 +3124,43 @@ def _session_cookie():
     return f"nabd_session_{DASH_PORT}"
 
 
+def _bearer_token():
+    """يقرأ رمز API من ترويسة Authorization: Bearer أو X-API-Token."""
+    authz = request.headers.get("Authorization", "")
+    if authz.lower().startswith("bearer "):
+        return authz[7:].strip()
+    return request.headers.get("X-API-Token", "").strip()
+
+
+TOKEN_ROLES = {}
+
+
+def token_role(token):
+    """دور رمز API صالح غير منتهٍ، أو None. يحدّث آخر استعمال."""
+    if not token:
+        return None
+    digest = hashlib.sha256(token.encode("utf-8", "replace")).hexdigest()
+    now = time.time()
+    cached = TOKEN_ROLES.get(digest)
+    if cached and cached[1] and cached[1] > now and now - cached[2] < 30:
+        return cached[0]
+    try:
+        rows = db_exec("SELECT role, expires FROM api_tokens WHERE token_hash=?", (digest,))
+    except Exception:
+        return None
+    if not rows:
+        return None
+    role, expires = rows[0]
+    if expires and expires <= now:
+        return None
+    TOKEN_ROLES[digest] = (role, expires, now)
+    try:
+        db_exec("UPDATE api_tokens SET last_used=? WHERE token_hash=?", (now, digest))
+    except Exception:
+        pass
+    return role
+
+
 def _blocked_reply(ip):
     now = time.time()
     with AUTH_FAIL_LOCK:
@@ -3135,6 +3194,46 @@ def _record_failure(ip):
     return _rate_limit_reply(rec)
 
 
+def _audit_login(ip, action, details=""):
+    """يسجل محاولات الدخول الفاشلة والمحظورة في سجل التدقيق."""
+    try:
+        db_exec("INSERT INTO audit_log(ts,role,ip,action,target,details) "
+                "VALUES (?,?,?,?,?,?)",
+                (time.time(), "", ip or "-", action, "", str(details)[:300]))
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------- MFA (TOTP)
+MFA_PENDING = {}
+
+
+def totp_code(secret, at=None, step=30, digits=6):
+    """رمز TOTP قياسي (RFC 6238) من مفتاح base32."""
+    raw = "".join(str(secret or "").split()).upper()
+    if not raw:
+        return ""
+    try:
+        key = base64.b32decode(raw + "=" * ((8 - len(raw) % 8) % 8))
+    except Exception:
+        return ""
+    counter = int((time.time() if at is None else at) // step)
+    mac = hmac.new(key, counter.to_bytes(8, "big"), hashlib.sha1).digest()
+    off = mac[-1] & 0x0F
+    val = (int.from_bytes(mac[off:off + 4], "big") & 0x7FFFFFFF) % (10 ** digits)
+    return str(val).zfill(digits)
+
+
+def totp_verify(secret, code, window=1):
+    """يتحقق من الرمز مع تسامح ±نافذة زمنية، لمقاومة فرق الساعة."""
+    code = str(code or "").strip().replace(" ", "")
+    if not secret or not code.isdigit():
+        return False
+    now = time.time()
+    return any(hmac.compare_digest(totp_code(secret, at=now + w * 30), code)
+               for w in range(-window, window + 1))
+
+
 @app.before_request
 def _auth():
     g.role = auth.ADMIN
@@ -3148,12 +3247,16 @@ def _auth():
     ip = request.remote_addr or "-"
     role = SESSIONS.role(request.cookies.get(_session_cookie()))
     if not role:
+        role = token_role(_bearer_token())   # تكاملات API برمز مستقل
+        if role:
+            g.via = "token"
+    if not role:
         blocked = _blocked_reply(ip)
         if blocked:
             return blocked
         basic = request.authorization     # للسكربتات وأدوات المراقبة
         if basic and basic.password is not None:
-            role = auth.role_for(basic.password, DASH_PW, VIEWER_PW)
+            role = auth.role_for(basic.password, DASH_PW, VIEWER_PW, OPERATOR_PW)
             if not role:
                 return _record_failure(ip) or Response("كلمة المرور خاطئة", 401)
             with AUTH_FAIL_LOCK:
@@ -3183,12 +3286,23 @@ def api_login():
     ip = request.remote_addr or "-"
     blocked = _blocked_reply(ip)
     if blocked:
+        _audit_login(ip, "login_blocked", "محاولة دخول أثناء الحظر المؤقت")
         return blocked
     data = request.get_json(silent=True)
     password = str(data.get("password") or "") if isinstance(data, dict) else ""
-    role = auth.role_for(password, DASH_PW, VIEWER_PW)
+    role = auth.role_for(password, DASH_PW, VIEWER_PW, OPERATOR_PW)
     if not role:
+        _audit_login(ip, "login_failed", "كلمة مرور خاطئة")
         return _record_failure(ip) or (jsonify({"ok": False, "error": "كلمة المرور خاطئة"}), 401)
+    if MFA_SECRET:
+        code = str(data.get("code") or "") if isinstance(data, dict) else ""
+        if not code:
+            return jsonify({"ok": False, "mfa_required": True,
+                            "error": "أدخل رمز التحقق من تطبيق المصادقة"}), 401
+        if not totp_verify(MFA_SECRET, code):
+            _audit_login(ip, "login_failed", "رمز تحقق MFA خاطئ")
+            return _record_failure(ip) or (jsonify({"ok": False, "mfa_required": True,
+                                                    "error": "رمز التحقق خاطئ"}), 401)
     with AUTH_FAIL_LOCK:
         AUTH_FAILS.pop(ip, None)
     resp = jsonify({"ok": True, "role": role})
@@ -3213,6 +3327,16 @@ def _headers(resp):
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
+    resp.headers.setdefault("Permissions-Policy",
+                            "camera=(), microphone=(), geolocation=()")
+    resp.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+        "connect-src 'self'; font-src 'self' data:; object-src 'none'; "
+        "base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
+    if request.is_secure:
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     if request.path in ("/", "/login") or request.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store, max-age=0"
     return resp
@@ -3508,6 +3632,114 @@ def api_audit():
                      "action": r[3] or "", "target": r[4] or "",
                      "details": r[5] or ""} for r in rows],
     })
+
+
+@app.route("/api/tokens", methods=["GET", "POST"])
+def api_tokens():
+    """رموز API للتكاملات بدل مشاركة كلمة مرور اللوحة (للمدير فقط)."""
+    if request.method == "GET":
+        try:
+            rows = db_exec("SELECT name, role, created_at, last_used, expires "
+                           "FROM api_tokens ORDER BY created_at DESC")
+        except Exception as e:
+            return jsonify({"ok": False, "error": f"تعذر جلب الرموز: {e}"}), 500
+        return jsonify({"ok": True, "now": time.time(),
+                        "tokens": [{"name": r[0], "role": r[1], "created_at": r[2],
+                                    "last_used": r[3], "expires": r[4]} for r in rows]})
+    guard = _write_guard()
+    if guard:
+        return guard
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name") or "").strip()[:64]
+    role = str(data.get("role") or auth.VIEWER).strip().lower()
+    days = _as_int(data.get("days", 90), 90, 0)
+    if not name:
+        return jsonify({"ok": False, "error": "اسم الرمز مطلوب"}), 400
+    if role not in (auth.ADMIN, auth.OPERATOR, auth.VIEWER):
+        return jsonify({"ok": False, "error": "دور غير صالح (admin/operator/viewer)"}), 400
+    if db_exec("SELECT name FROM api_tokens WHERE name=?", (name,)):
+        return jsonify({"ok": False, "error": "اسم الرمز مستخدم مسبقاً"}), 409
+    token = "nabd_" + secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode("utf-8", "replace")).hexdigest()
+    expires = time.time() + days * 86400 if days else None
+    db_exec("INSERT INTO api_tokens(token_hash,name,role,created_at,last_used,expires) "
+            "VALUES (?,?,?,?,?,?)", (digest, name, role, time.time(), None, expires))
+    return jsonify({"ok": True, "name": name, "role": role, "expires": expires,
+                    "token": token,
+                    "note": "انسخ الرمز الآن — لن يظهر مرة أخرى"})
+
+
+@app.route("/api/tokens/<name>", methods=["DELETE"])
+def api_token_delete(name):
+    guard = _write_guard()
+    if guard:
+        return guard
+    deleted = db_exec("DELETE FROM api_tokens WHERE name=?", (name,))
+    TOKEN_ROLES.clear()
+    return jsonify({"ok": True, "deleted": deleted})
+
+
+@app.route("/api/mfa/status")
+def api_mfa_status():
+    return jsonify({"ok": True, "enabled": bool(MFA_SECRET),
+                    "pending": bool(MFA_PENDING.get("secret"))})
+
+
+@app.route("/api/mfa/enroll", methods=["POST"])
+def api_mfa_enroll():
+    guard = _write_guard()
+    if guard:
+        return guard
+    if MFA_SECRET:
+        return jsonify({"ok": False, "error": "التحقق بخطوتين مفعّل مسبقاً — أوقفه أولاً"}), 409
+    secret = base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+    MFA_PENDING.clear()
+    MFA_PENDING.update({"secret": secret, "at": time.time()})
+    otpauth = ("otpauth://totp/" + quote("Nabd:admin") + "?secret=" + secret +
+               "&issuer=Nabd&digits=6&period=30")
+    return jsonify({"ok": True, "secret": secret, "otpauth": otpauth,
+                    "note": "أضف المفتاح إلى تطبيق المصادقة ثم أدخل الرمز للتأكيد"})
+
+
+@app.route("/api/mfa/verify", methods=["POST"])
+def api_mfa_verify():
+    guard = _write_guard()
+    if guard:
+        return guard
+    pending = MFA_PENDING.get("secret")
+    if not pending:
+        return jsonify({"ok": False, "error": "لا يوجد تفعيل قيد الانتظار"}), 400
+    if time.time() - MFA_PENDING.get("at", 0) > 600:
+        MFA_PENDING.clear()
+        return jsonify({"ok": False, "error": "انتهت صلاحية التفعيل — أعد المحاولة"}), 400
+    data = request.get_json(silent=True) or {}
+    if not totp_verify(pending, data.get("code")):
+        return jsonify({"ok": False, "error": "رمز التحقق خاطئ"}), 401
+    with CFG_LOCK:
+        cfg = _normalize_config(CFG)
+        cfg["dashboard"]["mfa_secret"] = pending
+    save_config_file(cfg)
+    apply_runtime_config(cfg)
+    MFA_PENDING.clear()
+    return jsonify({"ok": True, "enabled": True})
+
+
+@app.route("/api/mfa/disable", methods=["POST"])
+def api_mfa_disable():
+    guard = _write_guard()
+    if guard:
+        return guard
+    if not MFA_SECRET:
+        return jsonify({"ok": True, "enabled": False})
+    data = request.get_json(silent=True) or {}
+    if not totp_verify(MFA_SECRET, data.get("code")):
+        return jsonify({"ok": False, "error": "رمز التحقق خاطئ"}), 401
+    with CFG_LOCK:
+        cfg = _normalize_config(CFG)
+        cfg["dashboard"]["mfa_secret"] = ""
+    save_config_file(cfg)
+    apply_runtime_config(cfg)
+    return jsonify({"ok": True, "enabled": False})
 
 
 @app.route("/api/events/export")
@@ -3844,6 +4076,10 @@ def _write_guard():
     origin = request.headers.get("Origin")
     if origin and urlparse(origin).netloc != request.host:
         return jsonify({"ok": False, "error": "طلب غير مسموح"}), 403
+    # حماية CSRF إضافية: المتصفحات الحديثة ترسل Sec-Fetch-Site
+    site = request.headers.get("Sec-Fetch-Site")
+    if not origin and site and site not in ("same-origin", "none"):
+        return jsonify({"ok": False, "error": "طلب غير مسموح"}), 403
     return None
 
 
@@ -3963,6 +4199,8 @@ def api_settings():
                 "port": DASH_PORT,
                 "has_password": bool(DASH_PW),
                 "has_viewer_password": bool(VIEWER_PW),
+                "has_operator_password": bool(OPERATOR_PW),
+                "mfa_enabled": bool(MFA_SECRET),
                 "password_from_env": bool(os.environ.get("NABD_DASH_PASSWORD", "")),
                 "live_seconds": LIVE_SECONDS,
                 "auth_max_fails": AUTH_MAX_FAILS,
@@ -4019,7 +4257,7 @@ def api_settings():
     with CFG_LOCK:
         cfg = _normalize_config(CFG)
     old_host, old_port = DASH_HOST, DASH_PORT
-    old_pw = (DASH_PW, VIEWER_PW)
+    old_pw = (DASH_PW, VIEWER_PW, OPERATOR_PW)
 
     mon = data.get("monitor") or {}
     cfg["check_interval"] = _as_int(mon.get("check_interval", INTERVAL), INTERVAL, 2)
@@ -4120,12 +4358,22 @@ def api_settings():
         cfg["dashboard"]["viewer_password"] = viewer
     if dash_in.get("clear_viewer_password") or dash_in.get("clear_password"):
         cfg["dashboard"]["viewer_password"] = ""
+    operator = str(dash_in.get("operator_password") or "")
+    if operator:
+        cfg["dashboard"]["operator_password"] = operator
+    if dash_in.get("clear_operator_password") or dash_in.get("clear_password"):
+        cfg["dashboard"]["operator_password"] = ""
     admin_pw = os.environ.get("NABD_DASH_PASSWORD", "") or cfg["dashboard"]["password"]
     viewer_pw = cfg["dashboard"].get("viewer_password") or ""
+    operator_pw = cfg["dashboard"].get("operator_password") or ""
     if viewer and not admin_pw:
         return jsonify({"ok": False, "error": "عيّن كلمة مرور المدير قبل كلمة مرور المشاهد"}), 400
+    if operator and not admin_pw:
+        return jsonify({"ok": False, "error": "عيّن كلمة مرور المدير قبل كلمة مرور المشغّل"}), 400
     if viewer_pw and viewer_pw == admin_pw:
         return jsonify({"ok": False, "error": "كلمة مرور المشاهد يجب أن تختلف عن كلمة مرور المدير"}), 400
+    if operator_pw and operator_pw in (admin_pw, viewer_pw):
+        return jsonify({"ok": False, "error": "كلمة مرور المشغّل يجب أن تختلف عن كلمتي المدير والمشاهد"}), 400
 
     snmp_in = data.get("snmp") or {}
     sn = cfg["snmp"]
@@ -4248,7 +4496,7 @@ def api_settings():
         return jsonify({"ok": False, "error": "تعذر حفظ الإعدادات"}), 500
     apply_runtime_config(cfg)
     restart = (DASH_HOST != old_host or DASH_PORT != old_port)
-    password_changed = bool(DASH_PW) and (DASH_PW, VIEWER_PW) != old_pw
+    password_changed = bool(DASH_PW) and (DASH_PW, VIEWER_PW, OPERATOR_PW) != old_pw
     log("حُدّثت الإعدادات من اللوحة" + (" (يتطلب إعادة تشغيل لتغيير المنفذ)" if restart else ""))
     message = "حُفظت الإعدادات وطُبّقت فوراً."
     if restart:
@@ -4639,6 +4887,23 @@ def api_db_backup_now():
         return jsonify({"ok": False, "error": str(e)[:300]}), 500
 
 
+@app.route("/api/db/external-sync", methods=["POST"])
+def api_db_external_sync():
+    guard = _write_guard()
+    if guard:
+        return guard
+    return jsonify(DBM.sync_external())
+
+
+@app.route("/api/db/restore-test", methods=["POST"])
+def api_db_restore_test():
+    guard = _write_guard()
+    if guard:
+        return guard
+    data = request.get_json(silent=True) or {}
+    return jsonify(DBM.restore_test(data.get("name")))
+
+
 @app.route("/api/db/settings", methods=["POST"])
 def api_db_settings():
     guard = _write_guard()
@@ -4677,6 +4942,10 @@ def api_db_settings():
             bk[k] = _as_int(bk_in.get(k), bk.get(k, 1), 1 if k == "interval_hours" else 0)
     if "dir" in bk_in:
         bk["dir"] = str(bk_in.get("dir") or "backups")
+    if "external" in bk_in:
+        bk["external"] = str(bk_in.get("external") or "")
+    if "external_keep" in bk_in:
+        bk["external_keep"] = _as_int(bk_in.get("external_keep"), 30, 0)
     dbc["backup"] = bk
     cfg["database"] = dbc
     try:
@@ -4824,8 +5093,9 @@ button:disabled{opacity:.6}
 #msg{color:var(--bad);min-height:1.4em}
 </style></head><body>
 <form id="f">
-  <div><h1>نبض</h1><p>أدخل كلمة مرور المدير أو المشاهد</p></div>
+  <div><h1>نبض</h1><p>أدخل كلمة مرور المدير أو المشغّل أو المشاهد</p></div>
   <label>كلمة المرور<input id="pw" type="password" autocomplete="current-password" required autofocus></label>
+  <label id="code-wrap" hidden>رمز التحقق (MFA)<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
   <button id="go" type="submit">دخول</button>
   <p id="msg" role="alert"></p>
 </form>
@@ -4835,10 +5105,15 @@ document.getElementById("f").addEventListener("submit", async (e) => {
   const go = document.getElementById("go"), msg = document.getElementById("msg");
   go.disabled = true; msg.textContent = "";
   try {
+    const code = document.getElementById("code").value.trim();
     const r = await fetch("/api/login", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({password: document.getElementById("pw").value})});
+      body: JSON.stringify({password: document.getElementById("pw").value, code: code})});
     if (r.ok) { location.replace("/"); return; }
     const j = await r.json().catch(() => ({}));
+    if (j.mfa_required) {
+      document.getElementById("code-wrap").hidden = false;
+      document.getElementById("code").focus();
+    }
     msg.textContent = j.error || "تعذر الدخول";
   } catch (err) { msg.textContent = "تعذر الاتصال بالخادم"; }
   go.disabled = false;
@@ -5188,6 +5463,7 @@ button.card{text-align:start}
 [data-role="viewer"] :is(#add,#netbtn,#settingsbtn,#snmpchip,#authwarn,.views [data-view="db"],.views [data-view="audit"],
   [data-action="edit"],[data-action="del"],.admin-only,#alert-ackall,.alert .ops .btn:not(:first-child),
   #det-check,#det-snmp-test,#det-snmp-poll,[data-maint]){display:none !important}
+[data-role="operator"] :is(#settingsbtn,.views [data-view="db"],.views [data-view="audit"]){display:none !important}
 
 /* ملخص الأسبوع */
 .summary>summary{color:var(--tx);font-weight:700;font-size:14px;cursor:pointer;padding:2px 0 8px}
@@ -5618,6 +5894,8 @@ body.hide-w-talkers #talkers-title{display:none !important}
       <span class="spacer"></span>
       <button type="button" class="btn ghost mini" id="db-refresh">تحديث</button>
       <button type="button" class="btn mini" id="db-backup-now">نسخة الآن</button>
+<button type="button" class="btn ghost mini" id="db-restore-test">اختبار استعادة</button>
+<button type="button" class="btn ghost mini" id="db-ext-sync">مزامنة خارجية</button>
       <button type="button" class="btn ghost mini" id="db-wd-check">فحص/إصلاح الآن</button>
       <button type="button" class="btn ghost mini" id="db-health-btn">تقرير الصحة</button>
     </div>
@@ -5920,6 +6198,7 @@ body.hide-w-talkers #talkers-title{display:none !important}
       <div class="grid2">
         <label>كلمة مرور جديدة (فارغة = بدون تغيير)<input id="s-dash-pass" type="password" autocomplete="new-password" placeholder="اتركها فارغة للإبقاء"></label>
         <label>كلمة مرور المشاهد (يرى ولا يعدّل)<input id="s-viewer-pass" type="password" autocomplete="new-password" placeholder="اتركها فارغة للإبقاء"></label>
+        <label>كلمة مرور المشغّل (عمليات دون إعدادات/نسخ)<input id="s-oper-pass" type="password" autocomplete="new-password" placeholder="اتركها فارغة للإبقاء"></label>
         <label>منفذ اللوحة (يتطلب إعادة تشغيل)<input id="s-dash-port" type="number" min="1" max="65535"></label>
         <label>محاولات الدخول قبل الحظر<input id="s-auth-fails" type="number" min="3" max="20" title="بعد تكرار المحاولات الفاشلة من نفس العنوان يُحظر مؤقتاً"></label>
         <label>مدة الحظر (ثانية)<input id="s-auth-block" type="number" min="30" max="86400"></label>
@@ -5930,6 +6209,44 @@ body.hide-w-talkers #talkers-title{display:none !important}
       <label class="checks" style="color:var(--mut);font-size:12.5px">
         <input type="checkbox" id="s-viewer-clear"> إلغاء حساب المشاهد
       </label>
+      <label class="checks" style="color:var(--mut);font-size:12.5px">
+        <input type="checkbox" id="s-oper-clear"> إلغاء حساب المشغّل
+      </label>
+    </div>
+
+    <div class="sect">
+      <h4>التحقق بخطوتين (MFA)</h4>
+      <div id="mfa-box" class="hint">جارٍ الفحص…</div>
+      <div class="grid2" id="mfa-pending" hidden>
+        <label>المفتاح (أضفه إلى تطبيق المصادقة)<input id="mfa-secret" readonly></label>
+        <label>رمز التحقق (6 أرقام)<input id="mfa-code" inputmode="numeric" maxlength="6" placeholder="123456"></label>
+      </div>
+      <div class="bar">
+        <button type="button" class="btn mini" id="mfa-enroll">تفعيل</button>
+        <button type="button" class="btn mini" id="mfa-confirm" hidden>تأكيد الرمز</button>
+        <button type="button" class="btn mini ghost" id="mfa-disable" hidden>إيقاف (يتطلب رمزاً)</button>
+      </div>
+      <div id="mfa-msg" class="msg" hidden></div>
+    </div>
+
+    <div class="sect">
+      <h4>رموز API (للتكاملات بدل مشاركة كلمة المرور)</h4>
+      <div class="grid2">
+        <label>الاسم<input id="tok-name" maxlength="64" placeholder="مثل: grafana"></label>
+        <label>الدور<select id="tok-role">
+          <option value="viewer">مشاهد</option>
+          <option value="operator">مشغّل</option>
+          <option value="admin">مدير</option>
+        </select></label>
+        <label>الصلاحية (أيام، 0 = بلا انتهاء)<input id="tok-days" type="number" min="0" value="90"></label>
+      </div>
+      <div class="bar"><button type="button" class="btn mini" id="tok-create">إنشاء رمز</button></div>
+      <div id="tok-new" class="hint" hidden></div>
+      <div class="scroll"><table class="stack">
+        <thead><tr><th>الاسم</th><th>الدور</th><th>أُنشئ</th><th>آخر استعمال</th><th>ينتهي</th><th></th></tr></thead>
+        <tbody id="tok-tbody"></tbody>
+      </table></div>
+      <div id="tok-msg" class="msg" hidden></div>
     </div>
 
     <div class="modal-actions">
@@ -7138,7 +7455,10 @@ async function openSettings(){
     $("s-dash-pass").placeholder = dd.has_password ? "•••••• (محفوظة — اتركها فارغة للإبقاء)" : "بدون كلمة مرور";
     $("s-viewer-pass").value = "";
     $("s-viewer-pass").placeholder = dd.has_viewer_password ? "•••••• (محفوظة — اتركها فارغة للإبقاء)" : "غير مفعّل";
+    $("s-oper-pass").value = "";
+    $("s-oper-pass").placeholder = dd.has_operator_password ? "•••••• (محفوظة — اتركها فارغة للإبقاء)" : "غير مفعّل";
     $("s-viewer-clear").checked = false;
+    $("s-oper-clear").checked = false;
     $("s-dash-port").value = dd.port ?? 8080;
     $("s-auth-fails").value = dd.auth_max_fails ?? 6;
     $("s-auth-block").value = dd.auth_block_seconds ?? 300;
@@ -7195,6 +7515,8 @@ async function openSettings(){
     for (const opt of $("w-kinds").options) opt.selected = kinds.includes(opt.value);
     $("w-url").placeholder = wh.ready ? "جاهز للإرسال" : "https://hooks.example.com/nabd";
     msg("w-msg", "");
+    loadMfa();
+    loadTokens();
     $("settings").showModal();
   } catch (e) {
     setError("تعذر جلب الإعدادات: " + e.message);
@@ -7241,7 +7563,9 @@ async function saveSettings(ev){
       live_seconds: Number($("s-live").value) || 5,
       clear_password: $("s-dash-clear").checked,
       viewer_password: $("s-viewer-pass").value,
-      clear_viewer_password: $("s-viewer-clear").checked
+      clear_viewer_password: $("s-viewer-clear").checked,
+      operator_password: $("s-oper-pass").value,
+      clear_operator_password: $("s-oper-clear").checked
     },
     snmp: {
       enabled: $("s-snmp-on").checked,
@@ -8193,6 +8517,26 @@ $("au-ranges").addEventListener("click", (e) => {
 });
 $("db-refresh").addEventListener("click", loadDb);
 $("db-backup-now").addEventListener("click", dbBackupNow);
+$("db-restore-test").addEventListener("click", async () => {
+  msg("db-msg", "جارٍ اختبار الاستعادة…", "");
+  try {
+    const r = await postJSON("/api/db/restore-test", {});
+    msg("db-msg", r.ok
+      ? ("اختبار الاستعادة نجح: " + r.name +
+         (r.integrity ? (" · السلامة: " + r.integrity) : "") +
+         (r.tables != null ? (" · جداول: " + r.tables) : ""))
+      : ("فشل اختبار الاستعادة: " + (r.error || "خطأ غير معروف")), r.ok ? "ok" : "err");
+  } catch(e){ msg("db-msg", e.message, "err"); }
+});
+$("db-ext-sync").addEventListener("click", async () => {
+  try {
+    const r = await postJSON("/api/db/external-sync", {});
+    if (!r.enabled) return msg("db-msg", "المجلد الخارجي غير مضبوط (database.backup.external في config.yaml)", "err");
+    msg("db-msg", r.error ? ("تعذرت المزامنة: " + r.error)
+      : ("مزامنة خارجية: نُسخ " + (r.copied || []).length + " · موجود مسبقاً " + (r.skipped || 0) +
+         " · حُذف " + (r.removed || []).length), r.error ? "err" : "ok");
+  } catch(e){ msg("db-msg", e.message, "err"); }
+});
 $("db-wd-check").addEventListener("click", dbWatchdogCheck);
 $("db-health-btn").addEventListener("click", dbHealth);
 $("db-save").addEventListener("click", dbSave);
@@ -9229,6 +9573,101 @@ document.addEventListener("keydown", (e) => {
   if (quick[e.key]){ e.preventDefault(); setView(quick[e.key]); }
 });
 
+// MFA
+function mfaMsg(t, cls){ msg("mfa-msg", t, cls); }
+async function loadMfa(){
+  try {
+    const j = await fetch("/api/mfa/status", {cache:"no-store"}).then(r => r.json());
+    $("mfa-box").textContent = j.enabled
+      ? "مفعّل — يُطلب رمز 6 أرقام عند كل دخول بكلمة المرور."
+      : "غير مفعّل. فعّله لتقوية أمان الدخول (تطبيق مصادقة مثل Authenticator).";
+    $("mfa-enroll").hidden = !!j.enabled || !!j.pending;
+    $("mfa-disable").hidden = !j.enabled;
+    $("mfa-pending").hidden = !j.pending;
+    $("mfa-confirm").hidden = !j.pending;
+  } catch(e) { $("mfa-box").textContent = "تعذر جلب حالة MFA"; }
+}
+if ($("mfa-enroll")) $("mfa-enroll").addEventListener("click", async () => {
+  try {
+    const j = await postJSON("/api/mfa/enroll", {});
+    $("mfa-secret").value = j.secret || "";
+    $("mfa-pending").hidden = false;
+    $("mfa-confirm").hidden = false;
+    $("mfa-enroll").hidden = true;
+    mfaMsg("أضف المفتاح إلى تطبيق المصادقة ثم أدخل الرمز للتأكيد.", "ok");
+  } catch(e){ mfaMsg(e.message, "err"); }
+});
+if ($("mfa-confirm")) $("mfa-confirm").addEventListener("click", async () => {
+  try {
+    await postJSON("/api/mfa/verify", {code: $("mfa-code").value.trim()});
+    mfaMsg("تم تفعيل التحقق بخطوتين.", "ok");
+    $("mfa-code").value = "";
+    loadMfa();
+  } catch(e){ mfaMsg(e.message, "err"); }
+});
+if ($("mfa-disable")) $("mfa-disable").addEventListener("click", async () => {
+  const code = prompt("أدخل رمز التحقق الحالي لإيقاف MFA:");
+  if (!code) return;
+  try {
+    await postJSON("/api/mfa/disable", {code: code.trim()});
+    mfaMsg("تم إيقاف التحقق بخطوتين.", "ok");
+    loadMfa();
+  } catch(e){ mfaMsg(e.message, "err"); }
+});
+
+// رموز API
+function fmtTs(ts){ return ts ? new Date(ts * 1000).toLocaleString("ar-SY") : "—"; }
+async function loadTokens(){
+  const body = $("tok-tbody");
+  if (!body) return;
+  try {
+    const j = await fetch("/api/tokens", {cache:"no-store"}).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || "تعذر الجلب");
+    const frag = document.createDocumentFragment();
+    for (const t of (j.tokens || [])){
+      const tr = document.createElement("tr");
+      tr.appendChild(td(t.name));
+      tr.appendChild(td(t.role === "admin" ? "مدير" : (t.role === "operator" ? "مشغّل" : "مشاهد"), "sub"));
+      tr.appendChild(td(fmtTs(t.created_at), "sub"));
+      tr.appendChild(td(fmtTs(t.last_used), "sub"));
+      tr.appendChild(td(t.expires ? fmtTs(t.expires) : "بلا انتهاء", "sub"));
+      const cell = document.createElement("td");
+      const del = document.createElement("button");
+      del.type = "button"; del.className = "btn mini"; del.textContent = "إلغاء";
+      del.addEventListener("click", async () => {
+        if (!confirm("إلغاء الرمز " + t.name + "؟")) return;
+        try {
+          await fetch("/api/tokens/" + encodeURIComponent(t.name), {method:"DELETE"});
+          loadTokens();
+        } catch(e){ msg("tok-msg", e.message, "err"); }
+      });
+      cell.appendChild(del);
+      tr.appendChild(cell);
+      frag.appendChild(tr);
+    }
+    if (!(j.tokens || []).length){
+      const tr = document.createElement("tr");
+      const c = td("لا توجد رموز بعد", "sub");
+      c.colSpan = 6;
+      tr.appendChild(c);
+      frag.appendChild(tr);
+    }
+    body.replaceChildren(frag);
+  } catch(e){ msg("tok-msg", e.message, "err"); }
+}
+if ($("tok-create")) $("tok-create").addEventListener("click", async () => {
+  const name = $("tok-name").value.trim();
+  if (!name) return msg("tok-msg", "اكتب اسماً للرمز", "err");
+  try {
+    const j = await postJSON("/api/tokens", {name: name, role: $("tok-role").value,
+      days: Number($("tok-days").value) || 0});
+    $("tok-new").hidden = false;
+    $("tok-new").textContent = "الرمز (يظهر مرة واحدة فقط) — " + j.name + ": " + j.token;
+    $("tok-name").value = "";
+    loadTokens();
+  } catch(e){ msg("tok-msg", e.message, "err"); }
+});
+
 // تخصيص الودجات
 const WIDGETS = [
   {id:"cards", label:"بطاقات الحالة"},
@@ -9746,6 +10185,8 @@ def render_config(cfg):
         f"  port: {d['port']}",
         f"  password: {_yaml_str(d['password'])}   # فارغة = بدون كلمة مرور",
         f"  viewer_password: {_yaml_str(d['viewer_password'])}   # حساب مشاهدة فقط (اختياري)",
+        f"  operator_password: {_yaml_str(d.get('operator_password') or '')}   # عمليات دون إعدادات/نسخ (اختياري)",
+        f"  mfa_secret: {_yaml_str(d.get('mfa_secret') or '')}   # مفتاح TOTP للتحقق بخطوتين (اختياري)",
         f"  live_seconds: {d['live_seconds']}      # تحديث الصفحة كل كم ثانية",
         f"  auth_max_fails: {d['auth_max_fails']}   # محاولات دخول فاشلة قبل الحظر المؤقت",
         f"  auth_block_seconds: {d['auth_block_seconds']}   # مدة الحظر بالثواني",
@@ -9800,6 +10241,8 @@ def render_config(cfg):
         f"    keep_daily: {bk['keep_daily']}   # أحدث نسخة يتم الاحتفاظ بها",
         f"    keep_weekly: {bk['keep_weekly']}   # نسخ أسبوعية إضافية",
         f"    keep_monthly: {bk['keep_monthly']}   # نسخ شهرية إضافية",
+        f"    external: {_yaml_str(bk.get('external') or '')}   # مجلد خارجي (شبكة/SMB) لمزامنة النسخ",
+        f"    external_keep: {bk.get('external_keep', 30)}   # عدد النسخ المحفوظة خارجياً",
         "",
         "# إشعارات Webhook (JSON) — تعمل إلى جانب تيليجرام والبريد",
         "webhook:",
