@@ -53,6 +53,7 @@ TABLE_COLUMNS = {
     "alert_acks": ["key", "name", "at"],
     "maintenance": ["name", "until"],
     "maintenance_log": ["name", "started", "ended"],
+    "audit_log": ["ts", "role", "ip", "action", "target", "details"],
 }
 
 
@@ -378,6 +379,9 @@ class Database:
                     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT,
                     started REAL, ended REAL)""",
                 "CREATE INDEX IF NOT EXISTS idx_maint_log ON maintenance_log(name, started)",
+                """CREATE TABLE IF NOT EXISTS audit_log(
+                    ts REAL, role TEXT, ip TEXT, action TEXT, target TEXT, details TEXT)""",
+                "CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts)",
                 "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
             ]
             for sql in stmts:
@@ -438,6 +442,9 @@ class Database:
                 id BIGSERIAL PRIMARY KEY, name TEXT, started DOUBLE PRECISION,
                 ended DOUBLE PRECISION)""",
             "CREATE INDEX IF NOT EXISTS idx_maint_log ON maintenance_log(name, started)",
+            """CREATE TABLE IF NOT EXISTS audit_log(
+                ts DOUBLE PRECISION, role TEXT, ip TEXT, action TEXT, target TEXT, details TEXT)""",
+            "CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts)",
             "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
         ]
         for sql in stmts:
