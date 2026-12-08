@@ -56,6 +56,7 @@ try:
     from collector.publisher import ResultPublisher
     from collector.probes.ping import PingProbe
     from collector.scheduler import ProbeScheduler, as_targets
+    from web.pwa import pwa as pwa_bp
 except ImportError:  # تشغيل nabd.py من مجلد آخر
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from snmp import SNMPClient, SNMPError, SNMPTimeout, oid_under, to_int
@@ -69,6 +70,7 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     from collector.publisher import ResultPublisher
     from collector.probes.ping import PingProbe
     from collector.scheduler import ProbeScheduler, as_targets
+    from web.pwa import pwa as pwa_bp
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -618,6 +620,7 @@ def prune_events():
         db_exec("DELETE FROM events WHERE ts < ?", (cutoff,))
         db_exec("DELETE FROM incidents WHERE ended IS NOT NULL AND ended < ?", (cutoff,))
         db_exec("DELETE FROM wifi_clients WHERE last_seen < ?", (cutoff,))
+        db_exec("DELETE FROM audit_log WHERE ts < ?", (cutoff,))
         # ننسى غير المعروف الذي لم يعد له أثر، ونُبقي ما سمّاه المستخدم
         db_exec("DELETE FROM known_macs WHERE known=0 AND first_seen < ? "
                 "AND mac NOT IN (SELECT mac FROM wifi_clients)", (cutoff,))
@@ -3060,6 +3063,7 @@ try:
     app.json.ensure_ascii = False
 except Exception:
     pass
+app.register_blueprint(pwa_bp)
 
 
 def _rate_limit_reply(rec):
@@ -3134,7 +3138,8 @@ def _record_failure(ip):
 @app.before_request
 def _auth():
     g.role = auth.ADMIN
-    if request.endpoint in ("healthz", "favicon"):
+    if request.endpoint in ("healthz", "favicon", "pwa.manifest", "pwa.service_worker",
+                            "pwa.icon", "pwa.icon_maskable"):
         return None
     if not _trusted_request_host():
         return Response("اسم المضيف غير مسموح به", 421)
@@ -3473,6 +3478,38 @@ def api_events():
     })
 
 
+@app.route("/api/audit")
+def api_audit():
+    """سجل التدقيق: من غيّر ماذا ومتى (للمدير فقط)."""
+    if g.role != auth.ADMIN:
+        return jsonify({"ok": False, "error": "سجل التدقيق للمدير فقط"}), 403
+    rng = str(request.args.get("range") or "7d").strip()
+    q = str(request.args.get("q") or "").strip()[:120]
+    limit = max(1, min(1000, request.args.get("limit", 300, type=int) or 300))
+    clauses, args = [], []
+    if rng != "all" and rng in SAMPLE_RANGES:
+        clauses.append("ts>=?")
+        args.append(time.time() - SAMPLE_RANGES[rng])
+    if q:
+        clauses.append("(action LIKE ? OR target LIKE ? OR details LIKE ? OR ip LIKE ? OR role LIKE ?)")
+        args.extend(["%" + q + "%"] * 5)
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    try:
+        rows = db_exec("SELECT ts, role, ip, action, target, details FROM audit_log" +
+                       where + " ORDER BY ts DESC LIMIT ?", tuple(args) + (limit,))
+        total = db_exec("SELECT COUNT(*) FROM audit_log" + where, tuple(args))
+    except Exception as e:
+        log(f"تعذر جلب سجل التدقيق: {e}")
+        return jsonify({"ok": False, "error": "تعذر جلب سجل التدقيق"}), 500
+    return jsonify({
+        "ok": True, "now": time.time(), "range": rng, "q": q,
+        "total": int((total[0][0] if total else 0) or 0),
+        "entries": [{"ts": r[0], "role": r[1] or "", "ip": r[2] or "",
+                     "action": r[3] or "", "target": r[4] or "",
+                     "details": r[5] or ""} for r in rows],
+    })
+
+
 @app.route("/api/events/export")
 def api_events_export():
     where, args, _, meta = event_filters()
@@ -3808,6 +3845,42 @@ def _write_guard():
     if origin and urlparse(origin).netloc != request.host:
         return jsonify({"ok": False, "error": "طلب غير مسموح"}), 403
     return None
+
+
+@app.after_request
+def _audit_write(resp):
+    """يسجل كل عملية كتابة ناجحة على API في سجل التدقيق تلقائياً."""
+    try:
+        if (request.method in ("POST", "PUT", "DELETE")
+                and 200 <= resp.status_code < 300
+                and request.path.startswith("/api/")):
+            parts = [p for p in request.path.split("/") if p]
+            target = "/".join(parts[2:])[:200] if len(parts) > 2 else ""
+            details = ""
+            try:
+                body = resp.get_json(silent=True)
+            except Exception:
+                body = None
+            if isinstance(body, dict):
+                for key in ("device", "name", "key", "message"):
+                    if key not in body:
+                        continue
+                    val = body[key]
+                    if isinstance(val, dict):
+                        val = val.get("name") or val.get("ip") or ""
+                    details = str(val)[:300]
+                    break
+            db_exec("INSERT INTO audit_log(ts,role,ip,action,target,details) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (time.time(), str(getattr(g, "role", "") or ""),
+                     request.remote_addr or "-",
+                     (request.method + " " + request.path)[:120], target, details))
+    except Exception as e:
+        try:
+            log(f"تعذر تسجيل التدقيق: {e}")
+        except Exception:
+            pass
+    return resp
 
 
 @app.route("/api/devices", methods=["POST"])
@@ -4780,6 +4853,11 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta name="theme-color" content="#0a1118">
 <title>نبض — مراقبة الشبكة</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="نبض">
+<link rel="apple-touch-icon" href="/icon.svg">
 <script>try{var t=localStorage.getItem("nabd.theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
 :root{
@@ -4949,12 +5027,12 @@ tbody tr:last-child td{border-bottom:0}
 #tb .why{display:block;color:var(--mut);font-size:11.5px;font-weight:400;max-width:360px}
 .acts{display:flex;gap:2px;justify-content:flex-end}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;
-  background:var(--surface2);color:var(--mut);white-space:nowrap}
+  background:var(--surface2);color:var(--mut);white-space:nowrap;border:1px solid transparent}
 .pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
-.st-up,.ev-up{color:var(--ok);background:var(--ok-bg)}
-.st-down,.ev-down{color:var(--bad);background:var(--bad-bg)}
-.st-unreachable,.ev-unreachable,.ev-sfp_low,.ev-high_cpu,.ev-high_mem,.ev-high_rtt,.ev-port_down,.ev-reboot{color:var(--warn);background:var(--warn-bg)}
-.st-unknown{color:var(--mut);background:var(--surface2)}
+.st-up,.ev-up{color:var(--ok);background:var(--ok-bg);border-color:var(--ok)}
+.st-down,.ev-down{color:var(--bad);background:var(--bad-bg);border-color:var(--bad);font-weight:700}
+.st-unreachable,.ev-unreachable,.ev-sfp_low,.ev-high_cpu,.ev-high_mem,.ev-high_rtt,.ev-port_down,.ev-reboot{color:var(--warn);background:var(--warn-bg);border-color:var(--warn)}
+.st-unknown{color:var(--tx);background:var(--surface2);border-style:dashed;border-color:var(--mut)}
 .ev-custom_sensor{color:var(--violet);background:var(--violet-bg)}
 .ev-new_device,.ev-new_client,.ev-maintenance_on,.ev-maintenance_off{color:var(--info);background:var(--info-bg)}
 .rtt-ok,.sig-good,.known{color:var(--ok)}.rtt-mid,.sig-mid,.newdev{color:var(--warn)}.rtt-bad,.sig-bad{color:var(--bad)}
@@ -5107,7 +5185,7 @@ button.card{text-align:start}
 .client .btn{margin-bottom:12px}
 
 /* المشاهد لا يرى أدوات التعديل (والخادم يرفضها أيضاً) */
-[data-role="viewer"] :is(#add,#netbtn,#settingsbtn,#snmpchip,#authwarn,.views [data-view="db"],
+[data-role="viewer"] :is(#add,#netbtn,#settingsbtn,#snmpchip,#authwarn,.views [data-view="db"],.views [data-view="audit"],
   [data-action="edit"],[data-action="del"],.admin-only,#alert-ackall,.alert .ops .btn:not(:first-child),
   #det-check,#det-snmp-test,#det-snmp-poll,[data-maint]){display:none !important}
 
@@ -5207,6 +5285,12 @@ button.card{text-align:start}
 .topdown th,.topdown td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:right}
 .quicktest{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
 .quicktest pre{margin:0;padding:8px;background:var(--surface2);border:1px solid var(--line);border-radius:8px;font-size:12px;white-space:pre-wrap;flex:1}
+/* تخصيص الودجات */
+.widget-list{display:grid;gap:8px;margin:10px 0}
+.widget-list label{display:flex;align-items:center;gap:8px;font-size:13px}
+body.hide-w-cards #summary-cards, body.hide-w-problems #problems-panel,
+body.hide-w-summary #summary, body.hide-w-talkers #talkers,
+body.hide-w-talkers #talkers-title{display:none !important}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol><symbol id="i-incidents" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-infra" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 9a6 6 0 0 1 8 0M5 6a10 10 0 0 1 14 0"/></symbol><symbol id="i-clients" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 8v4M5 16v-2h14v2"/></symbol><symbol id="i-reports" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol><symbol id="i-alerts" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4"/></symbol><symbol id="i-events" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol><symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20zM12 10v4M12 17h.01"/></symbol></svg>
@@ -5227,6 +5311,7 @@ button.card{text-align:start}
     <button id="settingsbtn" class="btn ghost" type="button" title="الإعدادات والإشعارات" aria-label="الإعدادات"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">الإعدادات</span></button>
     <button id="logoutbtn" class="btn ghost" type="button" title="تسجيل الخروج" aria-label="تسجيل الخروج" hidden><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg></button>
     <button id="themebtn" class="btn ghost" type="button" title="الوضع الفاتح / الداكن" aria-label="تبديل المظهر"><svg class="i" aria-hidden="true"><use href="#i-theme"/></svg></button>
+    <button id="installbtn" class="btn ghost" type="button" title="تثبيت التطبيق على جهازك" aria-label="تثبيت التطبيق" hidden><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span class="btn-label">تثبيت</span></button>
     <button id="pause" class="btn ghost" type="button" title="إيقاف التحديث مؤقتاً" aria-label="إيقاف التحديث"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg></button>
     <button id="refresh" class="btn primary" type="button" aria-label="تحديث"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg><span class="btn-label">تحديث</span></button>
   </div>
@@ -5250,6 +5335,7 @@ button.card{text-align:start}
     <div class="nav-cap">السجلات</div>
     <button type="button" data-view="reports" class="extra"><svg class="i" aria-hidden="true"><use href="#i-reports"/></svg><span>التقارير</span></button>
     <button type="button" data-view="events" class="extra"><svg class="i" aria-hidden="true"><use href="#i-events"/></svg><span>السجل</span></button>
+    <button type="button" data-view="audit" class="extra"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg><span>التدقيق</span></button>
     <button type="button" data-view="db" class="extra"><svg class="i" aria-hidden="true"><use href="#i-db"/></svg><span>البيانات</span></button>
     <button type="button" class="more-btn" id="more-btn" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg><span>المزيد</span></button>
     <div class="nav-foot"><span class="pulse"></span><span>المراقبة نشطة</span><small id="nav-ver">v2.6</small></div>
@@ -5314,6 +5400,7 @@ button.card{text-align:start}
       <option value="name">الاسم</option>
       <option value="latency">الأبطأ أولاً</option>
     </select>
+    <button id="customize-btn" class="btn ghost mini" type="button" title="إظهار/إخفاء ودجات اللوحة">تخصيص</button>
     <span id="count" class="muted" style="margin-inline-start:auto"></span>
   </div>
   <div class="filters-meta" id="filters-meta">
@@ -5331,7 +5418,7 @@ button.card{text-align:start}
     <tbody id="tb"></tbody>
   </table></div>
 
-  <h2>أعلى استهلاك للحركة الآن <span class="muted">(SNMP)</span></h2>
+  <h2 id="talkers-title">أعلى استهلاك للحركة الآن <span class="muted">(SNMP)</span></h2>
   <div id="talkers" class="talkers"></div>
 
   <h2>آخر الأحداث <span id="evcount" class="muted"></span></h2>
@@ -5498,6 +5585,29 @@ button.card{text-align:start}
     <div class="scroll"><table class="stack">
       <thead><tr><th>الوقت</th><th>منذ</th><th>الجهاز</th><th>العنوان</th><th>الحدث</th></tr></thead>
       <tbody id="ev-tbody"></tbody>
+    </table></div>
+  </section>
+
+  <section id="view-audit" class="view" hidden>
+    <div class="viewhead">
+      <h2>سجل التدقيق</h2>
+      <span class="hint">من غيّر الإعدادات، أضاف/حذف جهازاً، عطّل تنبيهاً أو شغّل فحصاً</span>
+      <span class="spacer"></span>
+      <div class="rangebar" id="au-ranges">
+        <button type="button" data-range="24h">24 ساعة</button>
+        <button type="button" data-range="7d" class="active">7 أيام</button>
+        <button type="button" data-range="30d">30 يوماً</button>
+        <button type="button" data-range="all">الكل</button>
+      </div>
+      <button type="button" class="btn ghost mini" id="au-refresh">تحديث</button>
+    </div>
+    <div class="bar">
+      <input type="search" id="au-q" placeholder="بحث (إجراء/جهاز/عنوان/دور)…" aria-label="بحث في سجل التدقيق">
+      <span id="au-count" class="muted" style="margin-inline-start:auto"></span>
+    </div>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>الوقت</th><th>الدور</th><th>العنوان</th><th>الإجراء</th><th>الهدف</th><th>التفاصيل</th></tr></thead>
+      <tbody id="au-tbody"></tbody>
     </table></div>
   </section>
 
@@ -5866,6 +5976,16 @@ button.card{text-align:start}
     </div>
   </form>
 </dialog>
+<dialog id="customize" class="modal" aria-labelledby="cust-title">
+  <form method="dialog">
+    <h3 id="cust-title">تخصيص اللوحة</h3>
+    <p class="hint">اختر الودجات التي تريد إظهارها — تُحفظ في هذا المتصفح.</p>
+    <div id="widget-list" class="widget-list"></div>
+    <div class="modal-actions">
+      <button type="submit" class="btn primary">تم</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="detail" class="modal wide" aria-labelledby="dettitle">
   <form id="detail-form" onsubmit="return false">
     <h3 id="dettitle">تفاصيل الجهاز</h3>
@@ -5956,7 +6076,8 @@ const state = {q:"", group:"", kindFilter:"", filter:"all", sort:"status", pause
                mapLayout:null, alerts:null, alertsAt:0, alertCounts:null,
                alertMaint:[], reportAt:0, mapQ:"", mapStatus:"all", mapGroup:"",
               history:null, historyAt:0, historyRange:"24h", historyBusy:false, db:null, dbAt:0,
-              es:null, streamOn:false, lastRev:0, savedFilters:[]};
+              es:null, streamOn:false, lastRev:0, savedFilters:[],
+              audit:null, auditAt:0, auditRange:"7d", auditBusy:false};
 // انتهت الجلسة أو تغيرت كلمة المرور: إلى صفحة الدخول
 const rawFetch = window.fetch.bind(window);
 window.fetch = async (...args) => {
@@ -5964,7 +6085,7 @@ window.fetch = async (...args) => {
   if (r.status === 401) location.replace("/login");
   return r;
 };
-const VIEWS = ["devices", "incidents", "infra", "clients", "map", "reports", "alerts", "events", "db"];
+const VIEWS = ["devices", "incidents", "infra", "clients", "map", "reports", "alerts", "events", "audit", "db"];
 
 function fmtDur(s){
   s = Math.max(0, Math.floor(Number(s) || 0));
@@ -6050,6 +6171,7 @@ function setView(v){
   if (v === "reports"){ if (!state.report) loadReports(); }
   else if (v === "alerts"){ if (!state.alerts) loadAlerts(); else renderAlerts(); }
   else if (v === "events"){ if (!state.history) loadHistory(); else renderHistory(); }
+  else if (v === "audit"){ if (!state.audit) loadAudit(); else renderAudit(); }
   else if (v === "db"){ if (!state.db) loadDb(); else renderDb(); }
   else if (v === "map") renderMap();
   else if (v === "incidents") loadIncidents();
@@ -8055,6 +8177,20 @@ $("map-group").addEventListener("change", (e) => {
   renderMap();
 });
 $("ev-refresh").addEventListener("click", loadHistory);
+$("au-refresh").addEventListener("click", loadAudit);
+let auditSearchTimer = null;
+$("au-q").addEventListener("input", () => {
+  clearTimeout(auditSearchTimer);
+  auditSearchTimer = setTimeout(loadAudit, 400);
+});
+$("au-ranges").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-range]");
+  if (!b) return;
+  state.auditRange = b.dataset.range;
+  for (const x of $("au-ranges").querySelectorAll("button[data-range]"))
+    x.classList.toggle("active", x === b);
+  loadAudit();
+});
 $("db-refresh").addEventListener("click", loadDb);
 $("db-backup-now").addEventListener("click", dbBackupNow);
 $("db-wd-check").addEventListener("click", dbWatchdogCheck);
@@ -8502,6 +8638,68 @@ function renderHistory(){
     const tr = document.createElement("tr");
     const cell = td("لا توجد نتائج — جرّب توسيع المدة أو إزالة البحث", "sub");
     cell.colSpan = 5;
+    tr.appendChild(cell);
+    frag.appendChild(tr);
+  }
+  body.replaceChildren(frag);
+}
+
+const AUDIT_RULES = [
+  ["/api/login", "تسجيل دخول"],
+  ["/api/logout", "تسجيل خروج"],
+  ["/api/settings", "تعديل الإعدادات"],
+  ["/maintenance", "وضع/إلغاء صيانة"],
+  ["/api/telegram/test", "رسالة تيليجرام تجريبية"],
+  ["/api/alerts/ack", "تأكيد تنبيه"],
+  ["/api/scan/start", "بدء فحص شبكة"],
+  ["/api/scan/add", "إضافة أجهزة من الفحص"],
+  ["/api/snmp/poll", "استعلام SNMP"],
+  ["/api/db/", "عملية على قاعدة البيانات"],
+  ["/api/clients/", "إدارة المتصلين"],
+  ["/api/incidents/", "عملية على الانقطاعات"],
+  ["/api/devices/", "تعديل/حذف أو اختبار جهاز"],
+  ["/api/devices", "إضافة جهاز"],
+];
+function auLabel(action){
+  const a = String(action || "");
+  for (const [part, label] of AUDIT_RULES) if (a.includes(part)) return label;
+  return a;
+}
+async function loadAudit(){
+  if (state.auditBusy) return;
+  state.auditBusy = true;
+  try {
+    const p = new URLSearchParams({range: state.auditRange, q: $("au-q").value.trim(), limit: 300});
+    const r = await fetch("/api/audit?" + p, {cache: "no-store"});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+    state.audit = j;
+    state.auditAt = Date.now();
+    renderAudit();
+  } catch (e) {
+    setError("تعذر جلب سجل التدقيق: " + e.message);
+  } finally { state.auditBusy = false; }
+}
+function renderAudit(){
+  const j = state.audit;
+  if (!j) return;
+  $("au-count").textContent = "(" + (j.entries || []).length + " من " + (j.total || 0) + ")";
+  const body = $("au-tbody");
+  const frag = document.createDocumentFragment();
+  for (const e of (j.entries || [])){
+    const tr = document.createElement("tr");
+    tr.appendChild(td(new Date(e.ts * 1000).toLocaleString("ar-SY"), "sub"));
+    tr.appendChild(td(e.role === "admin" ? "مدير" : (e.role === "viewer" ? "مشاهد" : (e.role || "—")), "sub"));
+    tr.appendChild(td(e.ip || "—", "sub"));
+    tr.appendChild(td(auLabel(e.action)));
+    tr.appendChild(td(e.target || "—"));
+    tr.appendChild(td(e.details || "—", "sub"));
+    frag.appendChild(tr);
+  }
+  if (!(j.entries || []).length){
+    const tr = document.createElement("tr");
+    const cell = td("لا توجد عمليات مسجّلة في هذه الفترة", "sub");
+    cell.colSpan = 6;
     tr.appendChild(cell);
     frag.appendChild(tr);
   }
@@ -9029,6 +9227,70 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "r" || e.key === "R"){ e.preventDefault(); load(); return; }
   const quick = {"1":"devices","2":"map","3":"reports","4":"alerts","5":"events","6":"db"};
   if (quick[e.key]){ e.preventDefault(); setView(quick[e.key]); }
+});
+
+// تخصيص الودجات
+const WIDGETS = [
+  {id:"cards", label:"بطاقات الحالة"},
+  {id:"problems", label:"لوحة المشاكل الحالية"},
+  {id:"summary", label:"ملخص الأسبوع"},
+  {id:"talkers", label:"أعلى استهلاك للحركة"},
+];
+const WKEY = "nabd.widgets.v1";
+function widgetState(){ try { return JSON.parse(localStorage.getItem(WKEY)||"{}")||{}; } catch(e){ return {}; } }
+function applyWidgets(){
+  const st = widgetState();
+  for (const w of WIDGETS) document.body.classList.toggle("hide-w-" + w.id, st[w.id] === false);
+}
+function renderWidgetList(){
+  const st = widgetState();
+  const box = $("widget-list");
+  if (!box) return;
+  box.replaceChildren(...WIDGETS.map(w => {
+    const label = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = st[w.id] !== false;
+    cb.addEventListener("change", () => {
+      const s = widgetState();
+      s[w.id] = cb.checked;
+      try { localStorage.setItem(WKEY, JSON.stringify(s)); } catch(e){}
+      applyWidgets();
+    });
+    label.appendChild(cb);
+    label.appendChild(document.createTextNode(w.label));
+    return label;
+  }));
+}
+if ($("customize-btn")) $("customize-btn").addEventListener("click", () => {
+  renderWidgetList();
+  $("customize").showModal();
+});
+applyWidgets();
+
+// PWA: تسجيل عامل الخدمة وزر التثبيت
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+let pwaPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  pwaPrompt = e;
+  const b = $("installbtn");
+  if (b) b.hidden = false;
+});
+if ($("installbtn")) $("installbtn").addEventListener("click", async () => {
+  const b = $("installbtn");
+  if (!pwaPrompt) return;
+  pwaPrompt.prompt();
+  try { await pwaPrompt.userChoice; } catch (e) {}
+  pwaPrompt = null;
+  b.hidden = true;
+});
+window.addEventListener("appinstalled", () => {
+  pwaPrompt = null;
+  const b = $("installbtn");
+  if (b) b.hidden = true;
 });
 
 restoreUi();
