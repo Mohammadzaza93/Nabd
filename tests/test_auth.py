@@ -61,7 +61,13 @@ def check_anonymous():
 
 def check_page_script():
     # دالتان بالاسم نفسه تلغي إحداهما الأخرى بصمت (حدث ذلك مع فلتر المجموعات)
-    names = re.findall(r"^(?:async )?function (\w+)\(", nabd.PAGE, re.M)
+    sources = [nabd.PAGE]
+    static_js = ROOT / "static" / "app.js"
+    if static_js.exists():
+        sources.append(static_js.read_text(encoding="utf-8"))
+    names = []
+    for src in sources:
+        names += re.findall(r"^(?:async )?function (\w+)\(", src, re.M)
     assert len(names) > 50 and len(names) == len(set(names)), \
         sorted(n for n in set(names) if names.count(n) > 1)
 
