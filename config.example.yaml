@@ -85,6 +85,8 @@ email:
 webhook:
   enabled: false
   url: ""
+  slack_url: ""   # Slack Incoming Webhook (اختياري)
+  teams_url: ""   # Microsoft Teams Incoming Webhook (اختياري)
   secret: ""
   kinds: []   # فارغ = كل أنواع الإشعارات
 
