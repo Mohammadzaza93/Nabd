@@ -7,7 +7,9 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "${NABD_PORT:-8080}:8080"
+      - "${NABD_BIND:-127.0.0.1}:${NABD_PORT:-8080}:8080"
+    cap_add:
+      - NET_RAW
     environment:
       NABD_SEED_DB_DRIVER: sqlite
       NABD_TELEGRAM_TOKEN: ${NABD_TELEGRAM_TOKEN:-}

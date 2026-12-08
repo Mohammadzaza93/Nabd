@@ -266,7 +266,8 @@ class Database:
         s = s.replace("SELECT rowid,", "SELECT id,")
         s = s.replace("WHERE rowid=?", "WHERE id=?")
         # CAST العبارة تُقرّب في PostgreSQL بينما SQLite يقتطع — نستخدم FLOOR
-        s = s.replace("CAST(ts/? AS INTEGER)*?", "FLOOR(ts/?)*?")
+        s = re.sub(r"CAST\s*\(\s*ts\s*/\s*\?\s+AS\s+INTEGER\s*\)\s*\*\s*\?",
+                   "FLOOR(ts / ?) * ?", s, flags=re.I)
         s = s.replace("CAST((? - s.ts)/86400 AS INTEGER) d", "FLOOR((? - s.ts)/86400) d")
         # جدول الصيانة يستخدم id بدل rowid (معرّف صريح في كلا المحركين)
         s = s.replace("SELECT rowid, started, ended", "SELECT id, started, ended")

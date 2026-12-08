@@ -29,13 +29,14 @@ services:
     cap_add:
       - NET_RAW
     environment:
-      # تُستخدم مرة واحدة فقط لإنشاء config.yaml عند أول تشغيل
+      # إعدادات الاتصال التي تُكتب في config.yaml عند أول تشغيل (بلا كلمة مرور)
       NABD_SEED_DB_DRIVER: postgres
       NABD_SEED_PG_HOST: db
       NABD_SEED_PG_PORT: 5432
       NABD_SEED_PG_DATABASE: ${POSTGRES_DB:-nabd}
       NABD_SEED_PG_USER: ${POSTGRES_USER:-nabd}
-      NABD_SEED_PG_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      # لا تُكتب في config.yaml — التطبيق يقرأها من البيئة دائماً
+      NABD_PG_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       # أسرار اختيارية مدعومة أصلاً في نبض (لا تُكتب في config.yaml)
       NABD_TELEGRAM_TOKEN: ${NABD_TELEGRAM_TOKEN:-}
       NABD_DASH_PASSWORD: ${NABD_DASH_PASSWORD:?Set NABD_DASH_PASSWORD in .env}

@@ -40,7 +40,8 @@ def prepare(app=APP, data=None):
         pg["port"] = int(os.environ.get("NABD_SEED_PG_PORT", "5432"))
         pg["dbname"] = os.environ.get("NABD_SEED_PG_DATABASE", "nabd")
         pg["user"] = os.environ.get("NABD_SEED_PG_USER", "nabd")
-        pg["password"] = os.environ.get("NABD_SEED_PG_PASSWORD", "")
+        # لا تُكتب كلمة المرور في config.yaml؛ التطبيق يقرأها من NABD_PG_PASSWORD.
+        pg["password"] = ""
 
         # داخل Docker يتولى restart policy إعادة تشغيل قاعدة البيانات؛ مراقب
         # pg_ctl الخاص بالتثبيت المحلي غير قابل للتطبيق هنا.
