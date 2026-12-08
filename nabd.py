@@ -263,6 +263,13 @@ SCAN_STATE = {"running": False, "started": 0.0, "finished": 0.0, "total": 0,
 
 # ---------------------------------------------------------------- حالة SNMP
 SNMP = dict(CFG.get("snmp") or {})
+_V3 = dict(SNMP.get("v3") or {})
+for _env, _key in (("NABD_SNMP_V3_USER", "user"),
+                   ("NABD_SNMP_V3_AUTH_PASSWORD", "auth_password"),
+                   ("NABD_SNMP_V3_PRIV_PASSWORD", "priv_password")):
+    if os.environ.get(_env):
+        _V3[_key] = os.environ[_env]
+SNMP["v3"] = _V3
 SNMP_ON = bool(SNMP.get("enabled", True))
 EMAIL = dict(CFG.get("email") or {})
 SNMP_LOCK = threading.RLock()
@@ -376,6 +383,16 @@ def _normalize_config(cfg):
     snmp["history_points"] = _as_int(snmp.get("history_points", 120), 120, 10)
     snmp["alert_cooldown_minutes"] = _as_int(
         snmp.get("alert_cooldown_minutes", 30), 30, 0)
+    v3 = snmp.get("v3") or {}
+    snmp["v3"] = v3
+    v3["enabled"] = bool(v3.get("enabled", False))
+    v3["user"] = str(v3.get("user") or "").strip()
+    v3["auth_protocol"] = str(v3.get("auth_protocol") or "sha").strip().lower()
+    v3["auth_password"] = str(v3.get("auth_password") or "")
+    v3["priv_protocol"] = str(v3.get("priv_protocol") or "aes128").strip().lower()
+    v3["priv_password"] = str(v3.get("priv_password") or "")
+    level = str(v3.get("security_level") or "authPriv").strip()
+    v3["security_level"] = level if level in ("noAuthNoPriv", "authNoPriv", "authPriv") else "authPriv"
 
     met = cfg.get("metrics") or {}
     cfg["metrics"] = met
@@ -2435,6 +2452,26 @@ def _snmp_credentials(dev):
         SNMP.get("timeout", 1.5), 1.5, 0.2, 15), _as_int(SNMP.get("retries", 1), 1, 0)
 
 
+def _make_snmp_client(dev):
+    """ينشئ عميل SNMP المناسب للجهاز: v3 إن كان مفعّلاً، وإلا v2c.
+
+    الأولوية: community خاصة بالجهاز (v2c) ثم SNMPv3 إذا كان مفعّلاً في الإعدادات.
+    """
+    community, port, timeout, retries = _snmp_credentials(dev)
+    v3 = SNMP.get("v3") or {}
+    if (not (dev.get("snmp_community") or "").strip()
+            and v3.get("enabled") and v3.get("user")):
+        from snmpv3 import SNMPv3Client
+        return SNMPv3Client(dev["ip"], v3["user"],
+                            auth_key=v3.get("auth_password") or "",
+                            priv_key=v3.get("priv_password") or "",
+                            auth_protocol=v3.get("auth_protocol") or "sha",
+                            priv_protocol=v3.get("priv_protocol") or "aes128",
+                            security_level=v3.get("security_level") or "authPriv",
+                            port=port, timeout=timeout, retries=retries)
+    return SNMPClient(dev["ip"], community, port=port, timeout=timeout, retries=retries)
+
+
 def _if_name(row, index):
     return str(row.get("name") or row.get("descr") or f"if{index}").strip()
 
@@ -2922,11 +2959,9 @@ def poll_device(name, force=False):
         return {"ok": False, "error": "لم أجد الجهاز"}
     silent = suppressed(name)
     now = time.time()
-    community, port, timeout, retries = _snmp_credentials(dev)
     state_prev = SNMP_STATE.get(name) or {}
     try:
-        client = SNMPClient(dev["ip"], community, port=port,
-                            timeout=timeout, retries=retries)
+        client = _make_snmp_client(dev)
         sysvals = client.get(list(SYS_OIDS.values()))
         sysmap = {key: sysvals.get(oid) for key, oid in SYS_OIDS.items()}
         descr = sysmap.get("descr")

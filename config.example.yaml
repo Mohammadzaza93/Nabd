@@ -50,6 +50,14 @@ heartbeat_hour: 8      # ساعة التقرير اليومي (0-23)، null لإ
 snmp:
   enabled: true
   community: "CHANGE_ME_READ_ONLY"   # لا تستخدم public في الإنتاج؛ أنشئ مجتمع قراءة فقط
+  v3:                   # SNMPv3 اختياري (يتطلب: pip install pysnmp)
+    enabled: false
+    user: ""
+    auth_protocol: "sha"        # md5/sha/sha224/sha256/sha384/sha512
+    auth_password: ""          # أو NABD_SNMP_V3_AUTH_PASSWORD
+    priv_protocol: "aes128"    # des/3des/aes128/aes192/aes256
+    priv_password: ""          # أو NABD_SNMP_V3_PRIV_PASSWORD
+    security_level: "authPriv" # noAuthNoPriv/authNoPriv/authPriv
   port: 161
   timeout: 1.5
   retries: 1

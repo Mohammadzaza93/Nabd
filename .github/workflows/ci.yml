@@ -67,6 +67,9 @@ jobs:
       - name: SNMP fuzz test
         run: python -m pytest tests/test_snmp_fuzz.py -q
 
+      - name: SNMPv3 client selection test
+        run: python tests/test_snmpv3.py
+
       - name: Coverage report (informational)
         continue-on-error: true
         run: |
