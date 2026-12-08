@@ -1,0 +1,39 @@
+name: طلب ميزة
+description: اقترح ميزة أو تحسيناً لنبض
+title: "[ميزة] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: ما المشكلة أو الحاجة؟
+      description: صف الوضع الحالي ولماذا يحتاج تحسيناً
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: الحل المقترح
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: بدائل جربتها
+  - type: dropdown
+    id: area
+    attributes:
+      label: المجال
+      options:
+        - الواجهة (Frontend)
+        - الخادم / API
+        - SNMP / مصادر البيانات
+        - التنبيهات والتكاملات
+        - قاعدة البيانات / النسخ الاحتياطي
+        - الأمان والصلاحيات
+        - التوثيق
+        - أخرى
+  - type: markdown
+    attributes:
+      value: |
+        راجع [ROADMAP.md](../ROADMAP.md) فقد تكون الميزة مخططاً لها بالفعل.

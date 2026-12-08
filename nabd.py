@@ -1701,7 +1701,8 @@ def diagnose_down(items):
             found = diagnose(name, devs, parents.get(dev["parent"]), alive,
                              snmp_snapshot(name))
             update_incident(uid, found["cause"], code=found["code"],
-                            confidence=found["confidence"], evidence=found["evidence"],
+                            confidence=found["confidence"], score=found.get("score"),
+                            evidence=found["evidence"],
                             advice=found["advice"], affected=found["affected"])
             if announce:
                 notify(f"🔎 تشخيص {name} ({dev['ip']})\nالسبب المرجّح: {found['cause']}\n"
@@ -4112,13 +4113,43 @@ def api_incidents():
     except Exception as e:
         log(f"تعذر جلب الانقطاعات: {e}")
         return jsonify({"ok": False, "error": "تعذر جلب الانقطاعات"}), 500
+    try:
+        feedback = {r[0]: {"verdict": r[1], "at": r[2]} for r in
+                    db_exec("SELECT uid, verdict, at FROM diagnosis_feedback")}
+    except Exception:
+        feedback = {}
     now = time.time()
     items = [{"id": r[0], "name": r[1], "ip": r[2], "kind": r[3], "item": r[4],
               "started": r[5], "ended": r[6], "cause": r[7],
               "duration": max(0, (r[6] or now) - r[5]),
-              "details": json.loads(r[8] or "{}")} for r in rows]
+              "details": json.loads(r[8] or "{}"),
+              "feedback": feedback.get(r[0])} for r in rows]
     return jsonify({"ok": True, "now": now, "incidents": items,
                     "open": sum(1 for x in items if x["ended"] is None)})
+
+
+@app.route("/api/incidents/<uid>/feedback", methods=["POST"])
+def api_incident_feedback(uid):
+    """تقييم المستخدم لصحة التشخيص: صحيح/غير صحيح/غير متأكد."""
+    guard = _write_guard()
+    if guard:
+        return guard
+    data = request.get_json(silent=True) or {}
+    verdict = str(data.get("verdict") or "").strip().lower()
+    if verdict not in ("correct", "wrong", "unsure"):
+        return jsonify({"ok": False, "error": "تقييم غير صالح (correct/wrong/unsure)"}), 400
+    try:
+        rows = db_exec("SELECT name FROM incidents WHERE uid=?", (str(uid)[:64],))
+    except Exception:
+        rows = []
+    if not rows:
+        return jsonify({"ok": False, "error": "لم أجد الانقطاع"}), 404
+    name = rows[0][0] or ""
+    now = time.time()
+    db_exec("INSERT OR REPLACE INTO diagnosis_feedback(uid,name,verdict,at) VALUES (?,?,?,?)",
+            (str(uid)[:64], name, verdict, now))
+    log(f"تقييم التشخيص لجهاز {name}: {verdict}")
+    return jsonify({"ok": True, "uid": uid, "verdict": verdict, "at": now})
 
 
 INFRA_TYPES = {"switch": ("switch",), "ap": ("wifi", "ap", "ubiquiti"),

@@ -2849,12 +2849,34 @@ function renderIncidents(j){
     more.addEventListener("toggle", () =>
       more.open ? openIncidents.add(x.id) : openIncidents.delete(x.id));
     more.appendChild(mk("summary", "", "التفاصيل"));
-    if (d.confidence) more.appendChild(mk("div", "", "درجة الثقة: " + d.confidence));
+    if (d.confidence) more.appendChild(mk("div", "",
+      "درجة الثقة: " + d.confidence + (d.score != null ? " (" + d.score + "%)" : "")));
     if (d.after_return) more.appendChild(mk("div", "", "بعد العودة: " + d.after_return));
     if ((d.evidence || []).length) more.appendChild(bulletList("الأدلة", d.evidence));
     if ((d.affected || []).length) more.appendChild(bulletList("الأجهزة المتأثرة", d.affected));
     if ((d.advice || []).length) more.appendChild(bulletList("ماذا تفعل", d.advice));
     card.appendChild(more);
+    const VERD = {correct: "صحيح", wrong: "غير صحيح", unsure: "غير متأكد"};
+    const cur = x.feedback && x.feedback.verdict;
+    const fbk = mk("div", "ackrow");
+    fbk.appendChild(mk("span", "muted", cur
+      ? ("تقييمك: " + (VERD[cur] || cur) +
+         (x.feedback.at ? " · " + new Date(x.feedback.at * 1000).toLocaleString("ar-SY") : ""))
+      : "هل التشخيص صحيح؟"));
+    for (const [v, label] of Object.entries(VERD)){
+      const b = mk("button", "btn mini" + (cur === v ? " primary" : ""), label);
+      b.type = "button";
+      b.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        try {
+          await postJSON("/api/incidents/" + encodeURIComponent(x.id) + "/feedback",
+            {verdict: v});
+          loadIncidents();
+        } catch (e) { setError("تعذر حفظ التقييم: " + e.message); }
+      });
+      fbk.appendChild(b);
+    }
+    card.appendChild(fbk);
     return card;
   });
   $("in-list").replaceChildren(...(cards.length ? cards :
