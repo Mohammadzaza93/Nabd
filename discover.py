@@ -106,6 +106,57 @@ def fetch_names(cfg):
             pass
 
 
+SIGNAL_RE = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+def _num_text(value):
+    """أول رقم داخل نص مثل ‎-62dBm@6Mbps‎ أو ‎54Mbps‎."""
+    match = SIGNAL_RE.search(str(value or ""))
+    return float(match.group(0)) if match else None
+
+
+def fetch_wifi_clients(cfg):
+    """عملاء الواي فاي المسجلون على راوتر MikroTik عبر RouterOS API.
+
+    يدعم RouterOS 6 (حزمة wireless) وRouterOS 7 (حزمة wifi) ويعيد
+    [{mac, interface, ssid, signal, tx_rate, rx_rate, uptime}].
+    """
+    from librouteros import connect
+
+    router = cfg.get("router") or {}
+    api = connect(username=router["user"], password=str(router["password"]),
+                  host=router["host"], port=int(router.get("port", 8728)), timeout=10)
+    try:
+        out = []
+        seen = set()
+        for path in (("interface", "wireless", "registration-table"),
+                     ("interface", "wifi", "registration-table")):
+            try:
+                rows = [dict(x) for x in api.path(*path)]
+            except Exception:
+                continue   # الحزمة غير موجودة في هذا الإصدار
+            for row in rows:
+                mac = _mac(row.get("mac-address"))
+                if not mac or mac.lower() in seen:
+                    continue
+                seen.add(mac.lower())
+                out.append({
+                    "mac": mac.lower(),
+                    "interface": str(row.get("interface") or ""),
+                    "ssid": str(row.get("ssid") or ""),
+                    "signal": _num_text(row.get("signal-strength") or row.get("signal")),
+                    "tx_rate": _num_text(row.get("tx-rate")),
+                    "rx_rate": _num_text(row.get("rx-rate")),
+                    "uptime": str(row.get("uptime") or ""),
+                })
+        return out
+    finally:
+        try:
+            api.close()
+        except Exception:
+            pass
+
+
 def _resolve(name, vlan_parent):
     """يتتبع واجهة VLAN حتى المنفذ الفيزيائي تحتها."""
     seen = set()
