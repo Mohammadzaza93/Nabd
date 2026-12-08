@@ -104,7 +104,7 @@ class Database:
             "dbname": str(os.environ.get("NABD_PG_DATABASE") or pg.get("dbname") or "nabd"),
             "user": str(os.environ.get("NABD_PG_USER") or pg.get("user") or "nabd"),
             "password": str(os.environ.get("NABD_PG_PASSWORD") or pg.get("password") or ""),
-            "sslmode": str(pg.get("sslmode") or "disable"),
+            "sslmode": str(pg.get("sslmode") or "prefer"),
             "bin_dir": str(pg.get("bin_dir") or ""),
         }
         bk = cfg.get("backup") or {}

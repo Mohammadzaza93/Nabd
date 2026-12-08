@@ -48,6 +48,10 @@ jobs:
           else
             python -m pip install -r requirements.txt
           fi
+          python -m pip install ruff pytest pytest-cov
+
+      - name: Lint (ruff — critical errors only)
+        run: ruff check .
 
       - name: Install PostgreSQL client tools
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
@@ -59,6 +63,15 @@ jobs:
 
       - name: SNMP client test
         run: python tests/test_snmp.py
+
+      - name: SNMP fuzz test
+        run: python -m pytest tests/test_snmp_fuzz.py -q
+
+      - name: Coverage report (informational)
+        continue-on-error: true
+        run: |
+          python -m pytest tests/test_snmp.py tests/test_snmp_fuzz.py tests/test_regressions.py -q \
+            --cov=. --cov-report=term-missing:skip-covered
 
       - name: Database and backup test SQLite
         env:

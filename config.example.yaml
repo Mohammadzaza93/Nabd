@@ -49,7 +49,7 @@ heartbeat_hour: 8      # ساعة التقرير اليومي (0-23)، null لإ
 # مراقبة SNMP للسويتشات والراوترات ونقاط الوصول (v2c)
 snmp:
   enabled: true
-  community: "public"   # يفضّل مجتمع قراءة فقط
+  community: "CHANGE_ME_READ_ONLY"   # لا تستخدم public في الإنتاج؛ أنشئ مجتمع قراءة فقط
   port: 161
   timeout: 1.5
   retries: 1
@@ -119,7 +119,7 @@ database:
     dbname: "nabd"
     user: "nabd"
     password: ""   # أو المتغير NABD_PG_PASSWORD — لا تكتبه في مستودع عام
-    sslmode: "disable"
+    sslmode: "prefer"   # disable فقط للاتصال المحلي؛ استخدم require/verify-full لخادم خارجي
     bin_dir: ""    # مجلد pg_dump/psql عند استخدام النسخة المحمولة
     watchdog: true        # إعادة تشغيل PostgreSQL تلقائياً عند التوقف
     watchdog_seconds: 15  # فترة الفحص (5-600 ثانية)

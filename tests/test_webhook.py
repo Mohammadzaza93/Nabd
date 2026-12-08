@@ -55,7 +55,7 @@ def main():
         assert nabd.HOOKQ.empty(), "kind filter لم يُطبّق"
         nabd.notify("مسموح", "device_down")
         assert nabd.HOOKQ.qsize() == 1, "الرسالة المسموحة لم تُضف للطابور"
-        assert nabd.HOOKQ.get_nowait() == ("مسموح", "device_down")
+        assert nabd.HOOKQ.get_nowait() == ("مسموح", "device_down", "webhook")
         print("notify -> احترام أنواع Webhook OK")
 
         client = nabd.app.test_client()
