@@ -877,6 +877,71 @@ def sla_report(range_key="24h"):
 
 
 # ---------------------------------------------------------------- الصيانة والتنبيهات
+def smart_summary(range_key="24h"):
+    """ملخص ذكي: أجهزة متذبذبة، أسوأ زمن استجابة، تغيّرات جديدة، وأسوأ توفر."""
+    seconds = SAMPLE_RANGES.get(range_key) or 86400
+    since = time.time() - seconds
+    rep = sla_report(range_key) or {}
+    devs = [d for d in (rep.get("devices") or []) if d.get("samples")]
+    flapping = sorted([d for d in devs if (d.get("outages") or 0) >= 2],
+                      key=lambda x: (-x["outages"], x["name"]))[:8]
+    slowest = sorted([d for d in devs if d.get("avg_rtt") is not None],
+                     key=lambda x: -x["avg_rtt"])[:5]
+    worst = [d for d in devs if d.get("pct") is not None][:5]   # sla_report يرتب تصاعدياً
+    try:
+        incs = db_exec("SELECT name, COUNT(*), SUM(CASE WHEN ended IS NULL THEN 1 ELSE 0 END) "
+                       "FROM incidents WHERE started>=? GROUP BY name "
+                       "ORDER BY COUNT(*) DESC LIMIT 8", (since,))
+    except Exception:
+        incs = []
+    try:
+        new_clients = int((db_exec("SELECT COUNT(*) FROM wifi_clients WHERE first_seen>=?",
+                                   (since,)) or [[0]])[0][0] or 0)
+    except Exception:
+        new_clients = 0
+    try:
+        new_devices = int((db_exec("SELECT COUNT(*) FROM events WHERE ts>=? AND etype='new_device'",
+                                   (since,)) or [[0]])[0][0] or 0)
+    except Exception:
+        new_devices = 0
+    summary = rep.get("summary") or {}
+    return {
+        "range": range_key, "since": since, "at": time.time(),
+        "pct": summary.get("pct"), "outages": summary.get("outages", 0),
+        "downtime": summary.get("downtime", 0), "mttr": summary.get("mttr"),
+        "monitored": summary.get("monitored", 0),
+        "flapping": [{"name": d["name"], "outages": d["outages"], "pct": d["pct"]}
+                     for d in flapping],
+        "slowest": [{"name": d["name"], "avg_rtt": d["avg_rtt"],
+                     "group": d["group"], "pct": d["pct"]} for d in slowest],
+        "worst": [{"name": d["name"], "pct": d["pct"], "group": d["group"]}
+                  for d in worst],
+        "incidents": [{"name": r[0], "count": int(r[1] or 0),
+                       "open": int(r[2] or 0)} for r in incs],
+        "new_clients": new_clients, "new_devices": new_devices,
+    }
+
+
+def smart_summary_text(range_key="24h"):
+    """نص قصير للملخص يصلح للتنبيهات اليومية/الأسبوعية."""
+    s = smart_summary(range_key)
+    label = SAMPLE_RANGES and {"24h": "24 ساعة", "7d": "7 أيام"}.get(range_key, range_key)
+    out = [f"📊 ملخص {label}: التوفر " +
+           ("—" if s["pct"] is None else f"{s['pct']}%") +
+           f" · انقطاعات {s['outages']} · توقف {fmt_dur(s['downtime'])}"]
+    if s["flapping"]:
+        out.append("🔁 متذبذب: " + "، ".join(
+            f"{x['name']} ({x['outages']})" for x in s["flapping"][:5]))
+    if s["slowest"]:
+        out.append("🐢 أبطأ استجابة: " + "، ".join(
+            f"{x['name']} ({round(x['avg_rtt'])}ms)" for x in s["slowest"][:3]))
+    if s["worst"]:
+        out.append("📉 أسوأ توفر: " + "، ".join(
+            f"{x['name']} ({x['pct']}%)" for x in s["worst"][:3]))
+    if s["new_devices"] or s["new_clients"]:
+        out.append(f"🆕 جديد: {s['new_devices']} جهاز · {s['new_clients']} متصل واي فاي")
+    return "\n".join(out)
+
 def maintenance_map():
     now = time.time()
     try:
@@ -2122,6 +2187,10 @@ def monitor_loop():
                     txt += f"\nمتوقف: {len(bad)} ← " + "، ".join(bad[:15])
                 if unreachable:
                     txt += f"\nتعذر الوصول (بسبب جهاز أعلى): {unreachable}"
+                try:
+                    txt += "\n\n" + smart_summary_text("24h")
+                except Exception as e:
+                    log(f"تعذر بناء الملخص الذكي: {e}")
                 notify(txt, "daily_report")
         except Exception as e:
             log(f"خطأ في التقرير اليومي: {e}")
@@ -2509,9 +2578,21 @@ def _read_temperature(client, vendor):
 
 
 def _dev_limit(dev, key, default):
-    """عتبة الجهاز إن وُجدت، وإلا تُستخدم العتبة العامة من الإعدادات."""
+    """عتبة الجهاز إن وُجدت، ثم عتبة نوعه، وإلا العتبة العامة من الإعدادات.
+
+    عتبة النوع تُقيَّد بالعتبة العامة فلا تُرخيها: الأشد (الأدنى) يفوز،
+    باستثناء sfp_rx_min السالب حيث الأعلى أكثر صرامة.
+    """
     value = (dev.get("limits") or {}).get(key)
-    return default if value is None else value
+    if value is not None:
+        return value
+    kind = str(dev.get("kind") or "").lower()
+    kind_value = (THRESHOLDS_DEFAULTS.get(kind) or {}).get(key)
+    if isinstance(kind_value, (int, float)) and isinstance(default, (int, float)):
+        if key == "sfp_rx_min":
+            return max(kind_value, default)
+        return min(kind_value, default)
+    return default
 
 
 def _sensor_number(raw, scale=1.0):
@@ -3448,12 +3529,90 @@ def api_metrics(name):
     return jsonify(metrics_series(name, rng))
 
 
+def _prom_escape(value):
+    return str(value).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
+
+
+@app.route("/metrics")
+def prometheus_metrics():
+    """تصدير مقاييس بصيغة Prometheus نصية لجمعها في Grafana وغيرها."""
+    lines = []
+
+    def add(name, help_text, metric_type, samples):
+        lines.append(f"# HELP {name} {help_text}")
+        lines.append(f"# TYPE {name} {metric_type}")
+        for labels, value in samples:
+            label_txt = ""
+            if labels:
+                label_txt = "{" + ",".join(
+                    f'{k}="{_prom_escape(v)}"' for k, v in labels.items()) + "}"
+            lines.append(f"{name}{label_txt} {value}")
+
+    with LOCK:
+        devs = [dict(d) for d in DEVS.values()]
+    with SNMP_LOCK:
+        states = {n: dict(s) for n, s in SNMP_STATE.items() if s.get("ok")}
+
+    add("nabd_up", "Nabd monitoring process is running", "gauge", [({}, 1)])
+    add("nabd_build_info", "Nabd version information", "gauge",
+        [({"version": VERSION}, 1)])
+    add("nabd_device_up",
+        "Effective device state (1=up, 0=down/unreachable/unknown)", "gauge",
+        [({"name": d["name"], "kind": d.get("kind") or "device",
+           "group": d.get("group") or ""}, 1 if d["eff"] == "up" else 0)
+         for d in devs])
+    add("nabd_device_rtt_ms", "Last measured RTT in milliseconds", "gauge",
+        [({"name": d["name"]}, round(d["rtt"], 1))
+         for d in devs if isinstance(d.get("rtt"), (int, float))])
+    add("nabd_device_cpu_percent", "SNMP CPU usage percentage", "gauge",
+        [({"name": n}, round(s["summary"]["cpu"], 1))
+         for n, s in states.items()
+         if isinstance((s.get("summary") or {}).get("cpu"), (int, float))])
+    add("nabd_device_memory_percent", "SNMP memory usage percentage", "gauge",
+        [({"name": n}, round(s["summary"]["mem_pct"], 1))
+         for n, s in states.items()
+         if isinstance((s.get("summary") or {}).get("mem_pct"), (int, float))])
+    add("nabd_device_traffic_in_bps", "Inbound traffic bits per second", "gauge",
+        [({"name": n}, round(s["summary"]["in_bps"], 1))
+         for n, s in states.items()
+         if isinstance((s.get("summary") or {}).get("in_bps"), (int, float))])
+    add("nabd_device_traffic_out_bps", "Outbound traffic bits per second", "gauge",
+        [({"name": n}, round(s["summary"]["out_bps"], 1))
+         for n, s in states.items()
+         if isinstance((s.get("summary") or {}).get("out_bps"), (int, float))])
+    total = {"up": 0, "down": 0, "unreachable": 0, "unknown": 0}
+    for d in devs:
+        total[d["eff"]] = total.get(d["eff"], 0) + 1
+    add("nabd_devices_total", "Devices by effective state", "gauge",
+        [({"state": k}, v) for k, v in total.items()])
+    try:
+        alerts = active_alerts()
+        counts = alerts.get("counts") or {}
+        add("nabd_alerts_active", "Active alerts by severity", "gauge",
+            [({"severity": k}, counts.get(k, 0))
+             for k in ("critical", "warning", "unacked")])
+        add("nabd_maintenance_active", "Devices under maintenance", "gauge",
+            [({}, len(alerts.get("maintenance") or []))])
+    except Exception:
+        pass
+    return Response("\n".join(lines) + "\n",
+                    mimetype="text/plain; version=0.0.4; charset=utf-8")
+
+
 @app.route("/api/reports")
 def api_reports():
     rng = request.args.get("range", "24h")
     if rng not in SAMPLE_RANGES:
         return jsonify({"ok": False, "error": "مدة غير صالحة"}), 400
     return jsonify(sla_report(rng))
+
+
+@app.route("/api/summary")
+def api_summary():
+    rng = request.args.get("range", "24h")
+    if rng not in SAMPLE_RANGES:
+        return jsonify({"ok": False, "error": "مدة غير صالحة"}), 400
+    return jsonify(smart_summary(rng))
 
 
 @app.route("/api/reports/export")
@@ -5790,8 +5949,13 @@ body.hide-w-talkers #talkers-title{display:none !important}
         <button type="button" data-range="30d">30 يوماً</button>
       </div>
       <a class="btn ghost mini" id="rep-export" href="/api/reports/export?range=24h">تصدير CSV</a>
+      <a class="btn ghost mini" id="rep-export-html" href="/api/reports/export?range=24h&format=html" target="_blank" rel="noopener">تقرير PDF/طباعة</a>
     </div>
     <div class="cards" id="rep-cards"></div>
+    <details id="smart-summary" class="summary" open>
+      <summary>الملخص الذكي <span class="muted" id="sm-range"></span></summary>
+      <div id="sm-body" class="panel" style="margin-top:8px">جارٍ حساب الملخص…</div>
+    </details>
     <div class="hint" id="rep-hint" style="margin-bottom:9px">جارٍ حساب التقارير…</div>
     <div class="scroll"><table class="stack">
       <thead><tr><th>الجهاز</th><th>التوفر</th><th>آخر 30 يوماً</th><th>متوسط التأخير</th>
@@ -8848,6 +9012,43 @@ function renderReports(){
   document.querySelectorAll("#rep-ranges button[data-range]").forEach(b =>
     b.classList.toggle("active", b.dataset.range === state.reportRange));
   $("rep-export").href = "/api/reports/export?range=" + encodeURIComponent(state.reportRange);
+  $("rep-export-html").href = "/api/reports/export?range=" + encodeURIComponent(state.reportRange) + "&format=html";
+  renderSmartSummary();
+}
+
+async function renderSmartSummary(){
+  const box = $("sm-body");
+  if (!box) return;
+  $("sm-range").textContent = "(" + (RANGE_LBL[state.reportRange] || state.reportRange) + ")";
+  try {
+    const s = await fetch("/api/summary?range=" + encodeURIComponent(state.reportRange),
+      {cache: "no-store"}).then(r => r.json());
+    const rows = [];
+    rows.push(mk("div", "", "متوسط التوفر: " + (s.pct == null ? "—" : s.pct + "%") +
+      " · انقطاعات: " + (s.outages || 0) + " · توقف: " + fmtDur(s.downtime || 0) +
+      (s.mttr != null ? (" · MTTR: " + fmtDur(s.mttr)) : "")));
+    if ((s.flapping || []).length){
+      rows.push(mk("div", "", "🔁 أجهزة متذبذبة: " + s.flapping.map(x =>
+        x.name + " (" + x.outages + " انقطاع)").join("، ")));
+    }
+    if ((s.slowest || []).length){
+      rows.push(mk("div", "", "🐢 أبطأ استجابة: " + s.slowest.map(x =>
+        x.name + " (" + Math.round(x.avg_rtt) + "ms)").join("، ")));
+    }
+    if ((s.worst || []).length){
+      rows.push(mk("div", "", "📉 أسوأ توفر: " + s.worst.map(x =>
+        x.name + " (" + x.pct + "%)").join("، ")));
+    }
+    if ((s.incidents || []).length){
+      rows.push(mk("div", "", "⚡ أكثر انقطاعات مسجلة: " + s.incidents.slice(0, 5).map(x =>
+        x.name + " (" + x.count + (x.open ? "، مفتوح" : "") + ")").join("، ")));
+    }
+    rows.push(mk("div", "", "🆕 جديد في الفترة: " + (s.new_devices || 0) + " جهاز · " +
+      (s.new_clients || 0) + " متصل واي فاي"));
+    box.replaceChildren(...rows);
+  } catch(e) {
+    box.textContent = "تعذر حساب الملخص: " + e.message;
+  }
 }
 
 /* ================= خريطة الشبكة ================= */
