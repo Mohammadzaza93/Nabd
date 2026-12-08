@@ -22,6 +22,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -54,6 +55,7 @@ TABLE_COLUMNS = {
     "maintenance": ["name", "until"],
     "maintenance_log": ["name", "started", "ended"],
     "audit_log": ["ts", "role", "ip", "action", "target", "details"],
+    "api_tokens": ["token_hash", "name", "role", "created_at", "last_used", "expires"],
 }
 
 
@@ -115,7 +117,10 @@ class Database:
             "keep_daily": max(1, int(bk.get("keep_daily") or 7)),
             "keep_weekly": max(0, int(bk.get("keep_weekly") or 4)),
             "keep_monthly": max(0, int(bk.get("keep_monthly") or 3)),
+            "external_keep": max(0, int(bk.get("external_keep") or 30)),
         }
+        # مجلد خارجي (مجلد شبكة/SMB/مزامنة سحابية) لنسخ الاحتياطي المزدوج
+        self.external_dir = str(bk.get("external") or "")
         self._last_backup = 0.0
         self._schema_ready = False
         self._schema_error = ""
@@ -382,6 +387,9 @@ class Database:
                 """CREATE TABLE IF NOT EXISTS audit_log(
                     ts REAL, role TEXT, ip TEXT, action TEXT, target TEXT, details TEXT)""",
                 "CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts)",
+                """CREATE TABLE IF NOT EXISTS api_tokens(
+                    token_hash TEXT PRIMARY KEY, name TEXT, role TEXT,
+                    created_at REAL, last_used REAL, expires REAL)""",
                 "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
             ]
             for sql in stmts:
@@ -445,6 +453,10 @@ class Database:
             """CREATE TABLE IF NOT EXISTS audit_log(
                 ts DOUBLE PRECISION, role TEXT, ip TEXT, action TEXT, target TEXT, details TEXT)""",
             "CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts)",
+            """CREATE TABLE IF NOT EXISTS api_tokens(
+                token_hash TEXT PRIMARY KEY, name TEXT, role TEXT,
+                created_at DOUBLE PRECISION, last_used DOUBLE PRECISION,
+                expires DOUBLE PRECISION)""",
             "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
         ]
         for sql in stmts:
@@ -864,6 +876,123 @@ class Database:
                 if self.delete_backup(b["name"]):
                     removed.append(b["name"])
         return removed
+
+    def sync_external(self):
+        """ينسخ النسخ الجديدة إلى مجلد خارجي (مجلد شبكة/SMB) ويدوّر هناك.
+
+        لا يمس النسخ المحلية، ويعيد تقريراً بما نُسخ وتُخطّي وحُذف.
+        """
+        target = (self.external_dir or "").strip()
+        if not target:
+            return {"enabled": False}
+        try:
+            os.makedirs(target, exist_ok=True)
+        except OSError as e:
+            return {"enabled": True, "path": target,
+                    "error": f"تعذر الوصول إلى المجلد الخارجي: {e}", "copied": []}
+        copied, skipped, removed, error = [], 0, [], ""
+        for b in self.list_backups():
+            src = os.path.join(self.backup_dir, b["name"])
+            dst = os.path.join(target, b["name"])
+            try:
+                if os.path.isfile(dst) and os.path.getsize(dst) == os.path.getsize(src):
+                    skipped += 1
+                    continue
+                tmp = dst + ".part"
+                shutil.copy2(src, tmp)
+                os.replace(tmp, dst)
+                if os.path.exists(src + ".sha256"):
+                    shutil.copy2(src + ".sha256", dst + ".sha256")
+                copied.append(b["name"])
+            except OSError as e:
+                error = str(e)
+                break
+        keep = int(self.backup_cfg.get("external_keep") or 0)
+        try:
+            names = sorted(
+                (n for n in os.listdir(target) if STAMP_RE.match(n)),
+                key=lambda n: STAMP_RE.match(n).group(1) + STAMP_RE.match(n).group(2),
+                reverse=True)
+            for name in (names[keep:] if keep else []):
+                try:
+                    os.remove(os.path.join(target, name))
+                    removed.append(name)
+                except OSError:
+                    continue
+                chk = os.path.join(target, name + ".sha256")
+                if os.path.exists(chk):
+                    try:
+                        os.remove(chk)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        out = {"enabled": True, "path": target, "copied": copied,
+               "skipped": skipped, "removed": removed}
+        if error:
+            out["error"] = error
+        return out
+
+    def restore_test(self, name=None):
+        """اختبار استعادة: يفك ضغط نسخة ويتحقق من سلامتها دون لمس البيانات الحية."""
+        items = self.list_backups()
+        if name:
+            items = [b for b in items if b["name"] == name]
+        if not items:
+            return {"ok": False, "error": "لا توجد نسخ احتياطية"}
+        b = items[0]
+        path = os.path.join(self.backup_dir, b["name"])
+        result = {"ok": False, "name": b["name"], "driver": self.driver,
+                  "at": time.time(), "bytes": b.get("bytes")}
+        if os.path.exists(path + ".sha256"):
+            result["checksum"] = self._verify(path)
+            if not result["checksum"]:
+                result["error"] = "فشل التحقق من SHA-256 — النسخة تالفة"
+                return result
+        tmp = os.path.join(tempfile.gettempdir(),
+                           f"nabd-restore-test-{os.getpid()}.raw")
+        try:
+            with gzip.open(path, "rb") as f_in, open(tmp, "wb") as f_out:
+                shutil.copyfileobj(f_in, f_out, 1024 * 1024)
+        except Exception as e:
+            result["error"] = f"تعذر فك الضغط: {e}"
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            return result
+        try:
+            if self.driver == "sqlite":
+                conn = sqlite3.connect(tmp)
+                try:
+                    integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+                    tables = conn.execute(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
+                    events = 0
+                    try:
+                        events = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+                    except Exception:
+                        pass
+                finally:
+                    conn.close()
+                result.update({"integrity": integrity, "tables": tables, "events": events})
+                result["ok"] = integrity == "ok" and tables > 0
+                if not result["ok"]:
+                    result["error"] = "فحص السلامة فشل: " + str(integrity)
+            else:
+                with open(tmp, "rb") as f:
+                    head = f.read(2 * 1024 * 1024).decode("utf-8", "replace")
+                result["has_schema"] = "CREATE TABLE" in head
+                result["has_data"] = ("COPY " in head or "INSERT INTO" in head)
+                result["ok"] = bool(result["has_schema"])
+                if not result["ok"]:
+                    result["error"] = "الملف لا يبدو نسخة SQL صالحة"
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        return result
 
     def restore(self, name):
         """استعادة نسخة مع إنشاء نسخة أمان قبل الاستعادة."""
