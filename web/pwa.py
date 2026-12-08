@@ -48,9 +48,14 @@ ICON_MASKABLE = (
 )
 
 SW_JS = """
-const CACHE = "nabd-v1";
+const CACHE = "nabd-v2";
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", (e) => e.waitUntil(
+  caches.keys()
+    .then((keys) => Promise.all(
+      keys.filter((k) => k.startsWith("nabd-") && k !== CACHE).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim())
+));
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   e.waitUntil(
