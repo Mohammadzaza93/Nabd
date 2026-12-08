@@ -2612,6 +2612,49 @@ def _seconds(ticks):
     return None if ticks is None else int(ticks // 100)
 
 
+def _read_wifi_bridge(client):
+    """احتياطي عام لأي AP: يستنتج المتصلين من جدول التمرير القياسي dot1dTpFdb.
+
+    يعمل على Ruijie وغيرها من الأجهزة التي لا نملك MIB الخاصة بها: عنوان MAC
+    لكل مدخل هو لاحقة OID، والقيمة منفذ الجسر الذي يُربط بـ ifIndex ثم اسم المنفذ.
+    """
+    try:
+        fdb = client.walk("1.3.6.1.2.1.17.4.3.1.2", max_rows=2000)
+    except Exception:
+        return []
+    if not fdb:
+        return []
+    try:
+        port_if = client.walk("1.3.6.1.2.1.17.1.4.1.2", max_rows=256)
+    except Exception:
+        port_if = {}
+    if_names = {}
+    try:
+        for oid, val in client.walk("1.3.6.1.2.1.2.2.1.2", max_rows=512).items():
+            if_names[oid.rsplit(".", 1)[-1]] = str(val)
+    except Exception:
+        pass
+    out = []
+    for oid, port in fdb.items():
+        parts = oid.split(".")[-6:]
+        try:
+            mac_bytes = [int(p) for p in parts]
+        except ValueError:
+            continue
+        if len(mac_bytes) != 6 or any(not 0 <= b <= 255 for b in mac_bytes):
+            continue
+        if mac_bytes[0] & 1:      # multicast/broadcast ليس جهازاً
+            continue
+        mac = ":".join(f"{b:02x}" for b in mac_bytes)
+        if_idx = port_if.get(f"1.3.6.1.2.1.17.1.4.1.2.{port}")
+        iface = if_names.get(str(if_idx), "") if if_idx is not None else ""
+        out.append({"kind": "client", "mac": mac, "name": "", "ssid": iface,
+                    "signal": None, "noise": None, "snr": None, "tx_rate": None,
+                    "rx_rate": None, "ccq": None, "freq": None, "band": "",
+                    "ip": "", "uptime": None, "tx_bytes": None, "rx_bytes": None})
+    return out
+
+
 def _read_wifi(client, vendor):
     wifi = []
     errors = 0
@@ -2664,6 +2707,9 @@ def _read_wifi(client, vendor):
             add(row, "ap", {"name": f"AP {idx}",
                             "ccq": _num(row.get("ccq")),
                             "stations": _num(row.get("stations"))})
+    if not any(w["kind"] == "client" for w in wifi):
+        # لا MIB واي فاي معروفة لهذا النوع: نستخدم جدول التمرير القياسي
+        wifi.extend(_read_wifi_bridge(client))
     if not wifi:
         return []
     # إزالة التكرار: نفس MAC قد يظهر في جدول العميل وجدول الراديو
@@ -2828,7 +2874,11 @@ def mac_labels():
 def track_wifi(ap, wifi, arp, now):
     """يحفظ من اتصل بالنقطة ومن غادرها. يُستدعى بعد كل قراءة SNMP ناجحة فقط."""
     directory = mac_directory()
-    current = {w["mac"]: w for w in wifi if w.get("kind") == "client" and w.get("mac")}
+    with LOCK:
+        infra_ips = {d["ip"] for d in DEVS.values()}
+    current = {w["mac"]: w for w in wifi if w.get("kind") == "client" and w.get("mac")
+               and arp.get(w["mac"]) not in infra_ips
+               and w.get("mac") not in {""}}
     with WIFI_LOCK:
         old = {r[0]: r for r in db_exec(
             "SELECT mac,ip,name,first_seen,since,last_seen,missed,details "
@@ -4289,8 +4339,7 @@ def api_stream():
             yield ("event: status\ndata: " + json.dumps({"rev": last_seen,
                    "at": time.time()}, separators=(",", ":")) + "\n\n")
     return Response(stream_with_context(events()), mimetype="text/event-stream",
-                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no",
-                             "Connection": "keep-alive"})
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.route("/api/alerts/ack", methods=["POST"])
