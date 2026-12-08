@@ -25,7 +25,8 @@ const state = {q:"", group:"", kindFilter:"", filter:"all", sort:"status", pause
                alertMaint:[], reportAt:0, mapQ:"", mapStatus:"all", mapGroup:"",
               history:null, historyAt:0, historyRange:"24h", historyBusy:false, db:null, dbAt:0,
               es:null, streamOn:false, lastRev:0, savedFilters:[],
-              audit:null, auditAt:0, auditRange:"7d", auditBusy:false};
+              audit:null, auditAt:0, auditRange:"7d", auditBusy:false,
+              health:null, healthAt:0};
 // انتهت الجلسة أو تغيرت كلمة المرور: إلى صفحة الدخول
 const rawFetch = window.fetch.bind(window);
 window.fetch = async (...args) => {
@@ -33,7 +34,7 @@ window.fetch = async (...args) => {
   if (r.status === 401) location.replace("/login");
   return r;
 };
-const VIEWS = ["devices", "incidents", "infra", "clients", "map", "reports", "alerts", "events", "audit", "db"];
+const VIEWS = ["devices", "incidents", "infra", "clients", "map", "reports", "alerts", "events", "audit", "health", "db"];
 
 function fmtDur(s){
   s = Math.max(0, Math.floor(Number(s) || 0));
@@ -120,6 +121,7 @@ function setView(v){
   else if (v === "alerts"){ if (!state.alerts) loadAlerts(); else renderAlerts(); }
   else if (v === "events"){ if (!state.history) loadHistory(); else renderHistory(); }
   else if (v === "audit"){ if (!state.audit) loadAudit(); else renderAudit(); }
+  else if (v === "health"){ loadHealth(); }
   else if (v === "db"){ if (!state.db) loadDb(); else renderDb(); }
   else if (v === "map") renderMap();
   else if (v === "incidents") loadIncidents();
@@ -454,6 +456,7 @@ function render(){
   if (state.view === "infra") loadInfra();
   if (state.view === "map") renderMap();
   else if (state.view === "alerts" && Date.now() - (state.alertsAt || 0) > 15000) loadAlerts();
+  else if (state.view === "health" && Date.now() - (state.healthAt || 0) > 30000) loadHealth();
   else if (state.view === "events" && Date.now() - (state.historyAt || 0) > 30000) loadHistory();
   else if (state.view === "reports" && state.report &&
            Date.now() - (state.reportAt || 0) > 60000) loadReports();
@@ -512,6 +515,7 @@ async function load(){
             state.paused ? "متوقف مؤقتاً" : (state.streamOn ? "مباشر (SSE)" : "مباشر"));
     $("upd").textContent = "آخر تحديث: " + new Date().toLocaleTimeString("ar-SY");
     render();
+    maybeFirstRun(state.data);
     if ($("detail").open && state.detailName &&
         Date.now() - state.detailSnmpAt > 15000){
       loadSnmpDetail(state.detailName, false);
@@ -3528,6 +3532,117 @@ if ($("w-notif")){
     try { localStorage.setItem(NKEY, on ? "1" : "0"); } catch(e){}
   });
 }
+
+// صحة النظام
+async function loadHealth(){
+  try {
+    const j = await fetch("/api/health/system", {cache: "no-store"}).then(r => r.json());
+    state.health = j;
+    state.healthAt = Date.now();
+    renderHealth();
+  } catch(e){ setError("تعذر جلب صحة النظام: " + e.message); }
+}
+function renderHealth(){
+  const j = state.health;
+  if (!j) return;
+  const app = j.app || {}, mon = j.monitor || {}, sn = j.snmp || {}, dev = j.devices || {};
+  $("health-cards").replaceChildren(
+    bigCard("مدة التشغيل", fmtDur(app.uptime || 0), "ok"),
+    bigCard("الأجهزة تعمل", (dev.up || 0) + " / " + (dev.total || 0), (dev.down ? "bad" : "ok")),
+    bigCard("آخر دورة فحص", mon.last_cycle ? fmtDur(j.now - mon.last_cycle) + " مضت" : "لم تبدأ", mon.last_cycle ? "neutral" : "warn"),
+    bigCard("مدة الدورة", (mon.duration || 0) + " ث", "neutral"),
+    bigCard("مصادر SNMP", (sn.sources_ok || 0) + " سليم / " + (sn.sources_bad || 0) + " خطأ",
+      (sn.sources_bad ? "warn" : "ok"))
+  );
+  const rows = [];
+  rows.push(mk("div", "", "الإصدار: " + (app.version || "—") + " · PID: " + (app.pid || "—") +
+    " · بدأ: " + (app.started ? new Date(app.started * 1000).toLocaleString("ar-SY") : "—")));
+  rows.push(mk("div", "", "فاصل الفحص: " + (mon.interval || "—") + " ث · العمال: " + (mon.workers || "—")));
+  const poll = sn.poll || {};
+  rows.push(mk("div", "", "استعلام SNMP: " + (sn.enabled
+    ? (poll.running ? ("جارٍ " + (poll.done || 0) + "/" + (poll.total || 0))
+       : (poll.finished ? ("آخر استعلام: استجاب " + (poll.ok || 0)) : "لم يبدأ"))
+    : "متوقف")));
+  if (j.db) rows.push(mk("div", "", "قاعدة البيانات: " + (j.db.driver || "?") + " " + (j.db.version || "") +
+    " · متصلة: " + (j.db.connected == null ? "?" : (j.db.connected ? "نعم" : "لا"))));
+  if (j.backup_dir) rows.push(mk("div", "", "النسخ الاحتياطية: " + (j.backups || 0) + " في " + j.backup_dir +
+    (j.external_backup ? (" · مزامنة خارجية: " + j.external_backup) : " · لا مزامنة خارجية")));
+  const al = j.alerts || {};
+  rows.push(mk("div", "", "التنبيهات: حرجة " + (al.critical || 0) + " · تحذيرات " + (al.warning || 0) +
+    " · غير مؤكدة " + (al.unacked || 0) + " · صيانة " + (j.maintenance || 0)));
+  $("health-details").replaceChildren(...rows);
+  const src = (j.snmp && j.snmp.sources) || [];
+  const frag = document.createDocumentFragment();
+  for (const s of src){
+    const tr = document.createElement("tr");
+    tr.appendChild(td(s.name));
+    const c = document.createElement("td");
+    c.appendChild(mk("span", "pill " + (s.ok ? "st-up" : "st-down"), s.ok ? "سليم" : "خطأ"));
+    tr.appendChild(c);
+    tr.appendChild(td(s.at ? new Date(s.at * 1000).toLocaleString("ar-SY") : "—", "sub"));
+    tr.appendChild(td(s.error || "—", "sub"));
+    frag.appendChild(tr);
+  }
+  if (!src.length){
+    const tr = document.createElement("tr");
+    const c = td("لا توجد قراءات SNMP بعد", "sub");
+    c.colSpan = 4;
+    tr.appendChild(c);
+    frag.appendChild(tr);
+  }
+  $("health-sources").replaceChildren(frag);
+}
+if ($("health-refresh")) $("health-refresh").addEventListener("click", loadHealth);
+
+// شاشة أول تشغيل
+const FRKEY = "nabd.firstrun.v1";
+function maybeFirstRun(j){
+  if (!j || j.role !== "admin") return;
+  if ((j.counts && j.counts.total) > 0){
+    try { localStorage.setItem(FRKEY, "done"); } catch(e){}
+    return;
+  }
+  try { if (localStorage.getItem(FRKEY)) return; } catch(e){ return; }
+  const dlg = $("firstrun");
+  if (dlg && !dlg.open) dlg.showModal();
+}
+if ($("fr-skip")) $("fr-skip").addEventListener("click", () => {
+  try { localStorage.setItem(FRKEY, "done"); } catch(e){}
+  $("firstrun").close();
+});
+if ($("fr-save")) $("fr-save").addEventListener("click", async () => {
+  const msg = (t, cls) => {
+    $("fr-msg").hidden = false;
+    $("fr-msg").className = "msg " + (cls || "");
+    $("fr-msg").textContent = t;
+  };
+  const name = $("fr-name").value.trim(), ip = $("fr-ip").value.trim();
+  const comm = $("fr-comm").value.trim(), pass = $("fr-pass").value;
+  try {
+    // ترتيب مهم: الإعدادات وكلمة المرور تُنهي الجلسة، لذا نضعها أخيراً
+    if (comm){
+      const r = await fetch("/api/settings", {method: "PUT",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({snmp: {community: comm}})});
+      if (!r.ok) throw new Error("تعذر حفظ SNMP");
+    }
+    if (name && ip) await postJSON("/api/devices", {name: name, ip: ip, kind: "device"});
+    try { localStorage.setItem(FRKEY, "done"); } catch(e){}
+    if (pass){
+      const r = await fetch("/api/settings", {method: "PUT",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({dashboard: {password: pass}})});
+      if (r.ok){
+        msg("عُيّنت كلمة المرور — أعد تسجيل الدخول بها.", "ok");
+        setTimeout(() => location.replace("/login"), 1500);
+        return;
+      }
+    }
+    msg("حُفظت الخطوات. تبدأ المراقبة الآن…", "ok");
+    $("firstrun").close();
+    load();
+  } catch(e){ msg("تعذر الحفظ: " + e.message, "err"); }
+});
 
 // PWA: تسجيل عامل الخدمة وزر التثبيت
 if ("serviceWorker" in navigator) {

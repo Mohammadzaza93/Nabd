@@ -557,6 +557,7 @@ def save_config_file(cfg):
 LOCK = threading.Lock()
 DEVS = {}
 NET = {"state": "unknown", "since": time.time(), "down_at": None, "probes": 0, "probes_up": 0, "ready": False}
+LAST_CYCLE = {"at": 0.0, "duration": 0.0}
 STATUS_REV = 0
 STATUS_COND = threading.Condition()
 
@@ -2263,6 +2264,8 @@ def monitor_loop():
             bump_status()
         except Exception as e:
             log(f"خطأ في دورة الفحص: {e}")
+        LAST_CYCLE["at"] = time.time()
+        LAST_CYCLE["duration"] = round(LAST_CYCLE["at"] - started, 2)
         try:
             record_samples()
         except Exception as e:
@@ -5456,6 +5459,51 @@ def healthz():
     return jsonify({"ok": db_ok, "time": time.time(), "devices": devices, "net": net})
 
 
+@app.route("/api/health/system")
+def api_health_system():
+    """صحة النظام: التطبيق، دورة الفحص، SNMP، قاعدة البيانات، والنسخ."""
+    now = time.time()
+    with LOCK:
+        devs = list(DEVS.values())
+    counts = {"total": len(devs), "up": 0, "down": 0, "unreachable": 0, "unknown": 0}
+    for d in devs:
+        counts[d["eff"]] = counts.get(d["eff"], 0) + 1
+    with SNMP_LOCK:
+        poll = dict(SNMP_POLL_STATE)
+        sources = [{"name": n, "ok": bool(s.get("ok")), "at": s.get("at"),
+                    "error": str(s.get("error") or "")}
+                   for n, s in SNMP_STATE.items()]
+    sources.sort(key=lambda x: -(x["at"] or 0))
+    data = {
+        "ok": True, "now": now,
+        "app": {"version": VERSION, "started": STARTED_AT,
+                "uptime": max(0, now - STARTED_AT), "pid": os.getpid()},
+        "devices": counts,
+        "monitor": {"interval": INTERVAL, "last_cycle": LAST_CYCLE["at"],
+                    "duration": LAST_CYCLE["duration"],
+                    "workers": WORKERS},
+        "snmp": {"enabled": bool(SNMP_ON), "poll": poll,
+                 "sources_ok": sum(1 for s in sources if s["ok"]),
+                 "sources_bad": sum(1 for s in sources if not s["ok"]),
+                 "sources": sources[:60]},
+        "maintenance": len(maintenance_map()),
+        "alerts": alert_counts(),
+        "role": g.role,
+    }
+    if g.role != auth.VIEWER:
+        try:
+            data["db"] = DBM.status()
+        except Exception as e:
+            data["db"] = {"error": str(e)}
+        try:
+            data["backup_dir"] = DBM.backup_dir
+            data["backups"] = len(DBM.list_backups())
+            data["external_backup"] = DBM.external_dir or ""
+        except Exception:
+            pass
+    return jsonify(data)
+
+
 @app.route("/api/collector/status")
 def api_collector_status():
     """حالة محرك الفحص المستقل (للوحة والمراقبة الخارجية)."""
@@ -5551,7 +5599,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <link rel="apple-touch-icon" href="/icon.svg">
 <script>try{var t=localStorage.getItem("nabd.theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="/static/app.css?v=__V__"></head><body>
-<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol><symbol id="i-incidents" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-infra" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 9a6 6 0 0 1 8 0M5 6a10 10 0 0 1 14 0"/></symbol><symbol id="i-clients" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 8v4M5 16v-2h14v2"/></symbol><symbol id="i-reports" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol><symbol id="i-alerts" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4"/></symbol><symbol id="i-events" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol><symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20zM12 10v4M12 17h.01"/></symbol></svg>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol><symbol id="i-incidents" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-infra" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 9a6 6 0 0 1 8 0M5 6a10 10 0 0 1 14 0"/></symbol><symbol id="i-clients" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 8v4M5 16v-2h14v2"/></symbol><symbol id="i-reports" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol><symbol id="i-alerts" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4"/></symbol><symbol id="i-events" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol><symbol id="i-health" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol><symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20zM12 10v4M12 17h.01"/></symbol></svg>
 <div id="toastBox" class="toasts" aria-live="polite" aria-atomic="false"></div>
 <header>
   <div class="brand">
@@ -5589,6 +5637,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <button type="button" data-view="infra" class=""><svg class="i" aria-hidden="true"><use href="#i-infra"/></svg><span>السويتشات</span></button>
     <button type="button" data-view="clients" class=""><svg class="i" aria-hidden="true"><use href="#i-clients"/></svg><span>المتصلون</span></button>
     <button type="button" data-view="alerts" class=""><svg class="i" aria-hidden="true"><use href="#i-alerts"/></svg><span>التنبيهات</span> <span id="alerts-badge" class="badge zero">0</span></button>
+    <button type="button" data-view="health" class="extra"><svg class="i" aria-hidden="true"><use href="#i-health"/></svg><span>الصحة</span></button>
     <button type="button" data-view="map" class="extra"><svg class="i" aria-hidden="true"><use href="#i-map"/></svg><span>الخريطة</span></button>
     <div class="nav-cap">السجلات</div>
     <button type="button" data-view="reports" class="extra"><svg class="i" aria-hidden="true"><use href="#i-reports"/></svg><span>التقارير</span></button>
@@ -5849,6 +5898,22 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div class="scroll"><table class="stack">
       <thead><tr><th>الوقت</th><th>منذ</th><th>الجهاز</th><th>العنوان</th><th>الحدث</th></tr></thead>
       <tbody id="ev-tbody"></tbody>
+    </table></div>
+  </section>
+
+  <section id="view-health" class="view" hidden>
+    <div class="viewhead">
+      <h2>صحة النظام</h2>
+      <span class="hint">حالة التطبيق وقاعدة البيانات ودورة الفحص وSNMP</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost mini" id="health-refresh">تحديث</button>
+    </div>
+    <div class="cards" id="health-cards"></div>
+    <div class="panel" id="health-details" style="margin-top:10px"></div>
+    <h3 style="margin:14px 0 6px">مصادر SNMP</h3>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>الجهاز</th><th>الحالة</th><th>آخر قراءة</th><th>الخطأ</th></tr></thead>
+      <tbody id="health-sources"></tbody>
     </table></div>
   </section>
 
@@ -6293,6 +6358,23 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     </label>
     <div class="modal-actions">
       <button type="submit" class="btn primary">تم</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="firstrun" class="modal" aria-labelledby="fr-title">
+  <form method="dialog" id="firstrun-form">
+    <h3 id="fr-title">أهلاً بك في نبض 👋</h3>
+    <p class="hint">ثلاث خطوات سريعة للبدء — يمكنك تخطيها الآن والإكمال من الإعدادات لاحقاً.</p>
+    <label>1) كلمة مرور المدير (مستحسن)<input id="fr-pass" type="password" autocomplete="new-password" placeholder="اتركها فارغة للمتابعة بدون كلمة مرور"></label>
+    <div class="grid2">
+      <label>2) أول جهاز — الاسم<input id="fr-name" placeholder="مثل: Router-Main"></label>
+      <label>عنوان IP<input id="fr-ip" placeholder="192.168.1.1"></label>
+    </div>
+    <label>3) SNMP community (اختياري)<input id="fr-comm" placeholder="مثل: read-only-community"></label>
+    <div id="fr-msg" class="msg" hidden></div>
+    <div class="modal-actions">
+      <button type="button" class="btn primary" id="fr-save">حفظ والبدء</button>
+      <button type="button" class="btn ghost" id="fr-skip">تخطي الآن</button>
     </div>
   </form>
 </dialog>
