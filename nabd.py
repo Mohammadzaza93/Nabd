@@ -42,7 +42,7 @@ from urllib.parse import urlparse
 
 import requests
 import yaml
-from flask import Flask, Response, g, jsonify, redirect, request, send_file
+from flask import Flask, Response, g, jsonify, redirect, request, send_file, stream_with_context
 
 try:
     from snmp import SNMPClient, SNMPError, SNMPTimeout, oid_under, to_int
@@ -473,6 +473,15 @@ def save_config_file(cfg):
 LOCK = threading.Lock()
 DEVS = {}
 NET = {"state": "unknown", "since": time.time(), "down_at": None, "probes": 0, "probes_up": 0, "ready": False}
+STATUS_REV = 0
+STATUS_COND = threading.Condition()
+
+
+def bump_status():
+    global STATUS_REV
+    with STATUS_COND:
+        STATUS_REV += 1
+        STATUS_COND.notify_all()
 OUTQ = queue.Queue()
 STARTED_AT = time.time()
 RTT_RE = re.compile(r"[=<]\s*(\d+(?:[.,]\d+)?)\s*ms", re.I)
@@ -743,12 +752,14 @@ def sla_report(range_key="24h"):
         oc = outages.get(d["name"], 0)
         total_samples += st["samples"]
         total_up += st["up_samples"]
+        mtbf = round((span - down) / oc, 0) if oc else (round(span, 0) if span > 0 else None)
         out.append({
             "name": d["name"], "ip": d["ip"], "kind": d["kind"], "group": d["group"],
             "eff": d["eff"], "samples": st["samples"], "pct": round(pct, 2),
             "avg_rtt": st["avg_rtt"], "outages": oc,
             "downtime": round(down, 0),
             "mttr": round(down / oc, 0) if oc else None,
+            "mtbf": mtbf,
             "avg_cpu": st["avg_cpu"], "avg_mem": st["avg_mem"],
             "peak_in": st["peak_in"], "peak_out": st["peak_out"],
             "maintenance": maint,
@@ -756,16 +767,28 @@ def sla_report(range_key="24h"):
                      for k, v in sorted(days.get(d["name"], {}).items()) if k < 90],
         })
     out.sort(key=lambda x: (x["pct"] if x["pct"] is not None else 101, x["name"]))
+    monitored = [x for x in out if x["samples"]]
+    top_down = sorted([x for x in monitored if x["outages"] or x["downtime"]],
+                      key=lambda x: (-x["outages"], -x["downtime"], x["name"]))[:10]
+    total_downtime = round(sum(x["downtime"] for x in out), 0)
+    total_outages = sum(x["outages"] for x in out)
     return {
         "range": range_key, "since": since, "until": now,
         "summary": {
             "devices": len(out),
-            "monitored": sum(1 for x in out if x["samples"]),
+            "monitored": len(monitored),
             "pct": round(total_up * 100.0 / total_samples, 2) if total_samples else None,
-            "outages": sum(x["outages"] for x in out),
-            "downtime": round(sum(x["downtime"] for x in out), 0),
+            "outages": total_outages,
+            "downtime": total_downtime,
+            "mttr": round(total_downtime / total_outages, 0) if total_outages else None,
+            "mtbf": (round(sum((x["mtbf"] or 0) for x in monitored if x["mtbf"]) / max(1, sum(1 for x in monitored if x["mtbf"])), 0)
+                    if any(x["mtbf"] for x in monitored) else None),
             "maintenance": round(sum(x["maintenance"] for x in out), 1),
         },
+        "top_down": [{"name": x["name"], "ip": x["ip"], "group": x["group"],
+                      "outages": x["outages"], "downtime": x["downtime"],
+                      "mttr": x["mttr"], "mtbf": x["mtbf"], "pct": x["pct"]}
+                     for x in top_down],
         "devices": out,
     }
 
@@ -851,14 +874,28 @@ def suppressed(name):
     return maintenance_until(name) > time.time()
 
 
-def ack_alert(key, ack=True):
+ACK_STATUSES = {"acknowledged": "تم الاستلام", "in_progress": "جارٍ المعالجة", "resolved": "تم الحل"}
+
+
+def ack_alert(key, ack=True, status="acknowledged", note="", name=""):
     key = str(key or "").strip()
     if not key:
         return False
-    if ack:
-        db_exec("INSERT OR REPLACE INTO alert_acks VALUES (?,?,?)", (key, "", time.time()))
-    else:
+    if not ack:
         db_exec("DELETE FROM alert_acks WHERE key=?", (key,))
+        return True
+    status = str(status or "acknowledged").strip().lower()
+    if status not in ACK_STATUSES:
+        status = "acknowledged"
+    note = str(note or "").strip()[:500]
+    name = str(name or "").strip()[:200]
+    now = time.time()
+    try:
+        db_exec("INSERT OR REPLACE INTO alert_acks VALUES (?,?,?,?,?,?)",
+                (key, name, status, note, now, now))
+    except Exception:
+        # توافق مع قواعد بيانات قديمة جداً
+        db_exec("INSERT OR REPLACE INTO alert_acks(key,name,at) VALUES (?,?,?)", (key, name, now))
     return True
 
 
@@ -1871,6 +1908,7 @@ def monitor_loop():
         started = time.time()
         try:
             cycle()
+            bump_status()
         except Exception as e:
             log(f"خطأ في دورة الفحص: {e}")
         try:
@@ -2679,6 +2717,7 @@ def poll_all(force=False):
         with SNMP_LOCK:
             SNMP_POLL_STATE.update({"running": False, "finished": time.time(),
                                     "ok": ok})
+        bump_status()
         return {"ok": True, "total": len(queued), "responded": ok}
     finally:
         SNMP_POLL_LOCK.release()
@@ -2731,10 +2770,22 @@ def active_alerts():
     """يجمع المشاكل الحالية من ping وSNMP في قائمة مركز التنبيهات."""
     now = time.time()
     maint = maintenance_map()
+    ack_map = {}
     try:
-        acked = {r[0] for r in db_exec("SELECT key FROM alert_acks")}
+        for r in db_exec("SELECT key, status, note, at, updated_at, name FROM alert_acks"):
+            ack_map[r[0]] = {
+                "status": r[1] or "acknowledged",
+                "note": r[2] or "",
+                "at": r[3],
+                "updated_at": r[4] or r[3],
+                "name": r[5] or "",
+            }
     except Exception:
-        acked = set()
+        try:
+            ack_map = {r[0]: {"status": "acknowledged", "note": "", "at": r[2], "updated_at": r[2], "name": r[1] or ""}
+                       for r in db_exec("SELECT key, name, at FROM alert_acks")}
+        except Exception:
+            ack_map = {}
     with LOCK:
         devs = [dict(d) for d in DEVS.values()]
     with SNMP_LOCK:
@@ -2751,12 +2802,16 @@ def active_alerts():
         causes = {}
 
     def add(key, d, severity, etype, message, since, detail=""):
+        ack = ack_map.get(key) or {}
         alerts.append({
             "key": key, "name": d["name"], "ip": d["ip"],
             "group": d.get("group") or "—", "severity": severity,
             "type": etype, "message": message, "since": since,
             "duration": max(0, now - since) if since else 0,
-            "detail": detail, "acked": key in acked,
+            "detail": detail, "acked": key in ack_map,
+            "ack_status": ack.get("status") or "",
+            "ack_note": ack.get("note") or "",
+            "ack_at": ack.get("updated_at") or ack.get("at"),
         })
 
     for d in devs:
@@ -3118,22 +3173,80 @@ def api_reports_export():
     rng = request.args.get("range", "24h")
     if rng not in SAMPLE_RANGES:
         return jsonify({"ok": False, "error": "مدة غير صالحة"}), 400
-    rep = sla_report(rng) or {"devices": []}
+    fmt = str(request.args.get("format") or "csv").lower()
+    rep = sla_report(rng) or {"devices": [], "summary": {}, "top_down": []}
+    if fmt in ("pdf", "html", "print"):
+        s = rep.get("summary") or {}
+        rows = rep.get("devices") or []
+        top = rep.get("top_down") or []
+        def esc(v):
+            return str(v if v is not None else "—").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        def pct(v): return "—" if v is None else f"{v}%"
+        def sec(v): return "—" if v in (None, "") else fmt_dur(float(v))
+        now = datetime.now().strftime("%Y-%m-%d %H:%M")
+        tr = []
+        for d in rows:
+            tr.append("<tr>" + "".join(f"<td>{esc(x)}</td>" for x in [
+                d.get("name"), d.get("ip"), d.get("group"), pct(d.get("pct")),
+                d.get("avg_rtt"), d.get("outages"), sec(d.get("downtime")),
+                sec(d.get("mttr")), sec(d.get("mtbf")), d.get("samples")]) + "</tr>")
+        top_tr = []
+        for d in top:
+            top_tr.append("<tr>" + "".join(f"<td>{esc(x)}</td>" for x in [
+                d.get("name"), d.get("group"), d.get("outages"), sec(d.get("downtime")),
+                sec(d.get("mttr")), pct(d.get("pct"))]) + "</tr>")
+        html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8>
+<title>تقرير SLA - نبض</title>
+<style>
+body{{font-family:Tahoma,Arial,sans-serif;margin:24px;color:#111;background:#fff}}
+h1{{margin:0 0 6px;font-size:22px}} .mut{{color:#555;font-size:13px;margin-bottom:16px}}
+.cards{{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}}
+.card{{border:1px solid #ccd3dd;border-radius:10px;padding:10px 14px;min-width:140px}}
+.card b{{display:block;font-size:20px;margin-top:4px}}
+table{{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px}}
+th,td{{border:1px solid #d6dce5;padding:6px 8px;text-align:right;white-space:nowrap}}
+th{{background:#f3f6fa}} tr:nth-child(even){{background:#fafbfd}}
+@media print{{.no-print{{display:none}} body{{margin:10mm}}}}
+.bar{{margin:10px 0}}
+button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff;cursor:pointer}}
+</style></head><body>
+<div class="no-print bar"><button onclick="window.print()">حفظ كـ PDF / طباعة</button></div>
+<h1>تقرير توفر الخدمة (SLA) — نبض</h1>
+<div class=mut>المدة: {esc(rng)} · تم الإنشاء: {esc(now)} · الفترة: {esc(datetime.fromtimestamp(rep.get('since',0)).strftime('%Y-%m-%d %H:%M'))} → {esc(datetime.fromtimestamp(rep.get('until',0)).strftime('%Y-%m-%d %H:%M'))}</div>
+<div class=cards>
+  <div class=card>الأجهزة<b>{esc(s.get('devices',0))}</b></div>
+  <div class=card>المراقَبة<b>{esc(s.get('monitored',0))}</b></div>
+  <div class=card>متوسط التوفر<b>{pct(s.get('pct'))}</b></div>
+  <div class=card>الانقطاعات<b>{esc(s.get('outages',0))}</b></div>
+  <div class=card>زمن التوقف الكلي<b>{sec(s.get('downtime'))}</b></div>
+  <div class=card>MTTR<b>{sec(s.get('mttr'))}</b></div>
+  <div class=card>MTBF (متوسط)<b>{sec(s.get('mtbf'))}</b></div>
+</div>
+<h2 style="font-size:15px;margin:18px 0 6px">أكثر الأجهزة سقوطاً</h2>
+<table><thead><tr><th>الجهاز</th><th>المجموعة</th><th>انقطاعات</th><th>زمن التوقف</th><th>MTTR</th><th>التوفر</th></tr></thead>
+<tbody>{"".join(top_tr) or '<tr><td colspan=6>لا توجد بيانات</td></tr>'}</tbody></table>
+<h2 style="font-size:15px;margin:18px 0 6px">تفاصيل الأجهزة</h2>
+<table><thead><tr><th>الجهاز</th><th>IP</th><th>المجموعة</th><th>التوفر</th><th>RTT</th><th>انقطاعات</th><th>التوقف</th><th>MTTR</th><th>MTBF</th><th>عينات</th></tr></thead>
+<tbody>{"".join(tr) or '<tr><td colspan=10>لا توجد بيانات</td></tr>'}</tbody></table>
+</body></html>"""
+        return Response(html, mimetype="text/html; charset=utf-8",
+                        headers={"Content-Disposition": f'inline; filename="nabd-sla-{rng}.html"'})
+
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["الجهاز", "IP", "المجموعة", "التوفر %", "متوسط التأخير ms",
-                "انقطاعات", "زمن التوقف (ثانية)", "MTTR (ثانية)", "CPU %",
+                "انقطاعات", "زمن التوقف (ثانية)", "MTTR (ثانية)", "MTBF (ثانية)", "CPU %",
                 "الذاكرة %", "ذروة الدخول bps", "ذروة الخروج bps", "صيانة (ثانية)",
                 "العينات"])
     for d in rep["devices"]:
         w.writerow([d["name"], d["ip"], d["group"], d["pct"], d["avg_rtt"],
-                    d["outages"], d["downtime"], d["mttr"], d["avg_cpu"],
+                    d["outages"], d["downtime"], d["mttr"], d.get("mtbf"), d["avg_cpu"],
                     d["avg_mem"], d["peak_in"], d["peak_out"],
                     d.get("maintenance", 0), d["samples"]])
     return Response("\ufeff" + buf.getvalue(),
                     mimetype="text/csv; charset=utf-8",
                     headers={"Content-Disposition":
-                             'attachment; filename="nabd-sla-' + rng + '.csv"'})
+                             f'attachment; filename="nabd-sla-{rng}.csv"'})
 
 
 EVENT_LABELS = {
@@ -3456,6 +3569,28 @@ def api_alerts():
     return jsonify(active_alerts())
 
 
+@app.route("/api/stream")
+def api_stream():
+    """SSE: يُخطر اللوحة فور تغيّر الحالة بدل انتظار الـ polling."""
+    def events():
+        global STATUS_REV
+        last_seen = -1
+        yield "retry: 3000\n\n"
+        while True:
+            with STATUS_COND:
+                if last_seen >= 0 and STATUS_REV == last_seen:
+                    STATUS_COND.wait(timeout=20)
+                if STATUS_REV == last_seen:
+                    yield ": keepalive\n\n"
+                    continue
+                last_seen = STATUS_REV
+            yield ("event: status\ndata: " + json.dumps({"rev": last_seen,
+                   "at": time.time()}, separators=(",", ":")) + "\n\n")
+    return Response(stream_with_context(events()), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no",
+                             "Connection": "keep-alive"})
+
+
 @app.route("/api/alerts/ack", methods=["POST"])
 def api_alerts_ack():
     guard = _write_guard()
@@ -3465,8 +3600,15 @@ def api_alerts_ack():
     key = str(data.get("key") or "").strip()
     if not key or len(key) > 200:
         return jsonify({"ok": False, "error": "مفتاح التنبيه غير صالح"}), 400
-    ack_alert(key, bool(data.get("ack", True)))
-    return jsonify({"ok": True, "key": key, "acked": bool(data.get("ack", True))})
+    ack = bool(data.get("ack", True))
+    status = str(data.get("status") or ("acknowledged" if ack else "")).strip().lower()
+    note = str(data.get("note") or "").strip()[:500]
+    name = str(data.get("name") or "").strip()[:200]
+    if ack and status not in ACK_STATUSES:
+        return jsonify({"ok": False, "error": "حالة غير صالحة (acknowledged/in_progress/resolved)"}), 400
+    ack_alert(key, ack, status=status or "acknowledged", note=note, name=name)
+    bump_status()
+    return jsonify({"ok": True, "key": key, "acked": ack, "status": status if ack else "", "note": note})
 
 
 @app.route("/api/devices/<name>/maintenance", methods=["POST"])
@@ -3485,6 +3627,7 @@ def api_device_maintenance(name):
               "maintenance_on" if minutes else "maintenance_off")
     log(f"وضع الصيانة لجهاز {name}: " +
         ("مفعّل " + str(minutes) + " دقيقة" if minutes else "متوقف"))
+    bump_status()
     return jsonify({"ok": True, "name": name, "until": until,
                     "active": until > time.time()})
 
@@ -3521,6 +3664,7 @@ def api_add_device():
         log(f"خطأ في إضافة جهاز: {e}")
         return jsonify({"ok": False, "error": "تعذر حفظ الجهاز"}), 500
     log(f"أُضيف جهاز من اللوحة: {row['name']} ({row['ip']})")
+    bump_status()
     return jsonify({"ok": True, "device": row})
 
 
@@ -3533,6 +3677,7 @@ def api_change_device(name):
         if request.method == "DELETE":
             delete_device(name)
             log(f"حُذف جهاز من اللوحة: {name}")
+            bump_status()
             return jsonify({"ok": True})
         row = update_device(name, request.get_json(silent=True) or {})
     except ValueError as e:
@@ -3542,6 +3687,7 @@ def api_change_device(name):
         return jsonify({"ok": False, "error": "تعذر حفظ التعديل"}), 500
     row = {k: v for k, v in row.items() if k != "snmp_community"}
     log(f"عُدّل جهاز من اللوحة: {name} → {row['name']} ({row['ip']})")
+    bump_status()
     return jsonify({"ok": True, "device": row})
 
 
@@ -3877,6 +4023,7 @@ def api_settings():
         message = "حُفظت الإعدادات. أعد تشغيل نبض لتطبيق تغيير المنفذ/الاستماع."
     if password_changed:
         message += " سجّل الدخول من جديد."
+    bump_status()
     return jsonify({
         "ok": True,
         "restart_required": restart,
@@ -4010,6 +4157,7 @@ def api_discover_now():
             log_event(time.time(), x["name"], x["ip"], "new_device")
         notify(f"🆕 اكتُشف {len(new)} جهاز من الراوتر وأُضيف للمراقبة\n"
                + "، ".join(f"{x['name']} ({x['ip']})" for x in new[:10]), "new_device")
+    bump_status()
     return jsonify({"ok": True, "new": new})
 
 
@@ -4029,6 +4177,43 @@ def api_device_ports(name):
             DEVS[name]["ports"] = opened
             DEVS[name]["ports_at"] = time.time()
     return jsonify({"ok": True, "ports": opened, "checked": time.time()})
+
+
+@app.route("/api/devices/<name>/test", methods=["POST"])
+def api_device_test(name):
+    guard = _write_guard()
+    if guard:
+        return guard
+    with LOCK:
+        dev = DEVS.get(name)
+        if not dev:
+            return jsonify({"ok": False, "error": "لم أجد الجهاز"}), 404
+        ip = dev["ip"]
+    data = request.get_json(silent=True) or {}
+    t0 = time.time()
+    up, rtt = ping(ip)
+    result = {
+        "ok": True, "name": name, "ip": ip,
+        "ping": {"up": bool(up), "rtt": rtt, "elapsed_ms": round((time.time() - t0) * 1000, 1)},
+        "at": time.time(),
+    }
+    if data.get("snmp") and SNMP_ON:
+        try:
+            snmp_res = poll_device(name, force=True)
+            result["snmp"] = {"ok": bool(snmp_res.get("ok")), "error": snmp_res.get("error", "")}
+            state = snmp_snapshot(name)
+            if state:
+                result["snmp"]["summary"] = state.get("summary")
+                result["snmp"]["at"] = state.get("at")
+                result["snmp"]["sys"] = state.get("sys")
+        except Exception as e:
+            result["snmp"] = {"ok": False, "error": str(e)[:200]}
+    if data.get("ports"):
+        try:
+            result["ports"] = check_ports(ip)
+        except Exception as e:
+            result["ports_error"] = str(e)[:200]
+    return jsonify(result)
 
 
 @app.route("/api/snmp/device/<name>")
@@ -4843,6 +5028,26 @@ button.card{text-align:start}
   .devices td.col-act{margin-inline-start:auto}
   .devices td.empty-state{flex:1}
 }
+/* تحسينات سريعة: فلاتر محفوظة + حالة تنبيه + تفاصيل */
+.saved-filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.saved-filters button{border:1px solid var(--line2);border-radius:999px;background:var(--surface2);color:var(--mut);padding:3px 10px;font-size:12px}
+.saved-filters button.active{background:var(--accent);color:var(--accent-tx);border-color:var(--accent)}
+.saved-filters .del{color:var(--bad);padding-inline:6px}
+.ackrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.ackrow select,.ackrow input{min-height:28px;padding:3px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--surface2);color:var(--tx);font-size:12px}
+.ackrow input{min-width:180px}
+.alert .status{font-size:11px;border-radius:999px;padding:1px 8px;background:var(--info-bg);color:var(--info)}
+.alert.resolved{opacity:.65}
+.detail-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:10px 0}
+.spark{width:100%;height:70px;border:1px solid var(--line);border-radius:8px;background:var(--surface2)}
+.event-list{max-height:210px;overflow:auto;font-size:12px;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.event-list div{padding:3px 0;border-bottom:1px solid var(--line)}
+.event-list div:last-child{border-bottom:0}
+.cause{background:var(--warn-bg);color:var(--warn);padding:8px 10px;border-radius:8px;font-size:12.5px}
+.topdown{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
+.topdown th,.topdown td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:right}
+.quicktest{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.quicktest pre{margin:0;padding:8px;background:var(--surface2);border:1px solid var(--line);border-radius:8px;font-size:12px;white-space:pre-wrap;flex:1}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol><symbol id="i-incidents" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-infra" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 9a6 6 0 0 1 8 0M5 6a10 10 0 0 1 14 0"/></symbol><symbol id="i-clients" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 8v4M5 16v-2h14v2"/></symbol><symbol id="i-reports" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol><symbol id="i-alerts" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4"/></symbol><symbol id="i-events" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol><symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20zM12 10v4M12 17h.01"/></symbol></svg>
@@ -4955,7 +5160,9 @@ button.card{text-align:start}
   <div class="filters-meta" id="filters-meta">
     <span class="chip" id="active-filters" hidden></span>
     <button id="clear-filters" class="btn mini linkish" type="button" hidden>مسح الفلاتر</button>
+    <button id="save-filter" class="btn mini" type="button">حفظ الفلتر</button>
   </div>
+  <div id="saved-filters" class="saved-filters"></div>
 
 
   <div class="scroll devices"><table>
@@ -5589,7 +5796,8 @@ const state = {q:"", group:"", kindFilter:"", filter:"all", sort:"status", pause
                mapPos:{}, mapView:null, mapDragging:false, maintName:null,
                mapLayout:null, alerts:null, alertsAt:0, alertCounts:null,
                alertMaint:[], reportAt:0, mapQ:"", mapStatus:"all", mapGroup:"",
-              history:null, historyAt:0, historyRange:"24h", historyBusy:false, db:null, dbAt:0};
+              history:null, historyAt:0, historyRange:"24h", historyBusy:false, db:null, dbAt:0,
+              es:null, streamOn:false, lastRev:0, savedFilters:[]};
 // انتهت الجلسة أو تغيرت كلمة المرور: إلى صفحة الدخول
 const rawFetch = window.fetch.bind(window);
 window.fetch = async (...args) => {
@@ -5742,6 +5950,32 @@ function renderGroups(j){
   }
 }
 
+const SFKEY = "nabd.savedFilters.v1";
+function loadSavedFilters(){ try{ state.savedFilters = JSON.parse(localStorage.getItem(SFKEY)||"[]")||[]; }catch(e){ state.savedFilters=[]; } }
+function persistSavedFilters(){ try{ localStorage.setItem(SFKEY, JSON.stringify(state.savedFilters||[])); }catch(e){} }
+function renderSavedFilters(){
+  const box = $("saved-filters"); if(!box) return; box.replaceChildren();
+  for(const f of (state.savedFilters||[])){
+    const wrap = document.createElement("span"); wrap.style.display="inline-flex"; wrap.style.gap="2px";
+    const b = document.createElement("button"); b.type="button"; b.textContent = f.name;
+    const active = (state.q||"")===(f.q||"") && (state.group||"")===(f.group||"") && (state.kindFilter||"")===(f.kind||"") && (state.filter||"all")===(f.filter||"all") && (state.sort||"status")===(f.sort||"status");
+    b.className = active ? "active" : "";
+    b.title = "تطبيق الفلتر";
+    b.addEventListener("click", ()=>{ state.q=f.q||""; state.group=f.group||""; state.kindFilter=f.kind||""; state.filter=f.filter||"all"; state.sort=f.sort||"status";
+      $("q").value=state.q; $("group").value=state.group; $("kindFilter").value=state.kindFilter; $("filter").value=state.filter; $("sort").value=state.sort;
+      saveUi(); render(); renderSavedFilters(); });
+    const del = document.createElement("button"); del.type="button"; del.className="del"; del.textContent="×"; del.title="حذف الفلتر";
+    del.addEventListener("click",(e)=>{ e.stopPropagation(); state.savedFilters=(state.savedFilters||[]).filter(x=>x.id!==f.id); persistSavedFilters(); renderSavedFilters(); });
+    wrap.appendChild(b); wrap.appendChild(del); box.appendChild(wrap);
+  }
+}
+function saveCurrentFilter(){
+  const name = prompt("اسم الفلتر المحفوظ (مثال: سيرفرات ساقطة / MikroTik):", "");
+  if(!name) return;
+  const f = {id:String(Date.now())+Math.random().toString(16).slice(2), name:name.trim().slice(0,40), q:state.q||"", group:state.group||"", kind:state.kindFilter||"", filter:state.filter||"all", sort:state.sort||"status"};
+  state.savedFilters = [f, ...(state.savedFilters||[]).filter(x=>x.name!==f.name)].slice(0,12);
+  persistSavedFilters(); renderSavedFilters();
+}
 function renderFilterMeta(){
   const active = [];
   if (state.q.trim()) active.push("بحث: " + state.q.trim());
@@ -6004,8 +6238,31 @@ function render(){
 function schedule(){
   clearTimeout(state.timer);
   if (state.paused) return;
-  const seconds = (state.data && (state.data.live || state.data.interval)) || 5;
+  if (!state.streamOn && window.EventSource && !state.es) startStream();
+  // مع SSE نكتفي بفحص احتياطي نادر؛ التحديث الفوري يأتي من /api/stream
+  const seconds = state.streamOn ? 60 : ((state.data && (state.data.live || state.data.interval)) || 5);
   state.timer = setTimeout(load, seconds * 1000);
+}
+
+function startStream(){
+  if (state.es || !window.EventSource) return;
+  try {
+    const es = new EventSource("/api/stream");
+    state.es = es;
+    es.addEventListener("open", () => {
+      state.streamOn = true; setConn("live", "مباشر (SSE)"); schedule();
+    });
+    es.addEventListener("status", (ev) => {
+      if (state.paused) return;
+      try { state.lastRev = JSON.parse(ev.data).rev || 0; } catch(e){}
+      load();
+    });
+    es.addEventListener("error", () => {
+      state.streamOn = false;
+      if (state.es){ state.es.close(); state.es = null; }
+      if (!state.paused) { setConn("bad", "إعادة الاتصال…"); schedule(); }
+    });
+  } catch(e){ state.streamOn = false; }
 }
 
 async function load(){
@@ -6021,7 +6278,8 @@ async function load(){
     state.data = await r.json();
     state.failed = false;
     setError("");
-    setConn(state.paused ? "paused" : "live", state.paused ? "متوقف مؤقتاً" : "مباشر");
+    setConn(state.paused ? "paused" : "live",
+            state.paused ? "متوقف مؤقتاً" : (state.streamOn ? "مباشر (SSE)" : "مباشر"));
     $("upd").textContent = "آخر تحديث: " + new Date().toLocaleTimeString("ar-SY");
     render();
     if ($("detail").open && state.detailName &&
@@ -6046,7 +6304,7 @@ function setPaused(p){
   $("pause").title = p ? "استئناف التحديث" : "إيقاف التحديث مؤقتاً";
   $("pause").setAttribute("aria-label", $("pause").title);
   if (p){ setConn("paused", "متوقف مؤقتاً"); clearTimeout(state.timer); }
-  else { setConn("live", "مباشر"); load(); }
+  else { setConn("live", state.streamOn ? "مباشر (SSE)" : "مباشر"); load(); }
 }
 
 $("q").addEventListener("input", () => { state.q = $("q").value; saveUi(); render(); });
@@ -6061,8 +6319,9 @@ $("sort").addEventListener("change", () => { state.sort = $("sort").value; saveU
 $("clear-filters").addEventListener("click", () => {
   state.q = ""; state.group = ""; state.kindFilter = ""; state.filter = "all";
   $("q").value = ""; $("group").value = ""; $("kindFilter").value = ""; $("filter").value = "all";
-  saveUi(); render();
+  saveUi(); render(); renderSavedFilters();
 });
+$("save-filter").addEventListener("click", saveCurrentFilter);
 document.querySelectorAll("#summary-cards .card.clickable").forEach(card => {
   const activate = () => {
     const f = card.dataset.filter || "all";
