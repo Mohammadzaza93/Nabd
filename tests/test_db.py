@@ -27,12 +27,7 @@ except Exception as e:
     print("تعذر تهيئة المحرك المضبوط:", e)
 st = db.status()
 if not st["connected"] and st["driver"] == "postgres":
-    # CI/آلة بلا خادم PostgreSQL: نُجري نفس الاختبارات على SQLite
-    tmp = os.path.join(tempfile.gettempdir(), "nabd-test-%d.db" % int(time.time()))
-    print("postgres غير متاح — fallback إلى SQLite:", tmp)
-    db = Database(ROOT, {"driver": "sqlite", "sqlite_path": tmp})
-    db.init_schema()
-    st = db.status()
+    raise RuntimeError("PostgreSQL configured but unavailable: %s" % st.get("error"))
 print("driver:", st["driver"], "connected:", st["connected"], st["version"])
 assert st["connected"], st.get("error")
 assert "pool" in st and "idle" in st["pool"], st.get("pool")

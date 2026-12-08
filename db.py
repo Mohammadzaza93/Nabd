@@ -156,6 +156,9 @@ class Database:
         if self.driver == "sqlite":
             c = sqlite3.connect(self.sqlite_path, timeout=15)
             c.execute("PRAGMA busy_timeout=8000")
+            c.execute("PRAGMA journal_mode=WAL")
+            c.execute("PRAGMA synchronous=NORMAL")
+            c.execute("PRAGMA foreign_keys=ON")
             return c
         if psycopg is None:
             raise RuntimeError("psycopg غير مثبّت — ثبّت: pip install 'psycopg[binary]'")
@@ -284,6 +287,24 @@ class Database:
                     c.commit()
                 return []
             return [tuple(r) for r in cur.fetchall()]
+
+        return self._run(_do)
+
+    def execute(self, sql, args=()):
+        """ينفّذ INSERT/UPDATE/DELETE ويعيد عدد الصفوف المتأثرة.
+
+        لا تستخدم هذه الدالة للاستعلامات التي تعيد صفوفاً؛ استخدم query().
+        """
+        sql, args = self._translate(sql, args)
+        if not sql:
+            return 0
+
+        def _do(c):
+            cur = c.execute(sql, args)
+            affected = cur.rowcount
+            if self.driver == "sqlite":
+                c.commit()
+            return max(0, int(affected or 0))
 
         return self._run(_do)
 

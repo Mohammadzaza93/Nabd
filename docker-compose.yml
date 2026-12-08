@@ -25,7 +25,9 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "${NABD_PORT:-8080}:8080"
+      - "${NABD_BIND:-127.0.0.1}:${NABD_PORT:-8080}:8080"
+    cap_add:
+      - NET_RAW
     environment:
       # تُستخدم مرة واحدة فقط لإنشاء config.yaml عند أول تشغيل
       NABD_SEED_DB_DRIVER: postgres

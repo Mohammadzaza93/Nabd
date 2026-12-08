@@ -51,12 +51,17 @@ class CollectorService:
             self._thread.join(timeout=timeout)
 
     def status(self) -> dict:
+        publisher_status = {}
+        if hasattr(self.publisher, "status"):
+            publisher_status = self.publisher.status()
+
         return {
             "running": bool(self._thread and self._thread.is_alive()),
             "cycles": self.cycles,
             "interval": self.interval,
             "pending": self.publisher.pending(),
             "dropped": self.publisher.dropped,
+            "publisher": publisher_status,
             "last_error": self.last_error,
         }
 

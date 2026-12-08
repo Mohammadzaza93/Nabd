@@ -8,12 +8,13 @@ from typing import Iterable, List, Tuple
 from ..models.sample import ProbeSample
 
 INSERT_SQL = (
-    "INSERT INTO samples VALUES (?,?,?,?,?,?,?,?,?)"
+    "INSERT INTO samples "
+    "(ts, name, rtt, cpu, mem, in_bps, out_bps, ports_up, ports_total) "
+    "VALUES (?,?,?,?,?,?,?,?,?)"
 )
 
-
 class SampleStore:
-    """يجمّع الصفوف ويكتبها في استعلام واحد (Bulk Insert)."""
+    """يجمّع الصفوف ويكتبها في استعلام واحد Bulk Insert."""
 
     def __init__(self, database) -> None:
         self.db = database
