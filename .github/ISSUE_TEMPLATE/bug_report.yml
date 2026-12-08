@@ -1,0 +1,59 @@
+name: بلاغ خطأ
+description: أبلغ عن خطأ أو سلوك غير متوقع في نبض
+title: "[خطأ] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        شكراً لإبلاغك! لا تضع كلمات مرور أو توكنات أو عناوين داخلية حساسة هنا.
+        للثغرات الأمنية استخدم SECURITY.md وليس هذا النموذج.
+  - type: input
+    id: version
+    attributes:
+      label: إصدار نبض
+      description: يظهر أسفل القائمة الجانبية (مثل v2.7)
+      placeholder: "2.7"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: نظام التشغيل
+      options: [Windows, Linux, Docker]
+    validations:
+      required: true
+  - type: dropdown
+    id: driver
+    attributes:
+      label: قاعدة البيانات
+      options: [SQLite, PostgreSQL]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: ماذا حدث؟
+      description: وصف موجز للمشكلة
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: خطوات إعادة الإنتاج
+      placeholder: |
+        1. افتح ...
+        2. اضغط ...
+        3. تظهر المشكلة
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: السلوك المتوقع
+  - type: textarea
+    id: logs
+    attributes:
+      label: سجل الأخطاء (اختياري)
+      description: من نافذة التشغيل أو nabd-run.log بعد إزالة أي بيانات حساسة
+      render: text
