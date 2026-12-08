@@ -56,11 +56,11 @@ class RetentionPolicy:
             database.query(
                 "INSERT INTO sample_hourly "
                 "(ts, name, rtt, cpu, mem, in_bps, out_bps, ports_up, ports_total, samples) "
-                "SELECT CAST(ts / ? AS INTEGER) * ?, name, AVG(rtt), AVG(cpu), AVG(mem), "
+                "SELECT CAST(? AS DOUBLE PRECISION), name, AVG(rtt), AVG(cpu), AVG(mem), "
                 "AVG(in_bps), AVG(out_bps), AVG(ports_up), AVG(ports_total), COUNT(*) "
                 "FROM samples WHERE ts < ? AND ts >= ? "
                 "AND CAST(ts / ? AS INTEGER) * ? = ? GROUP BY name",
-                (bucket, bucket, raw_cutoff, hourly_cutoff, bucket, bucket, hour),
+                (hour, raw_cutoff, hourly_cutoff, bucket, bucket, hour),
             )
 
         report.hours_compacted = len(sample_hours)
@@ -78,7 +78,7 @@ class RetentionPolicy:
             database.query(
                 "INSERT INTO sensor_samples_hourly "
                 "(ts, name, sensor, value, state, samples) "
-                "SELECT CAST(ts / ? AS INTEGER) * ?, name, sensor, AVG(value), "
+                "SELECT CAST(? AS DOUBLE PRECISION), name, sensor, AVG(value), "
                 "CASE MAX("
                 "  CASE state "
                 "    WHEN 'critical' THEN 2 "
@@ -95,7 +95,7 @@ class RetentionPolicy:
                 "WHERE ts < ? AND ts >= ? "
                 "AND CAST(ts / ? AS INTEGER) * ? = ? "
                 "GROUP BY name, sensor",
-                (bucket, bucket, raw_cutoff, hourly_cutoff, bucket, bucket, hour),
+                (hour, raw_cutoff, hourly_cutoff, bucket, bucket, hour),
             )
 
         report.sensor_hours_compacted = len(sensor_hours)

@@ -44,10 +44,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           if [ -f requirements.lock ]; then
-            python -m pip install -r requirements.lock
+            python -m pip install --require-hashes -r requirements.lock
           else
             python -m pip install -r requirements.txt
           fi
+
+      - name: Install PostgreSQL client tools
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
 
       - name: Syntax check
         run: |
@@ -57,8 +60,20 @@ jobs:
       - name: SNMP client test
         run: python tests/test_snmp.py
 
-      - name: Database and backup test
+      - name: Database and backup test SQLite
+        env:
+          NABD_TEST_DB_DRIVER: sqlite
         run: python tests/test_db.py
+
+      - name: Database and backup test PostgreSQL
+        env:
+          NABD_TEST_DB_DRIVER: postgres
+        run: python tests/test_db.py
+
+      - name: PostgreSQL hourly bucket regression
+        env:
+          NABD_TEST_DB_DRIVER: postgres
+        run: python tests/test_pg_bucket.py
 
       - name: Regression tests
         run: python tests/test_regressions.py

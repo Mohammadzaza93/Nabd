@@ -19,7 +19,11 @@ if not os.path.exists(CFG_PATH):
 with open(CFG_PATH, encoding="utf-8") as f:
     cfg = yaml.safe_load(f) or {}
 
-db = Database(ROOT, cfg.get("database") or {})
+db_cfg = dict(cfg.get("database") or {})
+if os.environ.get("NABD_TEST_DB_DRIVER"):
+    db_cfg["driver"] = os.environ["NABD_TEST_DB_DRIVER"]
+
+db = Database(ROOT, db_cfg)
 db.ensure_postgres()  # لا يفعل شيئاً في وضع SQLite/CI
 try:
     db.init_schema()

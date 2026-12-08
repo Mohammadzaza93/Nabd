@@ -36,7 +36,7 @@ try:
     pg = cfg["database"]["postgres"]
     assert pg["host"] == "db" and pg["port"] == 5432
     assert pg["dbname"] == "nabd" and pg["user"] == "nabd"
-    assert pg["password"] == "local-test-password"
+    assert pg["password"] == "", "كلمة المرور تُقرأ من NABD_PG_PASSWORD ولا تُكتب في الملف"
     assert pg["watchdog"] is False, "مراقب pg_ctl لا يعمل داخل الحاوية"
     assert cfg["dashboard"]["host"] == "0.0.0.0"
     assert dev_path.read_text(encoding="utf-8").startswith("name,ip,kind")
