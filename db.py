@@ -255,10 +255,18 @@ class Database:
         s = s.replace("INSERT OR REPLACE INTO maintenance VALUES",
                       "INSERT INTO maintenance(name,until) VALUES")
         s = s.replace("INSERT OR REPLACE INTO alert_acks VALUES",
-                      "INSERT INTO alert_acks(key,name,at) VALUES")
+                      "INSERT INTO alert_acks(key,name,status,note,at,updated_at) VALUES")
         s = re.sub(r"INSERT\s+INTO\s+maintenance\(name,until\)\s+VALUES\s*(\([^)]*\))\s*$",
                    r"INSERT INTO maintenance(name,until) VALUES \1 "
                    "ON CONFLICT (name) DO UPDATE SET until=EXCLUDED.until", s, flags=re.I)
+        s = re.sub(r"INSERT\s+INTO\s+alert_acks\(key,name,status,note,at,updated_at\)\s+VALUES\s*(\([^)]*\))\s*$",
+                   r"INSERT INTO alert_acks(key,name,status,note,at,updated_at) VALUES \1 "
+                   "ON CONFLICT (key) DO UPDATE SET name=EXCLUDED.name, status=EXCLUDED.status, "
+                   "note=EXCLUDED.note, at=EXCLUDED.at, updated_at=EXCLUDED.updated_at",
+                   s, flags=re.I)
+        # توافق قديم: 3 أعمدة
+        s = s.replace("INSERT OR REPLACE INTO alert_acks(key,name,at) VALUES",
+                      "INSERT INTO alert_acks(key,name,at) VALUES")
         s = re.sub(r"INSERT\s+INTO\s+alert_acks\(key,name,at\)\s+VALUES\s*(\([^)]*\))\s*$",
                    r"INSERT INTO alert_acks(key,name,at) VALUES \1 "
                    "ON CONFLICT (key) DO UPDATE SET name=EXCLUDED.name, at=EXCLUDED.at",
@@ -362,7 +370,9 @@ class Database:
                     ts REAL NOT NULL, name TEXT NOT NULL, sensor TEXT NOT NULL,
                     value REAL, state TEXT, samples INTEGER)""",
                 "CREATE INDEX IF NOT EXISTS idx_sensor_hourly_name_ts ON sensor_samples_hourly(name, sensor, ts)",
-                "CREATE TABLE IF NOT EXISTS alert_acks(key TEXT PRIMARY KEY, name TEXT, at REAL)",
+                """CREATE TABLE IF NOT EXISTS alert_acks(
+                    key TEXT PRIMARY KEY, name TEXT, status TEXT, note TEXT,
+                    at REAL, updated_at REAL)""",
                 "CREATE TABLE IF NOT EXISTS maintenance(name TEXT PRIMARY KEY, until REAL)",
                 """CREATE TABLE IF NOT EXISTS maintenance_log(
                     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT,
@@ -377,6 +387,15 @@ class Database:
             if "id" not in cols:
                 self.query("ALTER TABLE maintenance_log ADD COLUMN id INTEGER")
                 self.query("UPDATE maintenance_log SET id=rowid WHERE id IS NULL")
+            # ترقية alert_acks لدعم حالة ACK/ملاحظة/وقت
+            acols = {r[1] for r in self.query("PRAGMA table_info(alert_acks)")}
+            for col, ddl in (("status", "ALTER TABLE alert_acks ADD COLUMN status TEXT"),
+                             ("note", "ALTER TABLE alert_acks ADD COLUMN note TEXT"),
+                             ("updated_at", "ALTER TABLE alert_acks ADD COLUMN updated_at REAL")):
+                if acols and col not in acols:
+                    self.query(ddl)
+            if acols and "status" not in acols:
+                self.query("UPDATE alert_acks SET status='acknowledged', updated_at=at WHERE status IS NULL")
             return
         stmts = [
             """CREATE TABLE IF NOT EXISTS events(
@@ -411,7 +430,9 @@ class Database:
                 ts DOUBLE PRECISION NOT NULL, name TEXT NOT NULL, sensor TEXT NOT NULL,
                 value DOUBLE PRECISION, state TEXT, samples INTEGER)""",
             "CREATE INDEX IF NOT EXISTS idx_sensor_hourly_name_ts ON sensor_samples_hourly(name, sensor, ts)",
-            "CREATE TABLE IF NOT EXISTS alert_acks(key TEXT PRIMARY KEY, name TEXT, at DOUBLE PRECISION)",
+            """CREATE TABLE IF NOT EXISTS alert_acks(
+                key TEXT PRIMARY KEY, name TEXT, status TEXT, note TEXT,
+                at DOUBLE PRECISION, updated_at DOUBLE PRECISION)""",
             "CREATE TABLE IF NOT EXISTS maintenance(name TEXT PRIMARY KEY, until DOUBLE PRECISION)",
             """CREATE TABLE IF NOT EXISTS maintenance_log(
                 id BIGSERIAL PRIMARY KEY, name TEXT, started DOUBLE PRECISION,
@@ -421,6 +442,16 @@ class Database:
         ]
         for sql in stmts:
             self.query(sql)
+        # ترقية alert_acks لدعم حالة ACK/ملاحظة/وقت (PostgreSQL)
+        for col, typ in (("status", "TEXT"), ("note", "TEXT"), ("updated_at", "DOUBLE PRECISION")):
+            try:
+                self.query(f"ALTER TABLE alert_acks ADD COLUMN {col} {typ}")
+            except Exception:
+                pass
+        try:
+            self.query("UPDATE alert_acks SET status='acknowledged', updated_at=at WHERE status IS NULL AND at IS NOT NULL")
+        except Exception:
+            pass
 
     def ensure_schema(self):
         """ينشئ الجداول مرة واحدة عند جاهزية المحرك، ويعيد المحاولة بعد تعافيه.
