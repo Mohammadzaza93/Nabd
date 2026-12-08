@@ -57,6 +57,7 @@ TABLE_COLUMNS = {
     "audit_log": ["ts", "role", "ip", "action", "target", "details"],
     "api_tokens": ["token_hash", "name", "role", "created_at", "last_used", "expires"],
     "maintenance_schedule": ["scope", "weekday", "start_min", "duration_min", "enabled"],
+    "diagnosis_feedback": ["uid", "name", "verdict", "at"],
 }
 
 
@@ -394,6 +395,8 @@ class Database:
                 """CREATE TABLE IF NOT EXISTS maintenance_schedule(
                     id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT, weekday INTEGER,
                     start_min INTEGER, duration_min INTEGER, enabled INTEGER)""",
+                """CREATE TABLE IF NOT EXISTS diagnosis_feedback(
+                    uid TEXT PRIMARY KEY, name TEXT, verdict TEXT, at REAL)""",
                 "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
             ]
             for sql in stmts:
@@ -464,6 +467,8 @@ class Database:
             """CREATE TABLE IF NOT EXISTS maintenance_schedule(
                 id BIGSERIAL PRIMARY KEY, scope TEXT, weekday INTEGER,
                 start_min INTEGER, duration_min INTEGER, enabled INTEGER)""",
+            """CREATE TABLE IF NOT EXISTS diagnosis_feedback(
+                uid TEXT PRIMARY KEY, name TEXT, verdict TEXT, at DOUBLE PRECISION)""",
             "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
         ]
         for sql in stmts:
