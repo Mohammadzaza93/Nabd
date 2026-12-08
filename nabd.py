@@ -6555,6 +6555,38 @@ def run_discovery(live=True):
     return new
 
 
+LAST_ROS_WIFI = {"at": 0.0}
+
+
+def routeros_wifi_sync():
+    """يجلب عملاء الواي فاي من راوتر MikroTik عبر RouterOS API ويحفظهم كمتصلين."""
+    if not DISC_ON:
+        return 0
+    host = str((DISC.get("router") or {}).get("host") or "")
+    with LOCK:
+        ap = next((d["name"] for d in DEVS.values() if d["ip"] == host), None)
+    if not ap:
+        return 0
+    import discover
+    items = discover.fetch_wifi_clients(DISC)
+    if not items:
+        return 0
+    names = {}
+    try:
+        names = discover.fetch_names(DISC)
+    except Exception:
+        pass
+    wifi = [{"kind": "client", "mac": x["mac"], "name": "",
+             "ssid": x.get("ssid") or x.get("interface") or "",
+             "signal": x.get("signal"), "noise": None, "snr": None,
+             "tx_rate": x.get("tx_rate"), "rx_rate": x.get("rx_rate"),
+             "ccq": None, "freq": None, "band": "", "ip": "", "uptime": None,
+             "tx_bytes": None, "rx_bytes": None} for x in items]
+    arp = {mac: (info or {}).get("ip") for mac, info in (names or {}).items()}
+    track_wifi(ap, wifi, arp, time.time())
+    return len(wifi)
+
+
 def discover_loop():
     time.sleep(20)
     last = 0.0
@@ -6571,6 +6603,15 @@ def discover_loop():
                     notify(f"🆕 اكتُشف {len(new)} جهاز جديد وأُضيف للمراقبة\n{names}", "new_device")
         except Exception as e:
             log(f"خطأ في الاكتشاف التلقائي: {e}")
+        try:
+            # عملاء الواي فاي من RouterOS API كل 10 دقائق (مجاني بالكامل)
+            if DISC_ON and time.time() - LAST_ROS_WIFI["at"] >= 600:
+                LAST_ROS_WIFI["at"] = time.time()
+                n = routeros_wifi_sync()
+                if n:
+                    log(f"RouterOS: حُدّث {n} عميل واي فاي")
+        except Exception as e:
+            log(f"تعذر جلب عملاء RouterOS: {e}")
         time.sleep(10)
 
 
