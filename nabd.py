@@ -156,6 +156,25 @@ if HB_HOUR is not None:
     except (TypeError, ValueError):
         HB_HOUR = None
 
+PING_SAMPLES = _as_int(CFG.get("ping_samples", 3), 3, 1)
+PING_INTERVAL = _as_float(CFG.get("ping_interval", 0.5), 0.5, 0.1)
+PING_TIMEOUT = _as_range(CFG.get("ping_timeout", 1.0), 1.0, 0.5, 10)
+
+# Probe types
+PROBE_PING = "ping"
+PROBE_HTTP = "http"
+PROBE_TCP = "tcp"
+PROBE_DNS = "dns"
+
+# Default thresholds per device type
+THRESHOLDS_DEFAULTS = {
+    "server": {"cpu_warn": 85, "mem_warn": 85, "rtt_warn": 200.0, "sfp_rx_min": -20.0},
+    "switch": {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0},
+    "ap": {"cpu_warn": 75, "mem_warn": 75, "rtt_warn": 50.0, "sfp_rx_min": -20.0},
+    "router": {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0},
+    "default": {"cpu_warn": 85, "mem_warn": 85, "rtt_warn": 200.0, "sfp_rx_min": -20.0},
+}
+
 DASH = CFG.get("dashboard") or {}
 DASH_PW = os.environ.get("NABD_DASH_PASSWORD", "") or str(DASH.get("password") or "")
 VIEWER_PW = os.environ.get("NABD_VIEWER_PASSWORD", "") or str(DASH.get("viewer_password") or "")
@@ -181,6 +200,56 @@ NOTIF_KEYS = ("device_down", "device_up", "internet", "new_device", "daily_repor
               "port_down", "high_cpu", "high_mem", "high_rtt", "sfp_low",
               "custom_sensor", "new_client")
 NOTIF = dict(CFG.get("notifications") or {})
+
+# Escalation policies: {kind: {"retries": count, "interval_minutes": int, "fallback_kind": "kind"}}
+ESCALATION_POLICIES = {
+    "critical": {"retries": 3, "interval_minutes": 5, "fallback_kind": "warning"},
+    "down": {"retries": 2, "interval_minutes": 10, "fallback_kind": "warning"},
+    "default": {"retries": 2, "interval_minutes": 10, "fallback_kind": "info"},
+}
+
+# Notification templates: {kind: (short_text, long_text)}
+# تُملأ المتغيرات {first}، {text}، {kind}، {time} فقط؛ أي متغير غير معروف يُترك كما هو.
+NOTIF_TEMPLATES = {
+    "critical": (
+        "🚨 {first}",
+        "🚨 تنبيه طارئ [{kind}]\n{text}\n\nالتوقيت: {time}"
+    ),
+    "down": (
+        "❌ {first}",
+        "❌ تفاصيل السقوط [{kind}]\n{text}\n\nالتوقيت: {time}"
+    ),
+    "default": (
+        "🔔 {first}",
+        "🔔 تنبيه [{kind}]\n{text}\n\nالتوقيت: {time}"
+    ),
+}
+
+# Escalation state trackers: {kind: {"first": ts, "last": ts, "count": n, "fallback": bool}}
+ESCALATION_STATE = {}
+ESC_LOCK = threading.Lock()
+
+# Prometheus metrics placeholder (ملؤه server.py أو collector)
+PROMETHEUS_METRICS = """# HELP nabd_device_up Device status (1=up, 0=down)
+# TYPE nabd_device_up gauge
+nabd_device_up{{name="{name}", kind="{kind}"}} {up}
+# HELP nabd_device_rtt Device RTT in milliseconds
+# TYPE nabd_device_rtt gauge
+nabd_device_rtt{{name="{name}"}} {rtt}
+# HELP nabd_device_cpu Device CPU percentage
+# TYPE nabd_device_cpu gauge
+nabd_device_cpu{{name="{name}"}} {cpu}
+# HELP nabd_device_mem Device memory percentage
+# TYPE nabd_device_mem gauge
+nabd_device_mem{{name="{name}"}} {mem}
+# HELP nabd_device_rtt_warn Device RTT warning threshold
+# TYPE nabd_device_rtt_warn gauge
+nabd_device_rtt_warn{{name="{name}"}} {rtt_warn}
+"""
+
+# Webhook retry queue configuration
+WEBHOOK_RETRY_MAX = 3
+WEBHOOK_RETRY_BASE_DELAY = 30  # seconds
 CFG_LOCK = threading.RLock()
 DISCOVER_LOCK = threading.Lock()
 SCAN_LOCK = threading.Lock()
@@ -1287,33 +1356,78 @@ def delete_device(name):
 
 
 
-def ping(ip):
-    if IS_WIN:
-        cmd = ["ping", "-n", "1", "-w", "1200", ip]
-        kw = {"creationflags": 0x08000000}
-    else:
-        cmd = ["ping", "-c", "1", "-W", "2", ip]
-        kw = {}
-    try:
-        p = subprocess.run(
-            cmd, capture_output=True, text=True, errors="replace",
-            timeout=5, stdin=subprocess.DEVNULL, **kw
-        )
-    except Exception:
-        return False, None
-    out = p.stdout or ""
-    ok = p.returncode == 0
-    if IS_WIN and ok and "TTL=" not in out.upper():
-        ok = False  # ويندوز يرجع 0 أحياناً مع "Destination host unreachable"
-    if not ok:
-        return False, None
-    m = RTT_RE.search(out)
-    if m:
+def ping(ip, timeout=PING_TIMEOUT, samples=PING_SAMPLES, interval=PING_INTERVAL):
+    """Enhanced ping with jitter and packet loss measurement.
+    Returns: (up, rtt_ms, packet_loss, min_rtt, max_rtt, avg_rtt, jitter_ms)
+    """
+    samples_list = []
+    for i in range(samples):
+        t0 = time.time()
         try:
-            return True, float(m.group(1).replace(",", "."))
-        except ValueError:
-            pass
-    return True, 1.0
+            with socket.create_connection((ip, 80), timeout=timeout):
+                rtt = (time.time() - t0) * 1000
+                samples_list.append({"rtt": rtt, "lost": False})
+        except (socket.timeout, ConnectionRefusedError, OSError):
+            samples_list.append({"rtt": None, "lost": True})
+        elapsed = time.time() - t0
+        remaining = max(0, interval - elapsed)
+        time.sleep(remaining)
+    
+    up = sum(1 for s in samples_list if not s["lost"]) > 0
+    if not up:
+        return False, 0, 100, 0, 0, 0, 0
+    
+    rtts = [s["rtt"] for s in samples_list if s["rtt"] is not None]
+    packet_loss = (sum(1 for s in samples_list if s["lost"]) / len(samples_list)) * 100
+    min_rtt = min(rtts) if rtts else 0
+    max_rtt = max(rtts) if rtts else 0
+    avg_rtt = sum(rtts) / len(rtts) if rtts else 0
+    # Jitter = average absolute difference between consecutive RTTs
+    if len(rtts) > 1:
+        jitter = sum(abs(rtts[i] - rtts[i-1]) for i in range(1, len(rtts))) / (len(rtts) - 1)
+    else:
+        jitter = 0
+    
+    return True, round(avg_rtt, 1), round(packet_loss, 1), \
+           round(min_rtt, 1), round(max_rtt, 1), round(avg_rtt, 1), round(jitter, 1)
+
+
+def check_http(ip, port=80, timeout=PING_TIMEOUT):
+    """Check HTTP/HTTPS endpoint availability and basic responsiveness."""
+    import ssl
+    try:
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        sock = socket.create_connection((ip, port), timeout=timeout)
+        with sock:
+            with context.wrap_socket(sock, server_hostname=ip) as ssock:
+                ssock.settimeout(timeout)
+                ssock.send(b"GET / HTTP/1.0\r\nHost: {}\r\n\r\n".format(ip).encode())
+                response = ssock.recv(4096)
+        return True, round((time.time() - t0) * 1000, 1) if 't0' in dir() else 0, "OK"
+    except Exception as e:
+        return False, 0, str(e)[:100]
+
+
+def check_tcp(ip, port, timeout=PING_TIMEOUT):
+    """Check TCP port connectivity."""
+    try:
+        sock = socket.create_connection((ip, port), timeout=timeout)
+        sock.close()
+        return True, 0, "OPEN"
+    except (socket.timeout, ConnectionRefusedError, OSError) as e:
+        return False, 0, str(e)[:50]
+
+
+def check_dns(hostname, resolver=None):
+    """DNS resolution check."""
+    try:
+        import socket
+        addr = socket.gethostbyname(hostname)
+        return True, addr, "RESOLVED"
+    except socket.gaierror as e:
+        return False, None, str(e)[:50]
 
 
 def chain_has_down(device):
@@ -1531,25 +1645,70 @@ def webhook_on(kind):
     return not kinds or not kind or kind in kinds
 
 
-def notify(text, kind=None):
+def _fill_template(tpl, values):
+    """يستبدل {key} بالقيم المعروفة فقط، ويترك غير المعروف كما هو."""
+    def sub(m):
+        return str(values.get(m.group(1), m.group(0)))
+    return re.sub(r"\{(\w+)\}", sub, tpl)
+
+
+def _escalated_notify(text, kind):
+    """يطبّق سياسة التصعيد بعد تكرار تنبيهات غير مستلمة.
+
+    يعيد (نص, نوع) الواجب إرسالهما، ولا يرفع استثناءاً أبداً: عند أي خطأ
+    يعيد التنبيه الأصلي كما هو حتى لا تتعطل دورة المراقبة.
+    """
+    try:
+        policy = ESCALATION_POLICIES.get(kind) or ESCALATION_POLICIES["default"]
+        interval = max(1, int(policy["interval_minutes"])) * 60
+        now = time.time()
+        with ESC_LOCK:
+            st = ESCALATION_STATE.get(kind)
+            if not st or now - st["first"] > interval * (policy["retries"] + 2):
+                ESCALATION_STATE[kind] = {"first": now, "last": now,
+                                          "count": 1, "fallback": False}
+                return text, kind
+            st["count"] += 1
+            if now - st["last"] < interval:
+                return text, kind
+            st["last"] = now
+            if not st["fallback"] and st["count"] > policy["retries"]:
+                st["fallback"] = True
+                fb = policy["fallback_kind"]
+                short = (NOTIF_TEMPLATES.get(kind) or NOTIF_TEMPLATES["default"])[0]
+                head = _fill_template(short, {
+                    "first": text.splitlines()[0] if text else "",
+                    "kind": kind, "time": now_str()})
+                return ("⬆️ تصعيد: التنبيه التالي لم يُستلم\n" + head + "\n\n" + text,
+                        fb)
+        return text, kind
+    except Exception:
+        return text, kind
+
+
+def notify(text, kind=None, escalate=True):
+    """يرسل التنبيه عبر القنوات مع تطبيق سياسة التصعيد عند الحاجة."""
     text = str(text)
     log("إشعار: " + text.replace("\n", " | "))
     if kind and not notif_on(kind):
         return
+    final_text, send_kind = text, kind
+    if escalate and kind:
+        final_text, send_kind = _escalated_notify(text, kind)
     if email_ready():
         try:
             while EMAILQ.qsize() >= EMAIL_MAX_QUEUE:
                 EMAILQ.get_nowait()
         except Exception:
             pass
-        EMAILQ.put(str(text))
-    if webhook_on(kind):
+        EMAILQ.put(final_text)
+    if webhook_on(send_kind):
         try:
             while HOOKQ.qsize() >= HOOK_MAX_QUEUE:
                 HOOKQ.get_nowait()
         except Exception:
             pass
-        HOOKQ.put((text, kind or "info"))
+        HOOKQ.put((final_text, send_kind or "info"))
     if not TG_ON:
         return
     try:
@@ -1557,7 +1716,7 @@ def notify(text, kind=None):
             OUTQ.get_nowait()
     except Exception:
         pass
-    OUTQ.put(text)
+    OUTQ.put(final_text)
 
 
 _tg_session = requests.Session()
