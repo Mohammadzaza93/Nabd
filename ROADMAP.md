@@ -37,7 +37,8 @@
 - [x] `backend/api/notify.py` — اختبار الإشعارات تيليجرام/Webhook/البريد (PR #19)
 - [x] `backend/api/scan.py` — الفحص والاكتشاف التلقائي (PR #20)
 - [x] `backend/api/snmp_routes.py` — فحص المنافذ واستعلام SNMP (PR #21)
-- [ ] مسارات الأجهزة والإعدادات (الأكبر تبعيةً)
+- [x] `backend/api/settings.py` — الإعدادات `/api/settings` (PR #22) — آخر مسار:
+  ٠ `@app.route` متبقٍ في `nabd.py`
 - [ ] خدمات مستقلة في `backend/services/` (تنبيهات، تشخيص، إشعارات)
 
 ## المرحلة 3: مصادر البيانات (قيد التنفيذ)
