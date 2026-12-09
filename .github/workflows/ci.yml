@@ -127,6 +127,9 @@ jobs:
       - name: Maintenance routes (blueprint)
         run: python tests/test_maintenance_api.py
 
+      - name: Infrastructure route (blueprint)
+        run: python tests/test_infra_api.py
+
       - name: Login and roles
         run: python tests/test_auth.py
 

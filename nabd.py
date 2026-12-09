@@ -4131,51 +4131,6 @@ def api_incidents_summary():
                     "starts": [{"name": r[0], "at": r[1]} for r in rows]})
 
 
-@app.route("/api/infra")
-def api_infra():
-    """السويتشات ونقاط الوصول والراوترات مع منافذها وعملائها."""
-    with LOCK:
-        devs = {n: dict(d) for n, d in DEVS.items()}
-    with SNMP_LOCK:
-        states = {n: copy.deepcopy(s) for n, s in SNMP_STATE.items()}
-    out = []
-    for name, d in devs.items():
-        kind = (d.get("kind") or "").lower()
-        kind_type = next((t for t, kinds in INFRA_TYPES.items() if kind in kinds), None)
-        if not kind_type:
-            continue
-        st = states.get(name) or {}
-        clients = [w for w in (st.get("wifi") or []) if w.get("kind") == "client"]
-        signals = [w["signal"] for w in clients if isinstance(w.get("signal"), (int, float))]
-        children = [c for c in devs.values() if c["parent"] == name]
-        out.append({
-            "name": name, "ip": d["ip"], "type": kind_type, "group": d["group"],
-            "eff": d["eff"], "rtt": d["rtt"], "since": d["since"],
-            "snmp_ok": bool(st.get("ok")), "snmp_error": st.get("error") or "",
-            "snmp_at": st.get("at"),
-            "cpu": st.get("cpu"), "mem": (st.get("mem") or {}).get("pct"),
-            "temp": st.get("temp"),
-            "uptime": (st.get("sys") or {}).get("uptime_seconds"),
-            "traffic": st.get("total") or {},
-            "ports": [{"name": r.get("name"), "alias": r.get("alias") or "",
-                       "up": r.get("oper") == 1, "disabled": r.get("admin") == 2,
-                       "speed": r.get("speed"),
-                       "errors": (r.get("in_errors") or 0) + (r.get("out_errors") or 0),
-                       "devices": [c["name"] for c in children if c.get("parent_port") and
-                                   c["parent_port"].lower() == str(r.get("name")).lower()]}
-                      for r in (st.get("interfaces") or [])],
-            "clients": [{"name": w.get("name") or w.get("mac") or "—", "mac": w.get("mac"),
-                         "signal": w.get("signal"), "ssid": w.get("ssid")} for w in clients],
-            "weak_clients": sum(1 for v in signals if v < -75),
-            "avg_signal": round(sum(signals) / len(signals)) if signals else None,
-            "children": [{"name": c["name"], "eff": c["eff"]} for c in children],
-        })
-    order = {"down": 0, "unreachable": 1, "unknown": 2, "up": 3}
-    out.sort(key=lambda x: (order.get(x["eff"], 9), x["name"]))
-    return jsonify({"ok": True, "now": time.time(), "snmp_enabled": bool(SNMP_ON),
-                    "devices": out})
-
-
 AP_KINDS = {"wifi", "ap", "ubiquiti", "ubnt", "wireless"}
 
 
@@ -4400,6 +4355,25 @@ register_maintenance(app, db_exec=db_exec, guard=_write_guard, as_int=_as_int,
                      device_get=_device_snapshot, set_maintenance=set_maintenance,
                      log_event=log_event, log=log, bump_status=bump_status,
                      sched_done=MAINT_SCHED_DONE)
+
+
+# مسار البنية التحتية للقراءة فقط انتقل أيضاً إلى وحدة مستقلة
+from backend.api.infra import register as register_infra  # noqa: E402
+
+
+def _devices_snapshot():
+    with LOCK:
+        return {n: dict(d) for n, d in DEVS.items()}
+
+
+def _states_snapshot():
+    with SNMP_LOCK:
+        return {n: copy.deepcopy(s) for n, s in SNMP_STATE.items()}
+
+
+register_infra(app, devices_snapshot=_devices_snapshot,
+               states_snapshot=_states_snapshot,
+               snmp_enabled=lambda: SNMP_ON, infra_types=INFRA_TYPES)
 
 
 @app.after_request
