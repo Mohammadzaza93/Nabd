@@ -49,7 +49,7 @@ try:
     from snmp import SNMPClient, SNMPError, SNMPTimeout, oid_under, to_int
     from db import Database
     from backend.api.status import collector_payload
-    from web.pages import LOGIN_PAGE, PAGE
+    from web.pages import PAGE
     from backend.app import create_app
     from backend.config import (
         NOTIF_KEYS,
@@ -74,7 +74,7 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     from snmp import SNMPClient, SNMPError, SNMPTimeout, oid_under, to_int
     from db import Database
     from backend.api.status import collector_payload
-    from web.pages import LOGIN_PAGE, PAGE
+    from web.pages import PAGE
     from backend.app import create_app
     from backend.config import (
         NOTIF_KEYS,
@@ -3354,7 +3354,7 @@ def _auth():
         return None
     if not _trusted_request_host():
         return Response("اسم المضيف غير مسموح به", 421)
-    if not DASH_PW or request.endpoint in ("login_page", "api_login"):
+    if not DASH_PW or request.endpoint in ("auth.login_page", "auth.api_login"):
         return None
     ip = request.remote_addr or "-"
     role = SESSIONS.role(request.cookies.get(_session_cookie()))
@@ -3381,57 +3381,6 @@ def _auth():
     if not auth.allowed(role, request.method, request.path):
         return jsonify({"ok": False, "error": "حسابك للمشاهدة فقط"}), 403
     return None
-
-
-@app.route("/login")
-def login_page():
-    if not DASH_PW:
-        return redirect("/")
-    return Response(LOGIN_PAGE)
-
-
-@app.route("/api/login", methods=["POST"])
-def api_login():
-    guard = _write_guard()
-    if guard:
-        return guard
-    ip = request.remote_addr or "-"
-    blocked = _blocked_reply(ip)
-    if blocked:
-        _audit_login(ip, "login_blocked", "محاولة دخول أثناء الحظر المؤقت")
-        return blocked
-    data = request.get_json(silent=True)
-    password = str(data.get("password") or "") if isinstance(data, dict) else ""
-    role = auth.role_for(password, DASH_PW, VIEWER_PW, OPERATOR_PW)
-    if not role:
-        _audit_login(ip, "login_failed", "كلمة مرور خاطئة")
-        return _record_failure(ip) or (jsonify({"ok": False, "error": "كلمة المرور خاطئة"}), 401)
-    if MFA_SECRET:
-        code = str(data.get("code") or "") if isinstance(data, dict) else ""
-        if not code:
-            return jsonify({"ok": False, "mfa_required": True,
-                            "error": "أدخل رمز التحقق من تطبيق المصادقة"}), 401
-        if not totp_verify(MFA_SECRET, code):
-            _audit_login(ip, "login_failed", "رمز تحقق MFA خاطئ")
-            return _record_failure(ip) or (jsonify({"ok": False, "mfa_required": True,
-                                                    "error": "رمز التحقق خاطئ"}), 401)
-    with AUTH_FAIL_LOCK:
-        AUTH_FAILS.pop(ip, None)
-    resp = jsonify({"ok": True, "role": role})
-    resp.set_cookie(_session_cookie(), SESSIONS.create(role), max_age=auth.SESSION_SECONDS,
-                    httponly=True, samesite="Strict", secure=request.is_secure)
-    return resp
-
-
-@app.route("/api/logout", methods=["POST"])
-def api_logout():
-    guard = _write_guard()
-    if guard:
-        return guard
-    SESSIONS.drop(request.cookies.get(_session_cookie()))
-    resp = jsonify({"ok": True})
-    resp.delete_cookie(_session_cookie())
-    return resp
 
 
 @app.after_request
@@ -3523,69 +3472,6 @@ def api_events():
         "total": sum(c[1] for c in counts),
         "types": [{"type": c[0], "count": c[1]} for c in counts],
     })
-
-
-@app.route("/api/mfa/status")
-def api_mfa_status():
-    return jsonify({"ok": True, "enabled": bool(MFA_SECRET),
-                    "pending": bool(MFA_PENDING.get("secret"))})
-
-
-@app.route("/api/mfa/enroll", methods=["POST"])
-def api_mfa_enroll():
-    guard = _write_guard()
-    if guard:
-        return guard
-    if MFA_SECRET:
-        return jsonify({"ok": False, "error": "التحقق بخطوتين مفعّل مسبقاً — أوقفه أولاً"}), 409
-    secret = base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
-    MFA_PENDING.clear()
-    MFA_PENDING.update({"secret": secret, "at": time.time()})
-    otpauth = ("otpauth://totp/" + quote("Nabd:admin") + "?secret=" + secret +
-               "&issuer=Nabd&digits=6&period=30")
-    return jsonify({"ok": True, "secret": secret, "otpauth": otpauth,
-                    "note": "أضف المفتاح إلى تطبيق المصادقة ثم أدخل الرمز للتأكيد"})
-
-
-@app.route("/api/mfa/verify", methods=["POST"])
-def api_mfa_verify():
-    guard = _write_guard()
-    if guard:
-        return guard
-    pending = MFA_PENDING.get("secret")
-    if not pending:
-        return jsonify({"ok": False, "error": "لا يوجد تفعيل قيد الانتظار"}), 400
-    if time.time() - MFA_PENDING.get("at", 0) > 600:
-        MFA_PENDING.clear()
-        return jsonify({"ok": False, "error": "انتهت صلاحية التفعيل — أعد المحاولة"}), 400
-    data = request.get_json(silent=True) or {}
-    if not totp_verify(pending, data.get("code")):
-        return jsonify({"ok": False, "error": "رمز التحقق خاطئ"}), 401
-    with CFG_LOCK:
-        cfg = _normalize_config(CFG)
-        cfg["dashboard"]["mfa_secret"] = pending
-    save_config_file(cfg)
-    apply_runtime_config(cfg)
-    MFA_PENDING.clear()
-    return jsonify({"ok": True, "enabled": True})
-
-
-@app.route("/api/mfa/disable", methods=["POST"])
-def api_mfa_disable():
-    guard = _write_guard()
-    if guard:
-        return guard
-    if not MFA_SECRET:
-        return jsonify({"ok": True, "enabled": False})
-    data = request.get_json(silent=True) or {}
-    if not totp_verify(MFA_SECRET, data.get("code")):
-        return jsonify({"ok": False, "error": "رمز التحقق خاطئ"}), 401
-    with CFG_LOCK:
-        cfg = _normalize_config(CFG)
-        cfg["dashboard"]["mfa_secret"] = ""
-    save_config_file(cfg)
-    apply_runtime_config(cfg)
-    return jsonify({"ok": True, "enabled": False})
 
 
 @app.route("/api/events/export")
@@ -3934,6 +3820,9 @@ def _save_and_apply(cfg):
 # مسارات المراقبة والصحة والتقارير انتقلت إلى backend/api/observability.py
 from backend.api.observability import register as register_observability  # noqa: E402
 
+# مسارات الدخول والخروج والتحقق بخطوتين انتقلت إلى backend/api/auth.py
+from backend.api.auth import register as register_auth_routes  # noqa: E402
+
 
 def _register_nabd_blueprints(app, runtime=None):
     """Register all current Nabd Blueprints with explicit injected dependencies.
@@ -3981,6 +3870,17 @@ def _register_nabd_blueprints(app, runtime=None):
         get_workers=lambda: WORKERS, get_snmp_on=lambda: SNMP_ON,
         get_dash_pw=lambda: DASH_PW, get_ping_tracker=lambda: PING_TRACKER,
         page=lambda: PAGE)
+
+    register_auth_routes(
+        app, AUTH_FAILS=AUTH_FAILS, AUTH_FAIL_LOCK=AUTH_FAIL_LOCK,
+        SESSIONS=SESSIONS, MFA_PENDING=MFA_PENDING, CFG=CFG,
+        CFG_LOCK=CFG_LOCK, _audit_login=_audit_login,
+        _blocked_reply=_blocked_reply, _record_failure=_record_failure,
+        _session_cookie=_session_cookie, _write_guard=_write_guard,
+        totp_verify=totp_verify, apply_runtime_config=apply_runtime_config,
+        save_config_file=save_config_file,
+        get_dash_pw=lambda: DASH_PW, get_viewer_pw=lambda: VIEWER_PW,
+        get_operator_pw=lambda: OPERATOR_PW, get_mfa_secret=lambda: MFA_SECRET)
 
     # PWA is registered by backend.app.create_app before this helper.
 

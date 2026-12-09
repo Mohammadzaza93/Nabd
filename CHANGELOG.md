@@ -5,6 +5,8 @@
 ## [2.8] — غير منشور
 
 ### تفكيك البنية
+- فصل مسارات الدخول والخروج والتحقق بخطوتين (`/api/login`, `/api/logout`,
+  `/api/mfa/*`) إلى `backend/api/auth.py`.
 - فصل مسارات المراقبة والصحة والتقارير (`/api/status`, `/metrics`, `/healthz`,
   `/api/reports`, `/`) إلى `backend/api/observability.py`.
 - نقل الصفحات والأيقونات الثابتة (`PAGE`, `LOGIN_PAGE`, `FAVICON`) إلى
