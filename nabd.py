@@ -3514,6 +3514,9 @@ from backend.api.events import register as register_events  # noqa: E402
 # مسارات المتصلين انتقلت إلى backend/api/clients.py
 from backend.api.clients import register as register_clients  # noqa: E402
 
+# مسارات الإشعارات (تيليجرام/Webhook/البريد) انتقلت إلى backend/api/notify.py
+from backend.api.notify import register as register_notify  # noqa: E402
+
 
 def _register_nabd_blueprints(app, runtime=None):
     """Register all current Nabd Blueprints with explicit injected dependencies.
@@ -3581,6 +3584,12 @@ def _register_nabd_blueprints(app, runtime=None):
                      mac_labels=mac_labels, norm_mac=norm_mac, db_exec=db_exec,
                      log=log, _write_guard=_write_guard, LEFT_AFTER=LEFT_AFTER,
                      get_snmp=lambda: SNMP, get_snmp_on=lambda: SNMP_ON)
+
+    register_notify(app, _write_guard=_write_guard, now_str=now_str,
+                    tg_send=tg_send, webhook_ready=webhook_ready,
+                    webhook_send=webhook_send, email_send=email_send,
+                    get_chats=lambda: CHATS, get_tg_on=lambda: TG_ON,
+                    get_token=lambda: TOKEN, get_email=lambda: EMAIL)
 
     # PWA is registered by backend.app.create_app before this helper.
 
@@ -3990,65 +3999,6 @@ def api_settings():
     })
 
 
-@app.route("/api/telegram/test", methods=["POST"])
-def api_tg_test():
-    guard = _write_guard()
-    if guard:
-        return guard
-    if not TG_ON:
-        return jsonify({"ok": False, "error": "أضف توكن البوت وchat_id أولاً"}), 400
-    results = []
-    for chat in CHATS:
-        results.append({"chat": chat,
-                        "result": tg_send(chat, f"💓 نبض: رسالة تجريبية ناجحة\nالوقت: {now_str()}")})
-    return jsonify({"ok": all(r["result"] == "ok" for r in results), "results": results})
-
-
-@app.route("/api/webhook/test", methods=["POST"])
-def api_webhook_test():
-    guard = _write_guard()
-    if guard:
-        return guard
-    data = request.get_json(silent=True) or {}
-    url = str(data.get("url") or "").strip() or None
-    secret = data.get("secret") if "secret" in data else None
-    if url is None and not webhook_ready():
-        return jsonify({"ok": False, "error": "اكتب رابط Webhook واحفظ الإعدادات أولاً"}), 400
-    result = webhook_send("💓 نبض: إشعار Webhook تجريبي ناجح\nالوقت: " + now_str(),
-                          "daily_report", url=url, secret=secret)
-    if result != "ok":
-        return jsonify({"ok": False, "error": result}), 502
-    return jsonify({"ok": True, "message": "وصل الإشعار التجريبي بنجاح"})
-
-
-@app.route("/api/telegram/chats", methods=["POST"])
-def api_tg_chats():
-    guard = _write_guard()
-    if guard:
-        return guard
-    data = request.get_json(silent=True) or {}
-    token = str(data.get("token") or "").strip() or TOKEN
-    if not token or token.startswith("PUT_"):
-        return jsonify({"ok": False, "error": "ضع توكن البوت أولاً"}), 400
-    try:
-        r = requests.get(f"https://api.telegram.org/bot{token}/getUpdates", timeout=20).json()
-    except Exception as e:
-        return jsonify({"ok": False, "error": f"تعذر الاتصال بتيليجرام: {e}"}), 502
-    if not r.get("ok"):
-        return jsonify({"ok": False,
-                        "error": str(r.get("description") or "رفض تيليجرام التوكن")}), 400
-    seen = {}
-    for update in r.get("result", []):
-        m = (update.get("message") or update.get("channel_post")
-             or update.get("my_chat_member") or {})
-        chat = m.get("chat")
-        if chat:
-            seen[str(chat["id"])] = (chat.get("title") or chat.get("username")
-                                     or chat.get("first_name") or "")
-    chats = [{"id": cid, "title": title} for cid, title in seen.items()]
-    return jsonify({"ok": True, "chats": chats})
-
-
 @app.route("/api/scan/start", methods=["POST"])
 def api_scan_start():
     guard = _write_guard()
@@ -4315,21 +4265,6 @@ def api_snmp_test():
         })
     except (SNMPError, OSError) as e:
         return jsonify({"ok": False, "error": str(e) or "لا استجابة SNMP"}), 502
-
-
-@app.route("/api/email/test", methods=["POST"])
-def api_email_test():
-    guard = _write_guard()
-    if guard:
-        return guard
-    if not EMAIL.get("enabled"):
-        return jsonify({"ok": False, "error": "شغّل البريد واحفظ إعدادات SMTP أولاً"}), 400
-    err = email_send("نبض — رسالة تجريبية",
-                     f"💓 رسالة تجريبية من نبض\nالوقت: {now_str()}\n"
-                     f"إن وصلتك هذه الرسالة فإعداد البريد يعمل.")
-    if err:
-        return jsonify({"ok": False, "error": err}), 502
-    return jsonify({"ok": True, "message": "أُرسلت الرسالة التجريبية"})
 
 
 # مسارات /api/db/* انتقلت إلى backend/api/database.py ضمن خطة التفكيك.
