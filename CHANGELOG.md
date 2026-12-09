@@ -16,6 +16,8 @@
   `backend/api/scan.py`.
 - فصل فحص المنافذ واستعلام SNMP (`/api/device*`, `/api/snmp/*`) إلى
   `backend/api/snmp_routes.py`.
+- فصل مسارات الإعدادات (`/api/settings`) إلى `backend/api/settings.py` —
+  ومعها لم يبقَ أي `@app.route` في `nabd.py` (كل المسارات الآن Blueprints).
 - فصل مسارات المراقبة والصحة والتقارير (`/api/status`, `/metrics`, `/healthz`,
   `/api/reports`, `/`) إلى `backend/api/observability.py`.
 - نقل الصفحات والأيقونات الثابتة (`PAGE`, `LOGIN_PAGE`, `FAVICON`) إلى

@@ -3523,6 +3523,9 @@ from backend.api.scan import register as register_scan  # noqa: E402
 # مسارات فحص المنافذ وSNMP انتقلت إلى backend/api/snmp_routes.py
 from backend.api.snmp_routes import register as register_snmp  # noqa: E402
 
+# مسارات الإعدادات انتقلت إلى backend/api/settings.py
+from backend.api.settings import register as register_settings  # noqa: E402
+
 
 def _register_nabd_blueprints(app, runtime=None):
     """Register all current Nabd Blueprints with explicit injected dependencies.
@@ -3619,6 +3622,30 @@ def _register_nabd_blueprints(app, runtime=None):
                   SNMPClient=SNMPClient, SNMPError=SNMPError,
                   get_snmp=lambda: SNMP, get_snmp_on=lambda: SNMP_ON)
 
+    register_settings(
+        app, CFG=CFG, CFG_LOCK=CFG_LOCK, RUNTIME=RUNTIME, VERSION=VERSION,
+        _write_guard=_write_guard, bump_status=bump_status, log=log,
+        valid_ip=valid_ip, notif_on=notif_on, webhook_ready=webhook_ready,
+        apply_runtime_config=apply_runtime_config,
+        save_config_file=save_config_file,
+        _effective_subnets=lambda *a, **k: _effective_subnets(*a, **k),
+        subnet_prefix=lambda *a, **k: subnet_prefix(*a, **k),
+        _valid_subnet=lambda *a, **k: _valid_subnet(*a, **k),
+        get_auth_block_seconds=lambda: AUTH_BLOCK_SECONDS,
+        get_auth_max_fails=lambda: AUTH_MAX_FAILS,
+        get_chats=lambda: CHATS, get_dash_host=lambda: DASH_HOST,
+        get_dash_port=lambda: DASH_PORT, get_dash_pw=lambda: DASH_PW,
+        get_disc_on=lambda: DISC_ON,
+        get_events_keep_days=lambda: EVENTS_KEEP_DAYS,
+        get_hb_hour=lambda: HB_HOUR, get_interval=lambda: INTERVAL,
+        get_live_seconds=lambda: LIVE_SECONDS,
+        get_mfa_secret=lambda: MFA_SECRET,
+        get_operator_pw=lambda: OPERATOR_PW,
+        get_probe_timeout=lambda: PROBE_TIMEOUT,
+        get_tg_on=lambda: TG_ON, get_thresh=lambda: THRESH,
+        get_token_ok=lambda: TOKEN_OK, get_viewer_pw=lambda: VIEWER_PW,
+        get_workers=lambda: WORKERS)
+
     # PWA is registered by backend.app.create_app before this helper.
 
 
@@ -3659,372 +3686,6 @@ def _audit_write(resp):
         except Exception:
             pass
     return resp
-
-
-@app.route("/api/settings", methods=["GET", "PUT"])
-def api_settings():
-    if request.method == "GET":
-        with CFG_LOCK:
-            cfg = _normalize_config(CFG)
-        dr = cfg["discover"]["router"]
-        return jsonify({
-            "monitor": {
-                "check_interval": INTERVAL,
-                "fail_threshold": THRESH,
-                "workers": WORKERS,
-                "check_timeout_seconds": PROBE_TIMEOUT,
-                "events_retention_days": EVENTS_KEEP_DAYS,
-                "heartbeat_hour": HB_HOUR,
-            },
-            "notifications": {k: notif_on(k) for k in NOTIF_KEYS},
-            "telegram": {
-                "has_token": TOKEN_OK,
-                "token_from_env": bool(os.environ.get("NABD_TELEGRAM_TOKEN", "").strip()),
-                "chat_ids": list(CHATS),
-                "enabled": TG_ON,
-            },
-            "scan": {
-                "subnets": cfg["scan"]["subnets"],
-                "auto_minutes": cfg["scan"]["auto_minutes"],
-                "effective_subnets": _effective_subnets(),
-            },
-            "discover": {
-                "host": dr["host"],
-                "user": dr["user"],
-                "has_password": bool(dr["password"]) and not str(dr["password"]).startswith("PUT_"),
-                "port": dr["port"],
-                "auto_minutes": cfg["discover"]["auto_minutes"],
-                "enabled": DISC_ON,
-            },
-            "dashboard": {
-                "host": DASH_HOST,
-                "port": DASH_PORT,
-                "has_password": bool(DASH_PW),
-                "has_viewer_password": bool(VIEWER_PW),
-                "has_operator_password": bool(OPERATOR_PW),
-                "mfa_enabled": bool(MFA_SECRET),
-                "password_from_env": bool(os.environ.get("NABD_DASH_PASSWORD", "")),
-                "live_seconds": LIVE_SECONDS,
-                "auth_max_fails": AUTH_MAX_FAILS,
-                "auth_block_seconds": AUTH_BLOCK_SECONDS,
-            },
-            "snmp": {
-                "enabled": bool(cfg["snmp"]["enabled"]),
-                "has_community": bool(cfg["snmp"]["community"]),
-                "port": cfg["snmp"]["port"],
-                "timeout": cfg["snmp"]["timeout"],
-                "retries": cfg["snmp"]["retries"],
-                "poll_seconds": cfg["snmp"]["poll_seconds"],
-                "cpu_warn": cfg["snmp"]["cpu_warn"],
-                "mem_warn": cfg["snmp"]["mem_warn"],
-                "rtt_warn": cfg["snmp"]["rtt_warn"],
-                "sfp_rx_min": cfg["snmp"]["sfp_rx_min"],
-                "history_points": cfg["snmp"]["history_points"],
-                "alert_cooldown_minutes": cfg["snmp"]["alert_cooldown_minutes"],
-                "poll": dict(RUNTIME.snmp_poll_state),
-            },
-            "metrics": {
-                "enabled": bool(cfg["metrics"]["enabled"]),
-                "sample_seconds": cfg["metrics"]["sample_seconds"],
-                "keep_days": cfg["metrics"]["keep_days"],
-                "rollup_enabled": cfg["metrics"]["rollup_enabled"],
-                "rollup_keep_days": cfg["metrics"]["rollup_keep_days"],
-            },
-            "webhook": {
-                "enabled": bool(cfg["webhook"]["enabled"]),
-                "url": cfg["webhook"]["url"],
-                "slack_url": cfg["webhook"].get("slack_url") or "",
-                "teams_url": cfg["webhook"].get("teams_url") or "",
-                "has_secret": bool(cfg["webhook"]["secret"]),
-                "kinds": list(cfg["webhook"]["kinds"]),
-                "ready": webhook_ready(),
-            },
-            "email": {
-                "enabled": bool(cfg["email"]["enabled"]),
-                "host": cfg["email"]["host"],
-                "port": cfg["email"]["port"],
-                "user": cfg["email"]["user"],
-                "has_password": bool(cfg["email"]["password"]),
-                "password_from_env": bool(os.environ.get("NABD_SMTP_PASSWORD", "")),
-                "from": cfg["email"]["from"],
-                "to": list(cfg["email"]["to"]),
-                "tls": bool(cfg["email"]["tls"]),
-                "ssl": bool(cfg["email"]["ssl"]),
-            },
-            "version": VERSION,
-        })
-
-    guard = _write_guard()
-    if guard:
-        return guard
-    data = request.get_json(silent=True) or {}
-    with CFG_LOCK:
-        cfg = _normalize_config(CFG)
-    old_host, old_port = DASH_HOST, DASH_PORT
-    old_pw = (DASH_PW, VIEWER_PW, OPERATOR_PW)
-
-    mon = data.get("monitor") or {}
-    cfg["check_interval"] = _as_int(mon.get("check_interval", INTERVAL), INTERVAL, 2)
-    cfg["fail_threshold"] = _as_int(mon.get("fail_threshold", THRESH), THRESH, 1)
-    cfg["workers"] = min(512, _as_int(mon.get("workers", WORKERS), WORKERS, 1))
-    cfg["check_timeout_seconds"] = _as_range(
-        mon.get("check_timeout_seconds", PROBE_TIMEOUT), PROBE_TIMEOUT, 0.5, 30)
-    cfg["events_retention_days"] = _as_int(
-        mon.get("events_retention_days", EVENTS_KEEP_DAYS), EVENTS_KEEP_DAYS, 1)
-    cfg["heartbeat_hour"] = _norm_hour(mon.get("heartbeat_hour", HB_HOUR))
-
-    nots = data.get("notifications") or {}
-    for key in NOTIF_KEYS:
-        if key in nots:
-            cfg["notifications"][key] = bool(nots[key])
-
-    tg = data.get("telegram") or {}
-    token = str(tg.get("token") or "").strip()
-    if token and not token.startswith("PUT_"):
-        cfg["telegram"]["token"] = token
-    if tg.get("clear_token"):
-        cfg["telegram"]["token"] = ""
-    if "chat_ids" in tg:
-        raw_chats = tg.get("chat_ids") or []
-        if isinstance(raw_chats, str):
-            raw_chats = re.split(r"[,،\s]+", raw_chats)
-        cfg["telegram"]["chat_ids"] = [
-            str(c).strip() for c in raw_chats
-            if str(c).strip() and not str(c).strip().startswith("PUT_")
-        ]
-
-    scan_in = data.get("scan") or {}
-    if "subnets" in scan_in:
-        raw = scan_in.get("subnets") or []
-        if isinstance(raw, str):
-            raw = re.split(r"[,،\s]+", raw)
-        subnets, bad = [], []
-        for item in raw:
-            prefix = subnet_prefix(item)
-            if not prefix:
-                continue
-            if _valid_subnet(prefix):
-                if prefix not in subnets:
-                    subnets.append(prefix)
-            else:
-                bad.append(str(item))
-        if bad:
-            return jsonify({"ok": False, "error": "شبكة غير صالحة: " + "، ".join(bad)}), 400
-        cfg["scan"]["subnets"] = subnets
-    if "auto_minutes" in scan_in:
-        cfg["scan"]["auto_minutes"] = _as_float(scan_in.get("auto_minutes", 0), 0, 0)
-
-    disc_in = data.get("discover") or {}
-    dr = cfg["discover"]["router"]
-    if "host" in disc_in:
-        host = str(disc_in.get("host") or "").strip()
-        if host and not valid_ip(host):
-            return jsonify({"ok": False, "error": "عنوان الراوتر غير صالح"}), 400
-        dr["host"] = host
-    if "user" in disc_in:
-        dr["user"] = str(disc_in.get("user") or "nabd").strip() or "nabd"
-    if "password" in disc_in:
-        password = str(disc_in.get("password") or "")
-        if password:
-            dr["password"] = password
-    if disc_in.get("clear_password"):
-        dr["password"] = ""
-    if "port" in disc_in:
-        dr["port"] = _as_int(disc_in.get("port", dr["port"]), dr["port"], 1)
-    if "auto_minutes" in disc_in:
-        cfg["discover"]["auto_minutes"] = _as_float(
-            disc_in.get("auto_minutes", 0), 0, 0)
-
-    dash_in = data.get("dashboard") or {}
-    if "host" in dash_in:
-        host = str(dash_in.get("host") or "127.0.0.1").strip() or "127.0.0.1"
-        if len(host) > 64:
-            return jsonify({"ok": False, "error": "عنوان الاستماع طويل جداً"}), 400
-        cfg["dashboard"]["host"] = host
-    if "port" in dash_in:
-        cfg["dashboard"]["port"] = _as_int(dash_in.get("port", DASH_PORT), DASH_PORT, 1)
-    if "live_seconds" in dash_in:
-        cfg["dashboard"]["live_seconds"] = _as_int(
-            dash_in.get("live_seconds", LIVE_SECONDS), LIVE_SECONDS, 2)
-    if "auth_max_fails" in dash_in:
-        cfg["dashboard"]["auth_max_fails"] = _as_int(
-            dash_in.get("auth_max_fails", AUTH_MAX_FAILS), AUTH_MAX_FAILS, 3)
-    if "auth_block_seconds" in dash_in:
-        cfg["dashboard"]["auth_block_seconds"] = _as_int(
-            dash_in.get("auth_block_seconds", AUTH_BLOCK_SECONDS), AUTH_BLOCK_SECONDS, 30)
-    password = str(dash_in.get("password") or "")
-    if password:
-        cfg["dashboard"]["password"] = password
-    if dash_in.get("clear_password"):
-        cfg["dashboard"]["password"] = ""
-    viewer = str(dash_in.get("viewer_password") or "")
-    if viewer:
-        cfg["dashboard"]["viewer_password"] = viewer
-    if dash_in.get("clear_viewer_password") or dash_in.get("clear_password"):
-        cfg["dashboard"]["viewer_password"] = ""
-    operator = str(dash_in.get("operator_password") or "")
-    if operator:
-        cfg["dashboard"]["operator_password"] = operator
-    if dash_in.get("clear_operator_password") or dash_in.get("clear_password"):
-        cfg["dashboard"]["operator_password"] = ""
-    admin_pw = os.environ.get("NABD_DASH_PASSWORD", "") or cfg["dashboard"]["password"]
-    viewer_pw = cfg["dashboard"].get("viewer_password") or ""
-    operator_pw = cfg["dashboard"].get("operator_password") or ""
-    if viewer and not admin_pw:
-        return jsonify({"ok": False, "error": "عيّن كلمة مرور المدير قبل كلمة مرور المشاهد"}), 400
-    if operator and not admin_pw:
-        return jsonify({"ok": False, "error": "عيّن كلمة مرور المدير قبل كلمة مرور المشغّل"}), 400
-    if viewer_pw and viewer_pw == admin_pw:
-        return jsonify({"ok": False, "error": "كلمة مرور المشاهد يجب أن تختلف عن كلمة مرور المدير"}), 400
-    if operator_pw and operator_pw in (admin_pw, viewer_pw):
-        return jsonify({"ok": False, "error": "كلمة مرور المشغّل يجب أن تختلف عن كلمتي المدير والمشاهد"}), 400
-
-    snmp_in = data.get("snmp") or {}
-    sn = cfg["snmp"]
-    if "enabled" in snmp_in:
-        sn["enabled"] = bool(snmp_in["enabled"])
-    if "community" in snmp_in:
-        community = str(snmp_in.get("community") or "").strip()
-        if community:
-            if len(community) > 64:
-                return jsonify({"ok": False, "error": "اسم مجتمع SNMP طويل جداً"}), 400
-            sn["community"] = community
-        # قيمة فارغة تعني "لا تغيّر المجتمع الحالي" حتى لا نكشفه أو نمسحه سهواً.
-    if "port" in snmp_in:
-        sn["port"] = _as_int(snmp_in.get("port", sn["port"]), sn["port"], 1)
-    if "timeout" in snmp_in:
-        sn["timeout"] = _as_range(snmp_in.get("timeout", sn["timeout"]), sn["timeout"], 0.2, 15)
-    if "retries" in snmp_in:
-        sn["retries"] = _as_int(snmp_in.get("retries", sn["retries"]), sn["retries"], 0)
-    if "poll_seconds" in snmp_in:
-        sn["poll_seconds"] = _as_int(snmp_in.get("poll_seconds", sn["poll_seconds"]), sn["poll_seconds"], 10)
-    if "cpu_warn" in snmp_in:
-        sn["cpu_warn"] = min(100, _as_int(snmp_in.get("cpu_warn", sn["cpu_warn"]), sn["cpu_warn"], 1))
-    if "mem_warn" in snmp_in:
-        sn["mem_warn"] = min(100, _as_int(snmp_in.get("mem_warn", sn["mem_warn"]), sn["mem_warn"], 1))
-    if "rtt_warn" in snmp_in:
-        sn["rtt_warn"] = _as_range(snmp_in.get("rtt_warn", sn["rtt_warn"]),
-                                   sn["rtt_warn"], 1, 600000)
-    if "sfp_rx_min" in snmp_in:
-        sn["sfp_rx_min"] = _as_range(snmp_in.get("sfp_rx_min", sn["sfp_rx_min"]), sn["sfp_rx_min"], -60, 10)
-    if "history_points" in snmp_in:
-        sn["history_points"] = min(1440, _as_int(
-            snmp_in.get("history_points", sn["history_points"]), sn["history_points"], 10))
-    if "alert_cooldown_minutes" in snmp_in:
-        sn["alert_cooldown_minutes"] = min(1440, _as_int(
-            snmp_in.get("alert_cooldown_minutes", sn["alert_cooldown_minutes"]),
-            sn["alert_cooldown_minutes"], 0))
-
-    metrics_in = data.get("metrics") or {}
-    mt = cfg["metrics"]
-    if "enabled" in metrics_in:
-        mt["enabled"] = bool(metrics_in["enabled"])
-    if "sample_seconds" in metrics_in:
-        mt["sample_seconds"] = _as_int(
-            metrics_in.get("sample_seconds", mt["sample_seconds"]),
-            mt["sample_seconds"], 10)
-    if "keep_days" in metrics_in:
-        mt["keep_days"] = min(3650, _as_int(
-            metrics_in.get("keep_days", mt["keep_days"]), mt["keep_days"], 1))
-    if "rollup_enabled" in metrics_in:
-        mt["rollup_enabled"] = bool(metrics_in["rollup_enabled"])
-    if "rollup_keep_days" in metrics_in:
-        mt["rollup_keep_days"] = min(3650, _as_int(
-            metrics_in.get("rollup_keep_days", mt["rollup_keep_days"]),
-            mt["rollup_keep_days"], 1))
-    if mt["rollup_enabled"]:
-        mt["keep_days"] = min(mt["keep_days"], 7)
-
-    email_in = data.get("email") or {}
-    em = cfg["email"]
-    if "enabled" in email_in:
-        em["enabled"] = bool(email_in["enabled"])
-    if "host" in email_in:
-        em["host"] = str(email_in.get("host") or "").strip()
-    if "port" in email_in:
-        em["port"] = _as_int(email_in.get("port", em["port"]), em["port"], 1)
-    if "user" in email_in:
-        em["user"] = str(email_in.get("user") or "").strip()
-    if "password" in email_in:
-        password = str(email_in.get("password") or "")
-        if password:
-            em["password"] = password
-    if email_in.get("clear_password"):
-        em["password"] = ""
-    if "from" in email_in:
-        em["from"] = str(email_in.get("from") or "").strip()
-    if "to" in email_in:
-        raw_to = email_in.get("to") or []
-        if isinstance(raw_to, str):
-            raw_to = re.split(r"[,;\s]+", raw_to)
-        em["to"] = [str(x).strip() for x in raw_to if str(x).strip()]
-    if "tls" in email_in:
-        em["tls"] = bool(email_in["tls"])
-    if "ssl" in email_in:
-        em["ssl"] = bool(email_in["ssl"])
-    if em["enabled"] and (not em["host"] or not em["to"]):
-        return jsonify({"ok": False,
-                        "error": "لتشغيل البريد: اكتب خادم SMTP وعنوان المستلم"}), 400
-    if em["enabled"] and not (em["from"] or em["user"]):
-        return jsonify({"ok": False, "error": "اكتب بريد المرسل (from)"}), 400
-
-    hook_in = data.get("webhook") or {}
-    wh = cfg["webhook"]
-    if "enabled" in hook_in:
-        wh["enabled"] = bool(hook_in["enabled"])
-    if "url" in hook_in:
-        url = str(hook_in.get("url") or "").strip()
-        if url and not url.startswith(("http://", "https://")):
-            return jsonify({"ok": False, "error": "رابط Webhook يجب أن يبدأ بـ http:// أو https://"}), 400
-        if len(url) > 2000:
-            return jsonify({"ok": False, "error": "رابط Webhook طويل جداً"}), 400
-        wh["url"] = url
-    if "secret" in hook_in:
-        secret = str(hook_in.get("secret") or "")
-        if secret:
-            wh["secret"] = secret
-    if hook_in.get("clear_secret"):
-        wh["secret"] = ""
-    for channel in ("slack", "teams"):
-        key = channel + "_url"
-        if key in hook_in:
-            curl_ = str(hook_in.get(key) or "").strip()
-            if curl_ and not curl_.startswith(("http://", "https://")):
-                return jsonify({"ok": False,
-                                "error": f"رابط {channel} يجب أن يبدأ بـ http:// أو https://"}), 400
-            if len(curl_) > 2000:
-                return jsonify({"ok": False, "error": "رابط طويل جداً"}), 400
-            wh[key] = curl_
-    if "kinds" in hook_in:
-        raw_kinds = hook_in.get("kinds") or []
-        if isinstance(raw_kinds, str):
-            raw_kinds = re.split(r"[,،\s]+", raw_kinds)
-        wh["kinds"] = [k for k in NOTIF_KEYS if k in {str(x).strip() for x in raw_kinds}]
-    if wh["enabled"] and not wh["url"]:
-        return jsonify({"ok": False, "error": "لتشغيل Webhook: اكتب رابط الاستقبال"}), 400
-
-    try:
-        save_config_file(cfg)
-    except Exception as e:
-        log(f"تعذر حفظ الإعدادات: {e}")
-        return jsonify({"ok": False, "error": "تعذر حفظ الإعدادات"}), 500
-    apply_runtime_config(cfg)
-    restart = (DASH_HOST != old_host or DASH_PORT != old_port)
-    password_changed = bool(DASH_PW) and (DASH_PW, VIEWER_PW, OPERATOR_PW) != old_pw
-    log("حُدّثت الإعدادات من اللوحة" + (" (يتطلب إعادة تشغيل لتغيير المنفذ)" if restart else ""))
-    message = "حُفظت الإعدادات وطُبّقت فوراً."
-    if restart:
-        message = "حُفظت الإعدادات. أعد تشغيل نبض لتطبيق تغيير المنفذ/الاستماع."
-    if password_changed:
-        message += " سجّل الدخول من جديد."
-    bump_status()
-    return jsonify({
-        "ok": True,
-        "restart_required": restart,
-        "password_changed": password_changed,
-        "telegram_enabled": TG_ON,
-        "message": message,
-    })
 
 
 # مسارات /api/db/* انتقلت إلى backend/api/database.py ضمن خطة التفكيك.
