@@ -30,6 +30,7 @@
 - [x] `backend/api/infra.py` — `/api/infra` للقراءة فقط (PR #10)
 - [x] `backend/api/alerts.py` — التنبيهات وSSE (PR #11)
 - [x] `backend/api/database.py` — `/api/db/*` والنسخ الاحتياطي
+- [x] `backend/api/observability.py` — مسارات المراقبة والصحة والتقارير + `web/pages.py` (PR #15)
 - [ ] مسارات الأجهزة والإعدادات (الأكبر تبعيةً)
 - [ ] خدمات مستقلة في `backend/services/` (تنبيهات، تشخيص، إشعارات)
 

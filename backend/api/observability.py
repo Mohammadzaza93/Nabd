@@ -1,0 +1,378 @@
+# -*- coding: utf-8 -*-
+"""مسارات المراقبة والصحة والتقارير (observability) — انتقلت من nabd.py.
+
+جميع التبعيات تُحقن صرياً عند register(). القيم المتغيّرة وقت التشغيل
+(SNMP_ON, INTERVAL, PING_TRACKER, PAGE, ...) تُمرر كدوال GET حتى تُقرأ
+القيمة الحالية عند كل طلب.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import os
+import time
+from datetime import datetime
+
+from flask import Blueprint, Response, g, jsonify, request
+
+from backend.core import auth
+from web.pages import FAVICON
+
+
+def _prom_escape(value):
+    return str(value).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
+
+def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
+             VERSION, LAST_CYCLE, SAMPLE_RANGES, COLLECTOR_SERVICE,
+             maintenance_map, snmp_summary, snmp_candidates, alert_counts,
+             active_alerts, metrics_series, sla_report, smart_summary,
+             fmt_dur, collector_payload, get_interval, get_live_seconds,
+             get_workers, get_snmp_on, get_dash_pw, get_ping_tracker, page):
+    """سجّل مسارات observability ويعيد الـ Blueprint.
+
+    التبعيات المستقرة (LOCK, DEVS, NET, ...) تُحقن بأسمائها الأصلية، والمتغيّرة
+    وقت التشغيل تُمرر كدوال GET (get_snmp_on, get_interval, page, ...).
+    """
+    bp = Blueprint("observability", __name__)
+
+    @bp.route("/api/status")
+    def api_status():
+        limit = request.args.get("limit", 40, type=int)
+        if limit is None:
+            limit = 40
+        limit = max(1, min(200, limit))
+        with LOCK:
+            devs = [
+                {k: d[k] for k in ("name", "ip", "kind", "group", "parent", "parent_port", "eff", "rtt",
+                                   "since", "last_ok", "down_at", "ports", "ports_at",
+                                   "snmp", "profile", "limits", "fails", "raw")}
+                | {"has_snmp_community": bool(d.get("snmp_community"))}
+                for d in DEVS.values()
+            ]
+            net = {k: NET[k] for k in ("state", "since", "down_at", "probes", "probes_up", "ready")}
+        maint = maintenance_map()
+        by_name = {d["name"]: d for d in devs}
+        try:
+            causes = dict(db_exec("SELECT name,cause FROM incidents WHERE kind='device' "
+                                  "AND ended IS NULL"))
+        except Exception:
+            causes = {}
+        for d in devs:
+            d["maint_until"] = maint.get(d["name"], 0)
+            d["snmp_info"] = snmp_summary(d["name"])
+            parent = d.get("parent") or ""
+            blocked_by = ""
+            cur = parent
+            seen = set()
+            while cur and cur in by_name and cur not in seen:
+                seen.add(cur)
+                p = by_name[cur]
+                if p.get("raw") == "down" or p.get("eff") == "down":
+                    blocked_by = cur
+                    break
+                if p.get("eff") == "unreachable":
+                    # تابع للأعلى حتى نجد السبب الأصلي
+                    parent2 = p.get("parent") or ""
+                    if not parent2:
+                        blocked_by = cur
+                        break
+                cur = p.get("parent") or ""
+            d["blocked_by"] = blocked_by if d["eff"] == "unreachable" else ""
+            if d["eff"] == "down":
+                d["reason"] = "لا يستجيب لفحص Ping"
+                if d.get("fails"):
+                    d["reason"] += f" (فشل متتالٍ: {d['fails']})"
+                if d.get("down_at"):
+                    d["down_since_seconds"] = max(0, int(time.time() - d["down_at"]))
+            elif d["eff"] == "unreachable":
+                d["reason"] = (f"لا يمكن الوصول — الجهاز الأعلى متوقف: {blocked_by}"
+                               if blocked_by else "لا يمكن الوصول — جهاز أعلى في المسار متوقف")
+            elif d["eff"] == "unknown":
+                d["reason"] = "بانتظار أول فحص"
+            else:
+                d["reason"] = "يستجيب بشكل طبيعي"
+                si = d.get("snmp_info") or {}
+                if si.get("ok") and si.get("sysname"):
+                    d["reason"] = f"يستجيب — SNMP: {si.get('sysname')}"
+            if d["eff"] in ("down", "unreachable") and causes.get(d["name"]) not in (None, "قيد التشخيص"):
+                d["reason"] = "السبب المرجّح: " + causes[d["name"]]
+            d.pop("raw", None)
+        snmp_list = [d["snmp_info"] for d in devs if d.get("snmp_info")]
+        with RUNTIME.snmp_lock:
+            snmp_poll = dict(RUNTIME.snmp_poll_state)
+        snmp_block = {
+            "enabled": bool(get_snmp_on()),
+            "monitored": len(snmp_candidates()),
+            "responded": sum(1 for s in snmp_list if s.get("ok")),
+            "poll": snmp_poll,
+        }
+        counts = {"total": len(devs), "up": 0, "down": 0, "unreachable": 0, "unknown": 0}
+        for d in devs:
+            counts[d["eff"]] = counts.get(d["eff"], 0) + 1
+        try:
+            rows = db_exec(
+                "SELECT ts,name,ip,etype FROM events ORDER BY ts DESC LIMIT ?", (limit,)
+            )
+        except Exception:
+            rows = []
+        events = [{"ts": r[0], "name": r[1], "ip": r[2], "type": r[3]} for r in rows]
+        return jsonify({
+            "now": time.time(),
+            "started": STARTED_AT,
+            "interval": get_interval(),
+            "live": get_live_seconds(),
+            "version": VERSION,
+            "counts": counts,
+            "net": net,
+            "snmp": snmp_block,
+            "alerts": alert_counts(),
+            "auth": bool(get_dash_pw()),
+            "role": g.role,
+            "devices": devs,
+            "events": events,
+        })
+
+    @bp.route("/api/metrics/<name>")
+    def api_metrics(name):
+        rng = request.args.get("range", "24h")
+        if rng not in SAMPLE_RANGES:
+            return jsonify({"ok": False, "error": "مدة غير صالحة"}), 400
+        return jsonify(metrics_series(name, rng))
+
+    @bp.route("/metrics")
+    def prometheus_metrics():
+        """تصدير مقاييس بصيغة Prometheus نصية لجمعها في Grafana وغيرها."""
+        lines = []
+
+        def add(name, help_text, metric_type, samples):
+            lines.append(f"# HELP {name} {help_text}")
+            lines.append(f"# TYPE {name} {metric_type}")
+            for labels, value in samples:
+                label_txt = ""
+                if labels:
+                    label_txt = "{" + ",".join(
+                        f'{k}="{_prom_escape(v)}"' for k, v in labels.items()) + "}"
+                lines.append(f"{name}{label_txt} {value}")
+
+        with LOCK:
+            devs = [dict(d) for d in DEVS.values()]
+        with RUNTIME.snmp_lock:
+            states = {n: dict(s) for n, s in RUNTIME.snmp_state.items() if s.get("ok")}
+
+        add("nabd_up", "Nabd monitoring process is running", "gauge", [({}, 1)])
+        add("nabd_build_info", "Nabd version information", "gauge",
+            [({"version": VERSION}, 1)])
+        add("nabd_device_up",
+            "Effective device state (1=up, 0=down/unreachable/unknown)", "gauge",
+            [({"name": d["name"], "kind": d.get("kind") or "device",
+               "group": d.get("group") or ""}, 1 if d["eff"] == "up" else 0)
+             for d in devs])
+        add("nabd_device_rtt_ms", "Last measured RTT in milliseconds", "gauge",
+            [({"name": d["name"]}, round(d["rtt"], 1))
+             for d in devs if isinstance(d.get("rtt"), (int, float))])
+        add("nabd_device_cpu_percent", "SNMP CPU usage percentage", "gauge",
+            [({"name": n}, round(s["summary"]["cpu"], 1))
+             for n, s in states.items()
+             if isinstance((s.get("summary") or {}).get("cpu"), (int, float))])
+        add("nabd_device_memory_percent", "SNMP memory usage percentage", "gauge",
+            [({"name": n}, round(s["summary"]["mem_pct"], 1))
+             for n, s in states.items()
+             if isinstance((s.get("summary") or {}).get("mem_pct"), (int, float))])
+        add("nabd_device_traffic_in_bps", "Inbound traffic bits per second", "gauge",
+            [({"name": n}, round(s["summary"]["in_bps"], 1))
+             for n, s in states.items()
+             if isinstance((s.get("summary") or {}).get("in_bps"), (int, float))])
+        add("nabd_device_traffic_out_bps", "Outbound traffic bits per second", "gauge",
+            [({"name": n}, round(s["summary"]["out_bps"], 1))
+             for n, s in states.items()
+             if isinstance((s.get("summary") or {}).get("out_bps"), (int, float))])
+        total = {"up": 0, "down": 0, "unreachable": 0, "unknown": 0}
+        for d in devs:
+            total[d["eff"]] = total.get(d["eff"], 0) + 1
+        add("nabd_devices_total", "Devices by effective state", "gauge",
+            [({"state": k}, v) for k, v in total.items()])
+        try:
+            alerts = active_alerts()
+            counts = alerts.get("counts") or {}
+            add("nabd_alerts_active", "Active alerts by severity", "gauge",
+                [({"severity": k}, counts.get(k, 0))
+                 for k in ("critical", "warning", "unacked")])
+            add("nabd_maintenance_active", "Devices under maintenance", "gauge",
+                [({}, len(alerts.get("maintenance") or []))])
+        except Exception:
+            pass
+        return Response("\n".join(lines) + "\n",
+                        mimetype="text/plain; version=0.0.4; charset=utf-8")
+
+    @bp.route("/api/reports")
+    def api_reports():
+        rng = request.args.get("range", "24h")
+        if rng not in SAMPLE_RANGES:
+            return jsonify({"ok": False, "error": "مدة غير صالحة"}), 400
+        return jsonify(sla_report(rng))
+
+    @bp.route("/api/summary")
+    def api_summary():
+        rng = request.args.get("range", "24h")
+        if rng not in SAMPLE_RANGES:
+            return jsonify({"ok": False, "error": "مدة غير صالحة"}), 400
+        return jsonify(smart_summary(rng))
+
+    @bp.route("/api/reports/export")
+    def api_reports_export():
+        rng = request.args.get("range", "24h")
+        if rng not in SAMPLE_RANGES:
+            return jsonify({"ok": False, "error": "مدة غير صالحة"}), 400
+        fmt = str(request.args.get("format") or "csv").lower()
+        rep = sla_report(rng) or {"devices": [], "summary": {}, "top_down": []}
+        if fmt in ("pdf", "html", "print"):
+            s = rep.get("summary") or {}
+            rows = rep.get("devices") or []
+            top = rep.get("top_down") or []
+            def esc(v):
+                return str(v if v is not None else "—").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            def pct(v): return "—" if v is None else f"{v}%"
+            def sec(v): return "—" if v in (None, "") else fmt_dur(float(v))
+            now = datetime.now().strftime("%Y-%m-%d %H:%M")
+            tr = []
+            for d in rows:
+                tr.append("<tr>" + "".join(f"<td>{esc(x)}</td>" for x in [
+                    d.get("name"), d.get("ip"), d.get("group"), pct(d.get("pct")),
+                    d.get("avg_rtt"), d.get("outages"), sec(d.get("downtime")),
+                    sec(d.get("mttr")), sec(d.get("mtbf")), d.get("samples")]) + "</tr>")
+            top_tr = []
+            for d in top:
+                top_tr.append("<tr>" + "".join(f"<td>{esc(x)}</td>" for x in [
+                    d.get("name"), d.get("group"), d.get("outages"), sec(d.get("downtime")),
+                    sec(d.get("mttr")), pct(d.get("pct"))]) + "</tr>")
+            html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8>
+<title>تقرير SLA - نبض</title>
+<style>
+body{{font-family:Tahoma,Arial,sans-serif;margin:24px;color:#111;background:#fff}}
+h1{{margin:0 0 6px;font-size:22px}} .mut{{color:#555;font-size:13px;margin-bottom:16px}}
+.cards{{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}}
+.card{{border:1px solid #ccd3dd;border-radius:10px;padding:10px 14px;min-width:140px}}
+.card b{{display:block;font-size:20px;margin-top:4px}}
+table{{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px}}
+th,td{{border:1px solid #d6dce5;padding:6px 8px;text-align:right;white-space:nowrap}}
+th{{background:#f3f6fa}} tr:nth-child(even){{background:#fafbfd}}
+@media print{{.no-print{{display:none}} body{{margin:10mm}}}}
+.bar{{margin:10px 0}}
+button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff;cursor:pointer}}
+</style></head><body>
+<div class="no-print bar"><button onclick="window.print()">حفظ كـ PDF / طباعة</button></div>
+<h1>تقرير توفر الخدمة (SLA) — نبض</h1>
+<div class=mut>المدة: {esc(rng)} · تم الإنشاء: {esc(now)} · الفترة: {esc(datetime.fromtimestamp(rep.get('since',0)).strftime('%Y-%m-%d %H:%M'))} → {esc(datetime.fromtimestamp(rep.get('until',0)).strftime('%Y-%m-%d %H:%M'))}</div>
+<div class=cards>
+  <div class=card>الأجهزة<b>{esc(s.get('devices',0))}</b></div>
+  <div class=card>المراقَبة<b>{esc(s.get('monitored',0))}</b></div>
+  <div class=card>متوسط التوفر<b>{pct(s.get('pct'))}</b></div>
+  <div class=card>الانقطاعات<b>{esc(s.get('outages',0))}</b></div>
+  <div class=card>زمن التوقف الكلي<b>{sec(s.get('downtime'))}</b></div>
+  <div class=card>MTTR<b>{sec(s.get('mttr'))}</b></div>
+  <div class=card>MTBF (متوسط)<b>{sec(s.get('mtbf'))}</b></div>
+</div>
+<h2 style="font-size:15px;margin:18px 0 6px">أكثر الأجهزة سقوطاً</h2>
+<table><thead><tr><th>الجهاز</th><th>المجموعة</th><th>انقطاعات</th><th>زمن التوقف</th><th>MTTR</th><th>التوفر</th></tr></thead>
+<tbody>{"".join(top_tr) or '<tr><td colspan=6>لا توجد بيانات</td></tr>'}</tbody></table>
+<h2 style="font-size:15px;margin:18px 0 6px">تفاصيل الأجهزة</h2>
+<table><thead><tr><th>الجهاز</th><th>IP</th><th>المجموعة</th><th>التوفر</th><th>RTT</th><th>انقطاعات</th><th>التوقف</th><th>MTTR</th><th>MTBF</th><th>عينات</th></tr></thead>
+<tbody>{"".join(tr) or '<tr><td colspan=10>لا توجد بيانات</td></tr>'}</tbody></table>
+</body></html>"""
+            return Response(html, mimetype="text/html; charset=utf-8",
+                            headers={"Content-Disposition": f'inline; filename="nabd-sla-{rng}.html"'})
+
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["الجهاز", "IP", "المجموعة", "التوفر %", "متوسط التأخير ms",
+                    "انقطاعات", "زمن التوقف (ثانية)", "MTTR (ثانية)", "MTBF (ثانية)", "CPU %",
+                    "الذاكرة %", "ذروة الدخول bps", "ذروة الخروج bps", "صيانة (ثانية)",
+                    "العينات"])
+        for d in rep["devices"]:
+            w.writerow([d["name"], d["ip"], d["group"], d["pct"], d["avg_rtt"],
+                        d["outages"], d["downtime"], d["mttr"], d.get("mtbf"), d["avg_cpu"],
+                        d["avg_mem"], d["peak_in"], d["peak_out"],
+                        d.get("maintenance", 0), d["samples"]])
+        return Response("\ufeff" + buf.getvalue(),
+                        mimetype="text/csv; charset=utf-8",
+                        headers={"Content-Disposition":
+                                 f'attachment; filename="nabd-sla-{rng}.csv"'})
+
+    @bp.route("/healthz")
+    def healthz():
+        db_ok = True
+        try:
+            db_exec("SELECT 1")
+        except Exception:
+            db_ok = False
+        with LOCK:
+            devices = len(DEVS)
+            net = NET["state"]
+        return jsonify({"ok": db_ok, "time": time.time(), "devices": devices, "net": net})
+
+    @bp.route("/api/health/system")
+    def api_health_system():
+        """صحة النظام: التطبيق، دورة الفحص، SNMP، قاعدة البيانات، والنسخ."""
+        now = time.time()
+        with LOCK:
+            devs = list(DEVS.values())
+        counts = {"total": len(devs), "up": 0, "down": 0, "unreachable": 0, "unknown": 0}
+        for d in devs:
+            counts[d["eff"]] = counts.get(d["eff"], 0) + 1
+        with RUNTIME.snmp_lock:
+            poll = dict(RUNTIME.snmp_poll_state)
+            sources = [{"name": n, "ok": bool(s.get("ok")), "at": s.get("at"),
+                        "error": str(s.get("error") or "")}
+                       for n, s in RUNTIME.snmp_state.items()]
+        sources.sort(key=lambda x: -(x["at"] or 0))
+        data = {
+            "ok": True, "now": now,
+            "app": {"version": VERSION, "started": STARTED_AT,
+                    "uptime": max(0, now - STARTED_AT), "pid": os.getpid()},
+            "devices": counts,
+            "monitor": {"interval": get_interval(), "last_cycle": LAST_CYCLE["at"],
+                        "duration": LAST_CYCLE["duration"],
+                        "workers": get_workers()},
+            "snmp": {"enabled": bool(get_snmp_on()), "poll": poll,
+                     "sources_ok": sum(1 for s in sources if s["ok"]),
+                     "sources_bad": sum(1 for s in sources if not s["ok"]),
+                     "sources": sources[:60]},
+            "maintenance": len(maintenance_map()),
+            "alerts": alert_counts(),
+            "role": g.role,
+        }
+        if g.role != auth.VIEWER:
+            try:
+                data["db"] = DBM.status()
+            except Exception as e:
+                data["db"] = {"error": str(e)}
+            try:
+                data["backup_dir"] = DBM.backup_dir
+                data["backups"] = len(DBM.list_backups())
+                data["external_backup"] = DBM.external_dir or ""
+            except Exception:
+                pass
+        return jsonify(data)
+
+    @bp.route("/api/collector/status")
+    def api_collector_status():
+        """حالة محرك الفحص المستقل (للوحة والمراقبة الخارجية)."""
+        payload = collector_payload(COLLECTOR_SERVICE)
+        if get_ping_tracker() is not None:
+            with LOCK:
+                names = list(DEVS)
+            payload["failures"] = {name: get_ping_tracker().failures(name) for name in names}
+        return jsonify(payload)
+
+    @bp.route("/favicon.svg")
+    @bp.route("/favicon.ico")
+    def favicon():
+        return Response(FAVICON, mimetype="image/svg+xml",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+    @bp.route("/")
+    def index():
+        return Response(page(), mimetype="text/html")
+
+    app.register_blueprint(bp)
+    return bp

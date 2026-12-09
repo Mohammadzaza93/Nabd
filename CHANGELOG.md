@@ -5,6 +5,10 @@
 ## [2.8] — غير منشور
 
 ### تفكيك البنية
+- فصل مسارات المراقبة والصحة والتقارير (`/api/status`, `/metrics`, `/healthz`,
+  `/api/reports`, `/`) إلى `backend/api/observability.py`.
+- نقل الصفحات والأيقونات الثابتة (`PAGE`, `LOGIN_PAGE`, `FAVICON`) إلى
+  `web/pages.py` — تراجع `nabd.py` بأكثر من 1200 سطر.
 - فصل مسارات الأمان (سجل التدقيق ورموز API) إلى `backend/api/security.py`.
 - فصل نوافذ الصيانة إلى `backend/api/maintenance.py`.
 - فصل `/api/infra` للقراءة فقط إلى `backend/api/infra.py`.
