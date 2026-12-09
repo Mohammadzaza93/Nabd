@@ -18,6 +18,9 @@
   `backend/api/snmp_routes.py`.
 - فصل مسارات الإعدادات (`/api/settings`) إلى `backend/api/settings.py` —
   ومعها لم يبقَ أي `@app.route` في `nabd.py` (كل المسارات الآن Blueprints).
+- إضافة طبقة `backend/domain/` النقية (تنقية الحساس، عرض الجهاز، الطوبولوجيا)
+  ونقل هذا المنطق من `backend/application/use_cases.py` إليها، مع اختبار يمنع
+  أي اعتماد على Flask/DB/الشبكة داخل الطبقة.
 - فصل مسارات المراقبة والصحة والتقارير (`/api/status`, `/metrics`, `/healthz`,
   `/api/reports`, `/`) إلى `backend/api/observability.py`.
 - نقل الصفحات والأيقونات الثابتة (`PAGE`, `LOGIN_PAGE`, `FAVICON`) إلى

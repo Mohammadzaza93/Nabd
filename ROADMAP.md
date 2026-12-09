@@ -39,6 +39,7 @@
 - [x] `backend/api/snmp_routes.py` — فحص المنافذ واستعلام SNMP (PR #21)
 - [x] `backend/api/settings.py` — الإعدادات `/api/settings` (PR #22) — آخر مسار:
   ٠ `@app.route` متبقٍ في `nabd.py`
+- [x] `backend/domain/` — منطق نقي: تنقية الحساس، عرض الجهاز، الطوبولوجيا (PR #23)
 - [ ] خدمات مستقلة في `backend/services/` (تنبيهات، تشخيص، إشعارات)
 
 ## المرحلة 3: مصادر البيانات (قيد التنفيذ)
