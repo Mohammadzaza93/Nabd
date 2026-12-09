@@ -4265,52 +4265,6 @@ def api_clients_label():
     return jsonify({"ok": True})
 
 
-@app.route("/api/alerts")
-def api_alerts():
-    return jsonify(active_alerts())
-
-
-@app.route("/api/stream")
-def api_stream():
-    """SSE: يُخطر اللوحة فور تغيّر الحالة بدل انتظار الـ polling."""
-    def events():
-        global STATUS_REV
-        last_seen = -1
-        yield "retry: 3000\n\n"
-        while True:
-            with STATUS_COND:
-                if last_seen >= 0 and STATUS_REV == last_seen:
-                    STATUS_COND.wait(timeout=20)
-                if STATUS_REV == last_seen:
-                    yield ": keepalive\n\n"
-                    continue
-                last_seen = STATUS_REV
-            yield ("event: status\ndata: " + json.dumps({"rev": last_seen,
-                   "at": time.time()}, separators=(",", ":")) + "\n\n")
-    return Response(stream_with_context(events()), mimetype="text/event-stream",
-                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
-
-
-@app.route("/api/alerts/ack", methods=["POST"])
-def api_alerts_ack():
-    guard = _write_guard()
-    if guard:
-        return guard
-    data = request.get_json(silent=True) or {}
-    key = str(data.get("key") or "").strip()
-    if not key or len(key) > 200:
-        return jsonify({"ok": False, "error": "مفتاح التنبيه غير صالح"}), 400
-    ack = bool(data.get("ack", True))
-    status = str(data.get("status") or ("acknowledged" if ack else "")).strip().lower()
-    note = str(data.get("note") or "").strip()[:500]
-    name = str(data.get("name") or "").strip()[:200]
-    if ack and status not in ACK_STATUSES:
-        return jsonify({"ok": False, "error": "حالة غير صالحة (acknowledged/in_progress/resolved)"}), 400
-    ack_alert(key, ack, status=status or "acknowledged", note=note, name=name)
-    bump_status()
-    return jsonify({"ok": True, "key": key, "acked": ack, "status": status if ack else "", "note": note})
-
-
 def alert_counts():
     try:
         data = active_alerts()
@@ -4374,6 +4328,22 @@ def _states_snapshot():
 register_infra(app, devices_snapshot=_devices_snapshot,
                states_snapshot=_states_snapshot,
                snmp_enabled=lambda: SNMP_ON, infra_types=INFRA_TYPES)
+
+
+# مسارات التنبيهات والبث الحي (SSE) انتقلت إلى وحدة مستقلة
+from backend.api.alerts import register as register_alerts  # noqa: E402
+
+
+def _status_wait(last_seen, timeout):
+    with STATUS_COND:
+        if last_seen >= 0 and STATUS_REV == last_seen:
+            STATUS_COND.wait(timeout)
+        return STATUS_REV
+
+
+register_alerts(app, active_alerts=active_alerts, ack_alert=ack_alert,
+                bump_status=bump_status, ack_statuses=ACK_STATUSES,
+                status_wait=_status_wait, guard=_write_guard)
 
 
 @app.after_request
