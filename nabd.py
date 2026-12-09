@@ -3526,6 +3526,9 @@ from backend.api.snmp_routes import register as register_snmp  # noqa: E402
 # مسارات الإعدادات انتقلت إلى backend/api/settings.py
 from backend.api.settings import register as register_settings  # noqa: E402
 
+# مسارات قراءة فقط فوق حالات الاستخدام الأربع
+from backend.api.insights import register as register_insights  # noqa: E402
+
 
 def _register_nabd_blueprints(app, runtime=None):
     """Register all current Nabd Blueprints with explicit injected dependencies.
@@ -3645,6 +3648,11 @@ def _register_nabd_blueprints(app, runtime=None):
         get_tg_on=lambda: TG_ON, get_thresh=lambda: THRESH,
         get_token_ok=lambda: TOKEN_OK, get_viewer_pw=lambda: VIEWER_PW,
         get_workers=lambda: WORKERS)
+
+    register_insights(
+        app, devices_snapshot=_devices_snapshot,
+        alerts_snapshot=lambda: (active_alerts() or {}).get("alerts") or [],
+        diagnose=diagnose)
 
     # PWA is registered by backend.app.create_app before this helper.
 
