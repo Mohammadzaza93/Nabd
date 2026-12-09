@@ -3517,6 +3517,9 @@ from backend.api.clients import register as register_clients  # noqa: E402
 # مسارات الإشعارات (تيليجرام/Webhook/البريد) انتقلت إلى backend/api/notify.py
 from backend.api.notify import register as register_notify  # noqa: E402
 
+# مسارات الفحص والاكتشاف انتقلت إلى backend/api/scan.py
+from backend.api.scan import register as register_scan  # noqa: E402
+
 
 def _register_nabd_blueprints(app, runtime=None):
     """Register all current Nabd Blueprints with explicit injected dependencies.
@@ -3590,6 +3593,15 @@ def _register_nabd_blueprints(app, runtime=None):
                     webhook_send=webhook_send, email_send=email_send,
                     get_chats=lambda: CHATS, get_tg_on=lambda: TG_ON,
                     get_token=lambda: TOKEN, get_email=lambda: EMAIL)
+
+    register_scan(app, _write_guard=_write_guard,
+                  start_scan_async=lambda *a, **k: start_scan_async(*a, **k),
+                  add_scan_candidates=lambda *a, **k: add_scan_candidates(*a, **k),
+                  log_event=log_event, notify=notify, log=log,
+                  bump_status=bump_status, _discover_missing=_discover_missing,
+                  run_discovery=lambda *a, **k: run_discovery(*a, **k),
+                  SCAN_LOCK=SCAN_LOCK, SCAN_STATE=SCAN_STATE,
+                  DISCOVER_LOCK=DISCOVER_LOCK, get_disc_on=lambda: DISC_ON)
 
     # PWA is registered by backend.app.create_app before this helper.
 
@@ -3997,82 +4009,6 @@ def api_settings():
         "telegram_enabled": TG_ON,
         "message": message,
     })
-
-
-@app.route("/api/scan/start", methods=["POST"])
-def api_scan_start():
-    guard = _write_guard()
-    if guard:
-        return guard
-    try:
-        start_scan_async()
-    except RuntimeError as e:
-        return jsonify({"ok": False, "error": str(e)}), 409
-    return jsonify({"ok": True, "message": "بدأ فحص الشبكة"})
-
-
-@app.route("/api/scan/status")
-def api_scan_status():
-    with SCAN_LOCK:
-        state = {k: v for k, v in SCAN_STATE.items() if k != "results"}
-        state["results"] = list(SCAN_STATE["results"])
-    return jsonify(state)
-
-
-@app.route("/api/scan/add", methods=["POST"])
-def api_scan_add():
-    guard = _write_guard()
-    if guard:
-        return guard
-    data = request.get_json(silent=True) or {}
-    with SCAN_LOCK:
-        results = list(SCAN_STATE["results"])
-    if data.get("all"):
-        chosen = [r for r in results if not r.get("known")]
-    else:
-        wanted = {str(x) for x in (data.get("ips") or [])}
-        chosen = [r for r in results if r.get("ip") in wanted]
-    added, skipped, changes = add_scan_candidates(chosen)
-    if added:
-        for x in added:
-            log_event(time.time(), x["name"], x["ip"], "new_device")
-        notify(f"🆕 أُضيف {len(added)} جهاز من فحص الشبكة إلى المراقبة\n"
-               + "، ".join(f"{x['name']} ({x['ip']})" for x in added[:10]),
-               "new_device")
-    for ch in changes:
-        log_event(time.time(), ch["name"], ch["new_ip"], "ip_change")
-    if changes:
-        notify("🔄 تغيّر عنوان IP لـ " + str(len(changes)) + " جهاز\n" +
-               "، ".join(f"{x['name']}: {x['old_ip']} ← {x['new_ip']}" for x in changes[:10]),
-               "new_device")
-    return jsonify({"ok": True, "added": added, "skipped": skipped, "changes": changes})
-
-
-@app.route("/api/discover", methods=["POST"])
-def api_discover_now():
-    guard = _write_guard()
-    if guard:
-        return guard
-    if not DISC_ON:
-        return jsonify({"ok": False,
-                        "error": "أكمل عنوان الراوتر ومستخدمه وكلمة مروره في الإعدادات أولاً",
-                        "missing": _discover_missing()}), 400
-    if not DISCOVER_LOCK.acquire(False):
-        return jsonify({"ok": False, "error": "الاكتشاف قيد التنفيذ بالفعل"}), 409
-    try:
-        new = run_discovery(live=True)
-    except Exception as e:
-        log(f"فشل الاكتشاف من اللوحة: {e}")
-        return jsonify({"ok": False, "error": f"فشل الاكتشاف: {e}"}), 502
-    finally:
-        DISCOVER_LOCK.release()
-    if new:
-        for x in new:
-            log_event(time.time(), x["name"], x["ip"], "new_device")
-        notify(f"🆕 اكتُشف {len(new)} جهاز من الراوتر وأُضيف للمراقبة\n"
-               + "، ".join(f"{x['name']} ({x['ip']})" for x in new[:10]), "new_device")
-    bump_status()
-    return jsonify({"ok": True, "new": new})
 
 
 @app.route("/api/device/<name>/ports", methods=["POST"])
