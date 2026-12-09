@@ -4356,69 +4356,6 @@ def api_alerts_ack():
     return jsonify({"ok": True, "key": key, "acked": ack, "status": status if ack else "", "note": note})
 
 
-@app.route("/api/maintenance/schedules", methods=["GET", "POST"])
-def api_maint_schedules():
-    if request.method == "GET":
-        try:
-            rows = db_exec("SELECT id, scope, weekday, start_min, duration_min, enabled "
-                           "FROM maintenance_schedule ORDER BY id")
-        except Exception as e:
-            return jsonify({"ok": False, "error": f"تعذر جلب الجدولة: {e}"}), 500
-        return jsonify({"ok": True, "now": time.time(), "schedules": [
-            {"id": r[0], "scope": r[1], "weekday": r[2], "start_min": r[3],
-             "duration_min": r[4], "enabled": bool(r[5])} for r in rows]})
-    guard = _write_guard()
-    if guard:
-        return guard
-    data = request.get_json(silent=True) or {}
-    scope = str(data.get("scope") or "").strip()[:200]
-    if not scope:
-        return jsonify({"ok": False, "error": "اختر جهازاً أو مجموعة"}), 400
-    weekday = _as_int(data.get("weekday", 0), 0, 0)
-    if weekday > 6:
-        return jsonify({"ok": False, "error": "يوم غير صالح (0-6)"}), 400
-    m = re.fullmatch(r"(\d{1,2}):(\d{2})", str(data.get("start") or "02:00"))
-    if not m:
-        return jsonify({"ok": False, "error": "وقت البداية غير صالح (HH:MM)"}), 400
-    start_min = min(23, int(m.group(1))) * 60 + min(59, int(m.group(2)))
-    duration = min(1440, _as_int(data.get("duration_min", 60), 60, 5))
-    db_exec("INSERT INTO maintenance_schedule(scope, weekday, start_min, duration_min, enabled) "
-            "VALUES (?,?,?,?,1)", (scope, weekday, start_min, duration))
-    return jsonify({"ok": True, "scope": scope, "weekday": weekday,
-                    "start_min": start_min, "duration_min": duration})
-
-
-@app.route("/api/maintenance/schedules/<int:sid>", methods=["DELETE"])
-def api_maint_schedule_delete(sid):
-    guard = _write_guard()
-    if guard:
-        return guard
-    db_exec("DELETE FROM maintenance_schedule WHERE id=?", (sid,))
-    MAINT_SCHED_DONE.pop(sid, None)
-    return jsonify({"ok": True})
-
-
-@app.route("/api/devices/<name>/maintenance", methods=["POST"])
-def api_device_maintenance(name):
-    guard = _write_guard()
-    if guard:
-        return guard
-    with LOCK:
-        if name not in DEVS:
-            return jsonify({"ok": False, "error": "لم أجد الجهاز"}), 404
-    data = request.get_json(silent=True) or {}
-    minutes = _as_int(data.get("minutes", 0), 0, 0)
-    until = set_maintenance(name, minutes)
-    log_event(time.time(), name,
-              (DEVS.get(name) or {}).get("ip", "-"),
-              "maintenance_on" if minutes else "maintenance_off")
-    log(f"وضع الصيانة لجهاز {name}: " +
-        ("مفعّل " + str(minutes) + " دقيقة" if minutes else "متوقف"))
-    bump_status()
-    return jsonify({"ok": True, "name": name, "until": until,
-                    "active": until > time.time()})
-
-
 def alert_counts():
     try:
         data = active_alerts()
@@ -4447,6 +4384,22 @@ from backend.api.security import register as register_security  # noqa: E402
 
 register_security(app, db_exec, auth, _write_guard, SAMPLE_RANGES, log,
                   on_token_change=lambda: TOKEN_ROLES.clear())
+
+
+# مسارات الصيانة انتقلت إلى وحدة مستقلة ضمن خطة التفكيك
+from backend.api.maintenance import register as register_maintenance  # noqa: E402
+
+
+def _device_snapshot(name):
+    with LOCK:
+        dev = DEVS.get(name)
+        return dict(dev) if dev else None
+
+
+register_maintenance(app, db_exec=db_exec, guard=_write_guard, as_int=_as_int,
+                     device_get=_device_snapshot, set_maintenance=set_maintenance,
+                     log_event=log_event, log=log, bump_status=bump_status,
+                     sched_done=MAINT_SCHED_DONE)
 
 
 @app.after_request
