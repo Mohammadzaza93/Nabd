@@ -14,6 +14,8 @@
   `/api/email/test`) إلى `backend/api/notify.py`.
 - فصل الفحص والاكتشاف (`/api/scan/*`, `/api/discover`) إلى
   `backend/api/scan.py`.
+- فصل فحص المنافذ واستعلام SNMP (`/api/device*`, `/api/snmp/*`) إلى
+  `backend/api/snmp_routes.py`.
 - فصل مسارات المراقبة والصحة والتقارير (`/api/status`, `/metrics`, `/healthz`,
   `/api/reports`, `/`) إلى `backend/api/observability.py`.
 - نقل الصفحات والأيقونات الثابتة (`PAGE`, `LOGIN_PAGE`, `FAVICON`) إلى
