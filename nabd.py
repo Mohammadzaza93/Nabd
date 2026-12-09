@@ -43,12 +43,13 @@ from urllib.parse import urlparse, quote
 
 import requests
 import yaml
-from flask import Flask, Response, g, jsonify, redirect, request, send_file, stream_with_context
+from flask import Response, g, jsonify, redirect, request, send_file, stream_with_context
 
 try:
     from snmp import SNMPClient, SNMPError, SNMPTimeout, oid_under, to_int
     from db import Database
     from backend.api.status import collector_payload
+    from backend.app import create_app
     from backend.config import (
         NOTIF_KEYS,
         _as_float,
@@ -67,12 +68,12 @@ try:
     from collector.publisher import ResultPublisher
     from collector.probes.ping import PingProbe
     from collector.scheduler import ProbeScheduler, as_targets
-    from web.pwa import pwa as pwa_bp
 except ImportError:  # تشغيل nabd.py من مجلد آخر
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from snmp import SNMPClient, SNMPError, SNMPTimeout, oid_under, to_int
     from db import Database
     from backend.api.status import collector_payload
+    from backend.app import create_app
     from backend.config import (
         NOTIF_KEYS,
         _as_float,
@@ -91,7 +92,6 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     from collector.publisher import ResultPublisher
     from collector.probes.ping import PingProbe
     from collector.scheduler import ProbeScheduler, as_targets
-    from web.pwa import pwa as pwa_bp
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -3194,12 +3194,7 @@ def active_alerts():
 
 
 # ---------------------------------------------------------------- لوحة التحكم
-app = Flask(__name__)
-try:
-    app.json.ensure_ascii = False
-except Exception:
-    pass
-app.register_blueprint(pwa_bp)
+app = create_app(runtime=RUNTIME, app_name=__name__)
 
 
 def _rate_limit_reply(rec):
@@ -4142,8 +4137,7 @@ def _write_guard():
 # مسارات الأمان (التدقيق والرموز) انتقلت إلى وحدة مستقلة ضمن خطة التفكيك
 from backend.api.security import register as register_security  # noqa: E402
 
-register_security(app, db_exec, auth, _write_guard, SAMPLE_RANGES, log,
-                  on_token_change=lambda: TOKEN_ROLES.clear())
+
 
 
 # مسارات الصيانة انتقلت إلى وحدة مستقلة ضمن خطة التفكيك
@@ -4156,10 +4150,7 @@ def _device_snapshot(name):
         return dict(dev) if dev else None
 
 
-register_maintenance(app, db_exec=db_exec, guard=_write_guard, as_int=_as_int,
-                     device_get=_device_snapshot, set_maintenance=set_maintenance,
-                     log_event=log_event, log=log, bump_status=bump_status,
-                     sched_done=MAINT_SCHED_DONE)
+
 
 
 # مسار البنية التحتية للقراءة فقط انتقل أيضاً إلى وحدة مستقلة
@@ -4176,9 +4167,7 @@ def _states_snapshot():
         return {n: copy.deepcopy(s) for n, s in RUNTIME.snmp_state.items()}
 
 
-register_infra(app, devices_snapshot=_devices_snapshot,
-               states_snapshot=_states_snapshot,
-               snmp_enabled=lambda: SNMP_ON, infra_types=INFRA_TYPES)
+
 
 
 # مسارات التنبيهات والبث الحي (SSE) انتقلت إلى وحدة مستقلة
@@ -4192,9 +4181,7 @@ def _status_wait(last_seen, timeout):
         return STATUS_REV
 
 
-register_alerts(app, active_alerts=active_alerts, ack_alert=ack_alert,
-                bump_status=bump_status, ack_statuses=ACK_STATUSES,
-                status_wait=_status_wait, guard=_write_guard)
+
 
 
 # مسارات قاعدة البيانات والنسخ الاحتياطي انتقلت إلى وحدة مستقلة
@@ -4211,10 +4198,46 @@ def _save_and_apply(cfg):
     apply_runtime_config(cfg)
 
 
-register_database(app, dbm=DBM, version=VERSION, guard=_write_guard, as_int=_as_int,
-                  config_snapshot=_config_snapshot,
-                  normalize_config=_normalize_config,
-                  save_and_apply=_save_and_apply, log_event=log_event, log=log)
+
+
+
+def _register_nabd_blueprints(app, runtime=None):
+    """Register all current Nabd Blueprints with explicit injected dependencies.
+
+    App factory boundary; no routes are added/removed. Order preserves current
+    registration order; `devices` is appended after core Blueprints.
+    """
+    register_security(app, db_exec, auth, _write_guard, SAMPLE_RANGES, log,
+                      on_token_change=lambda: TOKEN_ROLES.clear())
+
+    register_maintenance(app, db_exec=db_exec, guard=_write_guard, as_int=_as_int,
+                         device_get=_device_snapshot, set_maintenance=set_maintenance,
+                         log_event=log_event, log=log, bump_status=bump_status,
+                         sched_done=MAINT_SCHED_DONE)
+
+    register_infra(app, devices_snapshot=_devices_snapshot,
+                   states_snapshot=_states_snapshot,
+                   snmp_enabled=lambda: SNMP_ON, infra_types=INFRA_TYPES)
+
+    register_alerts(app, active_alerts=active_alerts, ack_alert=ack_alert,
+                    bump_status=bump_status, ack_statuses=ACK_STATUSES,
+                    status_wait=_status_wait, guard=_write_guard)
+
+    register_database(app, dbm=DBM, version=VERSION, guard=_write_guard, as_int=_as_int,
+                      config_snapshot=_config_snapshot,
+                      normalize_config=_normalize_config,
+                      save_and_apply=_save_and_apply, log_event=log_event, log=log)
+
+    from backend.api.devices import register as register_devices
+    register_devices(app, db_exec=db_exec, add_device=add_device,
+                     delete_device=delete_device, update_device=update_device,
+                     write_guard=_write_guard, log_event=log_event, log=log,
+                     bump_status=bump_status, lock=LOCK, devs=DEVS)
+
+    # PWA is registered by backend.app.create_app before this helper.
+
+
+_register_nabd_blueprints(app, runtime=RUNTIME)
 
 
 @app.after_request
@@ -7029,16 +7052,6 @@ def main():
             web.join(1)
         except KeyboardInterrupt:
             break
-
-
-# ---Blueprints registers (phase 2)---
-from backend.api.devices import register as register_devices  # noqa: E402
-
-
-register_devices(app, db_exec=db_exec, add_device=add_device,
-                 delete_device=delete_device, update_device=update_device,
-                 write_guard=_write_guard, log_event=log_event, log=log,
-                 bump_status=bump_status, lock=LOCK, devs=DEVS)
 
 
 if __name__ == "__main__":
