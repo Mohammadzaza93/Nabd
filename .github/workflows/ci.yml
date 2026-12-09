@@ -124,6 +124,9 @@ jobs:
       - name: Access point clients
         run: python tests/test_clients.py
 
+      - name: Maintenance routes (blueprint)
+        run: python tests/test_maintenance_api.py
+
       - name: Login and roles
         run: python tests/test_auth.py
 
