@@ -12,6 +12,8 @@
 - فصل مسارات المتصلين (`/api/clients*`) إلى `backend/api/clients.py`.
 - فصل اختبارات الإشعارات (`/api/telegram/*`, `/api/webhook/test`,
   `/api/email/test`) إلى `backend/api/notify.py`.
+- فصل الفحص والاكتشاف (`/api/scan/*`, `/api/discover`) إلى
+  `backend/api/scan.py`.
 - فصل مسارات المراقبة والصحة والتقارير (`/api/status`, `/metrics`, `/healthz`,
   `/api/reports`, `/`) إلى `backend/api/observability.py`.
 - نقل الصفحات والأيقونات الثابتة (`PAGE`, `LOGIN_PAGE`, `FAVICON`) إلى

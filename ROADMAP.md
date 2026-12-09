@@ -35,6 +35,7 @@
 - [x] `backend/api/events.py` — سجل الأحداث والحوادث (PR #17)
 - [x] `backend/api/clients.py` — المتصلون اللاسلكيون (PR #18)
 - [x] `backend/api/notify.py` — اختبار الإشعارات تيليجرام/Webhook/البريد (PR #19)
+- [x] `backend/api/scan.py` — الفحص والاكتشاف التلقائي (PR #20)
 - [ ] مسارات الأجهزة والإعدادات (الأكبر تبعيةً)
 - [ ] خدمات مستقلة في `backend/services/` (تنبيهات، تشخيص، إشعارات)
 
