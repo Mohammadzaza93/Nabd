@@ -21,6 +21,9 @@
 - إضافة طبقة `backend/domain/` النقية (تنقية الحساس، عرض الجهاز، الطوبولوجيا)
   ونقل هذا المنطق من `backend/application/use_cases.py` إليها، مع اختبار يمنع
   أي اعتماد على Flask/DB/الشبكة داخل الطبقة.
+- إضافة طبقة `backend/infrastructure/` (محوّل ملفات الإعدادات: المسارات، قراءة
+  YAML الآمنة، الكتابة الذرّية) واعتماد `backend.config` عليها مع إعادة تصدير
+  الأسماء نفسها للتوافق، واختبار يمنع اعتماد `domain`/`application` عليها.
 - فصل مسارات المراقبة والصحة والتقارير (`/api/status`, `/metrics`, `/healthz`,
   `/api/reports`, `/`) إلى `backend/api/observability.py`.
 - نقل الصفحات والأيقونات الثابتة (`PAGE`, `LOGIN_PAGE`, `FAVICON`) إلى

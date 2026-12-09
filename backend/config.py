@@ -10,10 +10,14 @@ from __future__ import annotations
 import copy
 import os
 import re
-from dataclasses import dataclass
-from pathlib import Path
 
 import yaml
+
+from backend.infrastructure.config_file import (  # noqa: F401  (re-export)
+    Paths,
+    load_yaml_config,
+    resolve_paths,
+)
 
 # جذر المشروع، ويُستخدم fallback لمسارات الإعدادات الافتراضية.
 _PACKAGE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,34 +26,6 @@ _BASE = os.environ.get("NABD_HOME") or _PACKAGE_ROOT
 NOTIF_KEYS = ("device_down", "device_up", "internet", "new_device", "daily_report",
               "port_down", "high_cpu", "high_mem", "high_rtt", "sfp_low",
               "custom_sensor", "new_client")
-
-
-@dataclass(frozen=True)
-class Paths:
-    base: Path
-    config: Path
-    devices: Path
-    db: Path
-
-
-def resolve_paths(base=None) -> Paths:
-    """يعيد مسارات Nabd. يحترم `base` ثم `NABD_HOME`. لا يقرأ أي ملف."""
-    base_path = Path(base or os.environ.get("NABD_HOME") or ".").resolve()
-    return Paths(
-        base=base_path,
-        config=base_path / "config.yaml",
-        devices=base_path / "devices.csv",
-        db=base_path / "nabd.db",
-    )
-
-
-def load_yaml_config(path) -> dict:
-    """يحمّل YAML ويتحقق أن المحتوى قاموس؛ يرفع ValueError للقيم غير الصالحة."""
-    with Path(path).open(encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
-    if not isinstance(data, dict):
-        raise ValueError("config.yaml يجب أن يحتوي على قاموس إعدادات")
-    return data
 
 
 def _load_cfg(config_path, fail=None):
