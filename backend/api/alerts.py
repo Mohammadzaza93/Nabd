@@ -1,0 +1,71 @@
+# -*- coding: utf-8 -*-
+"""مسارات التنبيهات والبث الحي (SSE).
+
+خطوة ضمن تفكيك nabd.py (المرحلة 2). يستقبل الـBlueprint منفّذات جاهزة
+(`active_alerts`, `ack_alert`, `bump_status`) ودالة انتظار لحالة الحالة
+(`status_wait`) بدل الاعتماد على المتغيرات العامة وقفلها مباشرة.
+"""
+from __future__ import annotations
+
+import json
+import time
+
+from flask import Blueprint, Response, jsonify, request, stream_with_context
+
+
+def register(app, *, active_alerts, ack_alert, bump_status, ack_statuses,
+             status_wait, guard):
+    """يسجّل مسارات التنبيهات ويعيد الـ Blueprint.
+
+    status_wait(last_seen, timeout) -> int : ينتظر تغيّر الحالة ويعيد الإصدار
+    الحالي (نفس القيمة إن انتهت المدة بلا تغيير). يتولى القفل داخلياً.
+    """
+    bp = Blueprint("alerts", __name__)
+
+    @bp.route("/api/alerts")
+    def api_alerts():
+        return jsonify(active_alerts())
+
+    @bp.route("/api/stream")
+    def api_stream():
+        """SSE: يُخطر اللوحة فور تغيّر الحالة بدل انتظار الـ polling."""
+        def events():
+            last_seen = -1
+            yield "retry: 3000\n\n"
+            while True:
+                rev = status_wait(last_seen, 20)
+                if rev == last_seen:
+                    yield ": keepalive\n\n"
+                    continue
+                last_seen = rev
+                yield ("event: status\ndata: " + json.dumps(
+                    {"rev": last_seen, "at": time.time()},
+                    separators=(",", ":")) + "\n\n")
+        return Response(stream_with_context(events()),
+                        mimetype="text/event-stream",
+                        headers={"Cache-Control": "no-cache",
+                                 "X-Accel-Buffering": "no"})
+
+    @bp.route("/api/alerts/ack", methods=["POST"])
+    def api_alerts_ack():
+        blocked = guard()
+        if blocked:
+            return blocked
+        data = request.get_json(silent=True) or {}
+        key = str(data.get("key") or "").strip()
+        if not key or len(key) > 200:
+            return jsonify({"ok": False, "error": "مفتاح التنبيه غير صالح"}), 400
+        ack = bool(data.get("ack", True))
+        status = str(data.get("status") or ("acknowledged" if ack else "")).strip().lower()
+        note = str(data.get("note") or "").strip()[:500]
+        name = str(data.get("name") or "").strip()[:200]
+        if ack and status not in ack_statuses:
+            return jsonify({"ok": False,
+                            "error": "حالة غير صالحة (acknowledged/in_progress/resolved)"}), 400
+        ack_alert(key, ack, status=status or "acknowledged", note=note, name=name)
+        bump_status()
+        return jsonify({"ok": True, "key": key, "acked": ack,
+                        "status": status if ack else "", "note": note})
+
+    app.register_blueprint(bp)
+    return bp
