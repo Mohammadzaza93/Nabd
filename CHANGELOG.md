@@ -9,6 +9,7 @@
   `/api/mfa/*`) إلى `backend/api/auth.py`.
 - فصل مسارات سجل الأحداث والحوادث (`/api/events*`, `/api/incidents*`) إلى
   `backend/api/events.py` مع مرشّحات السجل وتسميات الأحداث.
+- فصل مسارات المتصلين (`/api/clients*`) إلى `backend/api/clients.py`.
 - فصل مسارات المراقبة والصحة والتقارير (`/api/status`, `/metrics`, `/healthz`,
   `/api/reports`, `/`) إلى `backend/api/observability.py`.
 - نقل الصفحات والأيقونات الثابتة (`PAGE`, `LOGIN_PAGE`, `FAVICON`) إلى
