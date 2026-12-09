@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""PR-2: اختبارات backend.runtime.AppRuntime."""
+import queue
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from backend.runtime import AppRuntime  # noqa: E402
+
+
+def test_constructor_sets_fields_and_does_not_init_db(tmp_path):
+    rt = AppRuntime(tmp_path, {"database": {"driver": "sqlite"}}, paths=None)
+    assert rt.base == tmp_path
+    assert rt.cfg == {"database": {"driver": "sqlite"}}
+    assert rt.db is None
+    assert rt.sample_store is None
+    assert rt.collector_service is None
+    assert rt.ping_tracker is None
+    assert isinstance(rt.collector_publisher, object)
+
+
+def test_locks_and_queues_are_per_instance(tmp_path):
+    a = AppRuntime(tmp_path, {})
+    b = AppRuntime(tmp_path, {})
+
+    # mutable state not shared
+    assert a.auth_fails is not b.auth_fails
+    assert a.snmp_state is not b.snmp_state
+    assert a.snmp_history is not b.snmp_history
+    assert a.snmp_prev is not b.snmp_prev
+    assert a.snmp_alerts is not b.snmp_alerts
+    assert a.scan_state is not b.scan_state
+    assert a.escalation_state is not b.escalation_state
+
+    # nested lists not shared
+    a.scan_state["results"].append("x")
+    assert b.scan_state["results"] == []
+
+    # locks not shared
+    for lock_name in (
+        "cfg_lock", "auth_fail_lock", "escalation_lock", "discover_lock",
+        "scan_lock", "snmp_lock", "snmp_poll_lock", "maintenance_lock",
+    ):
+        assert getattr(a, lock_name) is not getattr(b, lock_name)
+
+    # queues not shared
+    assert a.email_queue is not b.email_queue
+    assert a.webhook_queue is not b.webhook_queue
+    a.email_queue.put("x")
+    assert b.email_queue.empty()
+    assert isinstance(a.email_queue, queue.Queue)
+    assert isinstance(a.webhook_queue, queue.Queue)
+
+
+def test_default_scan_and_snmp_poll_state_matches_current_nabd(tmp_path):
+    rt = AppRuntime(tmp_path, {})
+    assert rt.scan_state == {
+        "running": False, "started": 0.0, "finished": 0.0, "total": 0,
+        "done": 0, "alive": 0, "results": [], "error": "", "subnets": [],
+    }
+    assert rt.snmp_poll_state == {
+        "running": False, "started": 0.0, "finished": 0.0,
+        "done": 0, "total": 0, "ok": 0, "error": "",
+    }
+    assert rt.email_queue.maxsize == 200
+    assert rt.webhook_queue.maxsize == 200
+
+
+def test_init_db_uses_database_and_sample_store(monkeypatch, tmp_path):
+    created = {}
+
+    class FakeDB:
+        def __init__(self, base, cfg=None):
+            created["base"] = base
+            created["cfg"] = cfg
+            self.cfg = cfg
+
+    class FakeSampleStore:
+        def __init__(self, db):
+            created["sample_db"] = db
+
+    monkeypatch.setattr("backend.runtime.Database", FakeDB)
+    monkeypatch.setattr("backend.runtime.SampleStore", FakeSampleStore)
+
+    rt = AppRuntime(tmp_path, {"database": {"driver": "sqlite"}})
+    returned = rt.init_db()
+
+    assert isinstance(returned, FakeDB)
+    assert rt.db is returned
+    assert isinstance(rt.sample_store, FakeSampleStore)
+    assert created["base"] == str(tmp_path)
+    assert created["cfg"] == {"driver": "sqlite"}
+    assert created["sample_db"] is returned
+
+
+def test_init_ping_tracker(monkeypatch, tmp_path):
+    class FakeFailureTracker:
+        def __init__(self, threshold):
+            self.threshold = threshold
+
+    monkeypatch.setattr("backend.runtime.FailureTracker", FakeFailureTracker)
+    rt = AppRuntime(tmp_path, {})
+    tracker = rt.init_ping_tracker(7)
+    assert isinstance(tracker, FakeFailureTracker)
+    assert tracker.threshold == 7
+    assert rt.ping_tracker is tracker
+
+
+def test_close_calls_db_close_when_available(tmp_path):
+    class Closable:
+        def __init__(self):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    rt = AppRuntime(tmp_path, {})
+    db = Closable()
+    rt.db = db
+    rt.close()
+    assert db.closed is True
+
+
+def test_close_without_db_or_close_is_noop(tmp_path):
+    rt = AppRuntime(tmp_path, {})
+    rt.close()  # no db
+    rt.db = object()  # no close
+    rt.close()
+
+
+if __name__ == "__main__":
+    print("Run with: python -m pytest tests/test_runtime.py")

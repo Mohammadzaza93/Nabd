@@ -49,9 +49,19 @@ try:
     from snmp import SNMPClient, SNMPError, SNMPTimeout, oid_under, to_int
     from db import Database
     from backend.api.status import collector_payload
+    from backend.config import (
+        NOTIF_KEYS,
+        _as_float,
+        _as_int,
+        _as_range,
+        _load_cfg,
+        _norm_hour,
+        _normalize_config,
+    )
     from backend.core.alerts import FailureTracker
     from backend.core.diagnosis import diagnose, root_cause
     from backend.core import auth
+    from backend.runtime import AppRuntime
     from backend.storage.retention import RetentionPolicy
     from backend.storage.time_series import SampleStore
     from collector.publisher import ResultPublisher
@@ -63,9 +73,19 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     from snmp import SNMPClient, SNMPError, SNMPTimeout, oid_under, to_int
     from db import Database
     from backend.api.status import collector_payload
+    from backend.config import (
+        NOTIF_KEYS,
+        _as_float,
+        _as_int,
+        _as_range,
+        _load_cfg,
+        _norm_hour,
+        _normalize_config,
+    )
     from backend.core.alerts import FailureTracker
     from backend.core.diagnosis import diagnose, root_cause
     from backend.core import auth
+    from backend.runtime import AppRuntime
     from backend.storage.retention import RetentionPolicy
     from backend.storage.time_series import SampleStore
     from collector.publisher import ResultPublisher
@@ -93,49 +113,12 @@ def _fail(msg):
 
 
 # ---------------------------------------------------------------- الإعدادات
-def _load_cfg():
-    try:
-        with open(CONFIG_PATH, encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
-    except FileNotFoundError:
-        _fail(f"لم أجد ملف الإعدادات: {CONFIG_PATH}")
-    except yaml.YAMLError as e:
-        _fail(f"config.yaml غير صالح: {e}")
-    if not isinstance(data, dict):
-        _fail("config.yaml يجب أن يحتوي على قاموس إعدادات")
-    return data
-
-
-CFG = _load_cfg()
+CFG = _load_cfg(CONFIG_PATH, _fail)
 DBM = Database(BASE, CFG.get("database") or {})
 SAMPLE_STORE = SampleStore(DBM)
 COLLECTOR_PUBLISHER = ResultPublisher()
 COLLECTOR_SERVICE = None
 PING_TRACKER = None
-
-
-def _as_int(value, default, minimum=0):
-    try:
-        value = int(value)
-    except (TypeError, ValueError):
-        return default
-    return value if value >= minimum else default
-
-
-def _as_float(value, default, minimum=0.0):
-    try:
-        value = float(value)
-    except (TypeError, ValueError):
-        return default
-    return value if value >= minimum else default
-
-
-def _as_range(value, default, low, high):
-    try:
-        value = float(value)
-    except (TypeError, ValueError):
-        return default
-    return min(high, max(low, value))
 
 
 TG = CFG.get("telegram") or {}
@@ -199,11 +182,24 @@ AUTH_FAIL_LOCK = threading.Lock()
 DISC = CFG.get("discover") or {}
 SCAN = CFG.get("scan") or {}
 _DR = DISC.get("router") or {}
-DISC_ON = bool(_DR.get("host")) and bool(_DR.get("password")) and not str(_DR.get("password")).startswith("PUT_")
+def _discover_missing():
+    """قائمة الحقول الناقصة في discover.router، بدون كشف أي قيم سرية."""
+    missing = []
+    if not str(_DR.get("host") or "").strip():
+        missing.append("host")
+    if not str(_DR.get("user") or "").strip():
+        missing.append("user")
+    password = str(_DR.get("password") or "").strip()
+    if not password:
+        missing.append("password")
+    elif password.startswith("PUT_"):
+        missing.append("PUT_placeholder")
+    return missing
 
-NOTIF_KEYS = ("device_down", "device_up", "internet", "new_device", "daily_report",
-              "port_down", "high_cpu", "high_mem", "high_rtt", "sfp_low",
-              "custom_sensor", "new_client")
+
+DISC_ON = not _discover_missing()
+
+# NOTIF_KEYS معرّف في backend.config
 NOTIF = dict(CFG.get("notifications") or {})
 
 # Escalation policies: {kind: {"retries": count, "interval_minutes": int, "fallback_kind": "kind"}}
@@ -272,14 +268,17 @@ for _env, _key in (("NABD_SNMP_V3_USER", "user"),
 SNMP["v3"] = _V3
 SNMP_ON = bool(SNMP.get("enabled", True))
 EMAIL = dict(CFG.get("email") or {})
-SNMP_LOCK = threading.RLock()
-SNMP_POLL_LOCK = threading.Lock()
-SNMP_STATE = {}          # اسم الجهاز -> آخر نتيجة استعلام كاملة
-SNMP_HISTORY = {}        # اسم الجهاز -> deque([(ts, in_bps, out_bps)])
-SNMP_PREV = {}           # اسم الجهاز -> {ifindex: (ts, in_octets, out_octets, oper)}
-SNMP_ALERTS = {}         # (نوع, جهاز, مفتاح) -> آخر وقت إرسال
-SNMP_POLL_STATE = {"running": False, "started": 0.0, "finished": 0.0,
-                   "done": 0, "total": 0, "ok": 0, "error": ""}
+# حالة SNMP + locks انتقلت إلى AppRuntime (PR-2b).
+RUNTIME = AppRuntime(BASE, CFG)
+
+# Backward-compatible aliases for existing tests/plugins; state is owned by RUNTIME.
+SNMP_LOCK = RUNTIME.snmp_lock
+SNMP_POLL_LOCK = RUNTIME.snmp_poll_lock
+SNMP_STATE = RUNTIME.snmp_state
+SNMP_HISTORY = RUNTIME.snmp_history
+SNMP_PREV = RUNTIME.snmp_prev
+SNMP_ALERTS = RUNTIME.snmp_alerts
+SNMP_POLL_STATE = RUNTIME.snmp_poll_state
 SNMP_KINDS = {"router", "switch", "mikrotik", "routeros", "wifi", "ap", "ubiquiti",
               "ubnt", "wireless", "sfp"}
 EMAILQ = queue.Queue()
@@ -304,174 +303,8 @@ MAINT_LOCK = threading.RLock()
 
 
 
-def _norm_hour(value):
-    if value is None or value == "":
-        return None
-    try:
-        value = int(value)
-    except (TypeError, ValueError):
-        return None
-    return value if 0 <= value <= 23 else None
-
-
 def notif_on(kind):
     return bool(NOTIF.get(kind, True))
-
-
-def _normalize_config(cfg):
-    """يكمل المفاتيح الناقصة حتى تعمل الإعدادات القادمة من الواجهة بأمان."""
-    cfg = copy.deepcopy(cfg) if isinstance(cfg, dict) else {}
-    tg = cfg.get("telegram") or {}
-    cfg["telegram"] = tg
-    tg["token"] = str(tg.get("token") or "")
-    chats = tg.get("chat_ids") or []
-    if isinstance(chats, str):
-        chats = [chats]
-    tg["chat_ids"] = [str(x).strip() for x in chats if str(x).strip()]
-
-    nots = cfg.get("notifications") or {}
-    cfg["notifications"] = nots
-    for key in NOTIF_KEYS:
-        nots[key] = bool(nots.get(key, True))
-
-    dash = cfg.get("dashboard") or {}
-    cfg["dashboard"] = dash
-    dash["host"] = str(dash.get("host") or "127.0.0.1")
-    dash["port"] = _as_int(dash.get("port", 8080), 8080, 1)
-    dash["password"] = str(dash.get("password") or "")
-    dash["viewer_password"] = str(dash.get("viewer_password") or "")
-    dash["operator_password"] = str(dash.get("operator_password") or "")
-    dash["mfa_secret"] = str(dash.get("mfa_secret") or "")
-    dash["tls_cert"] = str(dash.get("tls_cert") or "")
-    dash["tls_key"] = str(dash.get("tls_key") or "")
-    dash["live_seconds"] = _as_int(dash.get("live_seconds", 5), 5, 2)
-    dash["auth_max_fails"] = _as_int(dash.get("auth_max_fails", 6), 6, 3)
-    dash["auth_block_seconds"] = _as_int(dash.get("auth_block_seconds", 300), 300, 30)
-
-    disc = cfg.get("discover") or {}
-    cfg["discover"] = disc
-    dr = disc.get("router") or {}
-    disc["router"] = dr
-    dr["host"] = str(dr.get("host") or "")
-    dr["user"] = str(dr.get("user") or "nabd")
-    dr["password"] = str(dr.get("password") or "")
-    dr["port"] = _as_int(dr.get("port", 8728), 8728, 1)
-    disc["auto_minutes"] = _as_float(disc.get("auto_minutes", 30), 30, 0)
-    disc["exclude_interfaces"] = list(disc.get("exclude_interfaces") or [])
-    disc["only_interfaces"] = list(disc.get("only_interfaces") or [])
-    disc["port_map"] = dict(disc.get("port_map") or {})
-    disc["new_group"] = str(disc.get("new_group") or "مكتشف")
-    disc["max_new_per_run"] = _as_int(disc.get("max_new_per_run", 400), 400, 1)
-
-    scan = cfg.get("scan") or {}
-    cfg["scan"] = scan
-    scan["subnets"] = [str(x).strip() for x in (scan.get("subnets") or []) if str(x).strip()]
-    scan["auto_minutes"] = _as_float(scan.get("auto_minutes", 0), 0, 0)
-
-    snmp = cfg.get("snmp") or {}
-    cfg["snmp"] = snmp
-    snmp["enabled"] = bool(snmp.get("enabled", True))
-    snmp["community"] = str(snmp.get("community") or "public").strip() or "public"
-    snmp["port"] = _as_int(snmp.get("port", 161), 161, 1)
-    snmp["timeout"] = _as_range(snmp.get("timeout", 1.5), 1.5, 0.2, 15)
-    snmp["retries"] = _as_int(snmp.get("retries", 1), 1, 0)
-    snmp["poll_seconds"] = _as_int(snmp.get("poll_seconds", 60), 60, 10)
-    snmp["cpu_warn"] = _as_int(snmp.get("cpu_warn", 85), 85, 1)
-    snmp["mem_warn"] = _as_int(snmp.get("mem_warn", 85), 85, 1)
-    snmp["rtt_warn"] = _as_range(snmp.get("rtt_warn", 200.0), 200.0, 1, 600000)
-    snmp["sfp_rx_min"] = _as_range(snmp.get("sfp_rx_min", -20.0), -20.0, -60, 10)
-    snmp["history_points"] = _as_int(snmp.get("history_points", 120), 120, 10)
-    snmp["alert_cooldown_minutes"] = _as_int(
-        snmp.get("alert_cooldown_minutes", 30), 30, 0)
-    v3 = snmp.get("v3") or {}
-    snmp["v3"] = v3
-    v3["enabled"] = bool(v3.get("enabled", False))
-    v3["user"] = str(v3.get("user") or "").strip()
-    v3["auth_protocol"] = str(v3.get("auth_protocol") or "sha").strip().lower()
-    v3["auth_password"] = str(v3.get("auth_password") or "")
-    v3["priv_protocol"] = str(v3.get("priv_protocol") or "aes128").strip().lower()
-    v3["priv_password"] = str(v3.get("priv_password") or "")
-    level = str(v3.get("security_level") or "authPriv").strip()
-    v3["security_level"] = level if level in ("noAuthNoPriv", "authNoPriv", "authPriv") else "authPriv"
-
-    met = cfg.get("metrics") or {}
-    cfg["metrics"] = met
-    met["enabled"] = bool(met.get("enabled", True))
-    met["sample_seconds"] = _as_int(met.get("sample_seconds", 60), 60, 10)
-    met["rollup_enabled"] = bool(met.get("rollup_enabled", True))
-    met["keep_days"] = _as_int(met.get("keep_days", 7), 7, 1)
-    if met["rollup_enabled"]:
-        met["keep_days"] = min(met["keep_days"], 7)
-    met["rollup_keep_days"] = _as_int(met.get("rollup_keep_days", 90), 90, 1)
-
-    hook = cfg.get("webhook") or {}
-    cfg["webhook"] = hook
-    hook["enabled"] = bool(hook.get("enabled", False))
-    hook["url"] = str(hook.get("url") or "").strip()
-    hook["secret"] = str(hook.get("secret") or "")
-    hook["slack_url"] = str(hook.get("slack_url") or "").strip()
-    hook["teams_url"] = str(hook.get("teams_url") or "").strip()
-    kinds = hook.get("kinds") or []
-    if isinstance(kinds, str):
-        kinds = re.split(r"[,،\s]+", kinds)
-    hook["kinds"] = [k for k in NOTIF_KEYS if k in {str(x).strip() for x in kinds}]
-
-    em = cfg.get("email") or {}
-    cfg["email"] = em
-    em["enabled"] = bool(em.get("enabled", False))
-    em["host"] = str(em.get("host") or "").strip()
-    em["port"] = _as_int(em.get("port", 587), 587, 1)
-    em["user"] = str(em.get("user") or "").strip()
-    em["password"] = str(em.get("password") or "")
-    em["from"] = str(em.get("from") or em.get("sender") or "").strip()
-    em.pop("sender", None)
-    to = em.get("to") or []
-    if isinstance(to, str):
-        to = re.split(r"[,;\s]+", to)
-    em["to"] = [str(x).strip() for x in to if str(x).strip()]
-    em["tls"] = bool(em.get("tls", True))
-    em["ssl"] = bool(em.get("ssl", False))
-
-    cfg["check_interval"] = _as_int(cfg.get("check_interval", 10), 10, 2)
-    cfg["fail_threshold"] = _as_int(cfg.get("fail_threshold", 3), 3, 1)
-    cfg["workers"] = _as_int(cfg.get("workers", 100), 100, 1)
-    cfg["check_timeout_seconds"] = _as_range(
-        cfg.get("check_timeout_seconds", 3), 3, 0.5, 30)
-    cfg["events_retention_days"] = _as_int(cfg.get("events_retention_days", 30), 30, 1)
-    cfg["heartbeat_hour"] = _norm_hour(cfg.get("heartbeat_hour", 8))
-
-    dbc = cfg.get("database") or {}
-    cfg["database"] = dbc
-    dbc["driver"] = ("postgres" if str(dbc.get("driver") or "sqlite").lower()
-                     in ("postgres", "postgresql", "pg") else "sqlite")
-    dbc["sqlite_path"] = str(dbc.get("sqlite_path") or os.path.join(BASE, "nabd.db"))
-    pg = dbc.get("postgres") or {}
-    dbc["postgres"] = pg
-    pg["host"] = str(pg.get("host") or "127.0.0.1")
-    pg["port"] = _as_int(pg.get("port", 5432), 5432, 1)
-    pg["dbname"] = str(pg.get("dbname") or "nabd")
-    pg["user"] = str(pg.get("user") or "nabd")
-    pg["password"] = str(pg.get("password") or "")
-    pg["sslmode"] = str(pg.get("sslmode") or "prefer")
-    pg["bin_dir"] = str(pg.get("bin_dir") or "")
-    wd = pg.get("watchdog")
-    pg["watchdog"] = (bool(wd.get("enabled", True)) if isinstance(wd, dict)
-                      else (wd is None or bool(wd)))
-    pg["watchdog_seconds"] = _as_int(pg.get("watchdog_seconds", 15), 15, 5)
-    pg["data_dir"] = str(pg.get("data_dir") or "")
-    pg["log_file"] = str(pg.get("log_file") or "")
-    pg["pool_size"] = _as_int(pg.get("pool_size", 8), 8, 1)
-    bk = dbc.get("backup") or {}
-    dbc["backup"] = bk
-    bk["enabled"] = bool(bk.get("enabled", True))
-    bk["interval_hours"] = _as_int(bk.get("interval_hours", 6), 6, 1)
-    bk["keep_daily"] = _as_int(bk.get("keep_daily", 7), 7, 1)
-    bk["keep_weekly"] = _as_int(bk.get("keep_weekly", 4), 4, 0)
-    bk["keep_monthly"] = _as_int(bk.get("keep_monthly", 3), 3, 0)
-    bk["dir"] = str(bk.get("dir") or "backups")
-    bk["external"] = str(bk.get("external") or "")
-    bk["external_keep"] = _as_int(bk.get("external_keep", 30), 30, 0)
-    return cfg
 
 
 def apply_runtime_config(cfg):
@@ -531,14 +364,13 @@ def apply_runtime_config(cfg):
     DISC = cfg["discover"]
     SCAN = cfg["scan"]
     _DR = DISC["router"]
-    DISC_ON = (bool(_DR.get("host")) and bool(_DR.get("password"))
-               and not str(_DR.get("password")).startswith("PUT_"))
+    DISC_ON = not _discover_missing()
     old_snmp = SNMP if isinstance(SNMP, dict) else {}
     new_snmp = cfg["snmp"]
     if (old_snmp.get("community") != new_snmp.get("community") or
             old_snmp.get("port") != new_snmp.get("port")):
-        with SNMP_LOCK:
-            SNMP_PREV.clear()
+        with RUNTIME.snmp_lock:
+            RUNTIME.snmp_prev.clear()
     SNMP = new_snmp
     SNMP_ON = bool(SNMP.get("enabled", True))
     EMAIL = cfg["email"]
@@ -706,8 +538,8 @@ def record_samples(force=False):
     LAST_SAMPLE = now
     with LOCK:
         devs = [dict(d) for d in DEVS.values()]
-    with SNMP_LOCK:
-        states = {n: dict(s) for n, s in SNMP_STATE.items() if s.get("ok")}
+    with RUNTIME.snmp_lock:
+        states = {n: dict(s) for n, s in RUNTIME.snmp_state.items() if s.get("ok")}
     rows = []
     for d in devs:
         st = states.get(d["name"]) or {}
@@ -1480,13 +1312,13 @@ def update_device(old_name, data):
             db_exec("UPDATE wifi_clients SET ap=? WHERE ap=?", (row["name"], old_name))
         except Exception as e:
             log(f"تعذر نقل سجل المتصلين من {old_name}: {e}")
-        with SNMP_LOCK:
-            for store in (SNMP_STATE, SNMP_HISTORY, SNMP_PREV):
+        with RUNTIME.snmp_lock:
+            for store in (RUNTIME.snmp_state, RUNTIME.snmp_history, RUNTIME.snmp_prev):
                 if old_name in store:
                     store[row["name"]] = store.pop(old_name)
-            for key, when in list(SNMP_ALERTS.items()):
+            for key, when in list(RUNTIME.snmp_alerts.items()):
                 if key[1] == old_name:
-                    SNMP_ALERTS[(key[0], row["name"], key[2])] = SNMP_ALERTS.pop(key)
+                    RUNTIME.snmp_alerts[(key[0], row["name"], key[2])] = RUNTIME.snmp_alerts.pop(key)
     return row
 
 
@@ -2433,16 +2265,16 @@ def _alert_ready(kind, name, key=""):
     cooldown = _as_int(SNMP.get("alert_cooldown_minutes", 30), 30, 0) * 60
     now = time.time()
     skey = (kind, name, key)
-    with SNMP_LOCK:
-        last = SNMP_ALERTS.get(skey, 0)
+    with RUNTIME.snmp_lock:
+        last = RUNTIME.snmp_alerts.get(skey, 0)
         if cooldown and now - last < cooldown:
             return False
-        SNMP_ALERTS[skey] = now
-        if len(SNMP_ALERTS) > 4000:
+        RUNTIME.snmp_alerts[skey] = now
+        if len(RUNTIME.snmp_alerts) > 4000:
             cut = now - 86400
-            for k, when in list(SNMP_ALERTS.items()):
+            for k, when in list(RUNTIME.snmp_alerts.items()):
                 if when < cut:
-                    SNMP_ALERTS.pop(k, None)
+                    RUNTIME.snmp_alerts.pop(k, None)
     return True
 
 
@@ -2871,8 +2703,8 @@ def refresh_router_names(now):
 def mac_directory():
     """MAC -> {ip, name} من DHCP الراوتر وجداول ARP المقروءة عبر SNMP."""
     found = {mac: dict(v) for mac, v in ROUTER_NAMES["map"].items()}
-    with SNMP_LOCK:
-        tables = [dict(s.get("arp") or {}) for s in SNMP_STATE.values()]
+    with RUNTIME.snmp_lock:
+        tables = [dict(s.get("arp") or {}) for s in RUNTIME.snmp_state.values()]
     for table in tables:
         for mac, ip in table.items():
             item = found.setdefault(mac, {"ip": "", "name": ""})
@@ -2959,7 +2791,7 @@ def poll_device(name, force=False):
         return {"ok": False, "error": "لم أجد الجهاز"}
     silent = suppressed(name)
     now = time.time()
-    state_prev = SNMP_STATE.get(name) or {}
+    state_prev = RUNTIME.snmp_state.get(name) or {}
     try:
         client = _make_snmp_client(dev)
         sysvals = client.get(list(SYS_OIDS.values()))
@@ -2971,7 +2803,7 @@ def poll_device(name, force=False):
         cpu = _read_cpu(client, vendor)
         memory = _read_memory(client)
         interfaces, new_prev, total_in, total_out = _read_interfaces(
-            client, SNMP_PREV.get(name, {}), now)
+            client, RUNTIME.snmp_prev.get(name, {}), now)
         sfp = _read_optical(client, vendor)
         wifi = _read_wifi(client, vendor)
         kind = (dev.get("kind") or "").lower()
@@ -2989,14 +2821,14 @@ def poll_device(name, force=False):
         client.close()
     except (SNMPError, OSError, ValueError) as e:
         err = str(e) or "تعذر الاستعلام"
-        with SNMP_LOCK:
-            prev = SNMP_STATE.get(name)
+        with RUNTIME.snmp_lock:
+            prev = RUNTIME.snmp_state.get(name)
             if prev:
                 prev = dict(prev)
                 prev.update({"at": now, "ok": False, "error": err})
             else:
                 prev = {"at": now, "ok": False, "error": err, "summary": {}}
-            SNMP_STATE[name] = prev
+            RUNTIME.snmp_state[name] = prev
         return {"ok": False, "error": err, "at": now}
 
     # نقارن بآخر قراءة ناجحة حتى لو تخللها استعلام فاشل
@@ -3103,10 +2935,10 @@ def poll_device(name, force=False):
         notify(f"🔌 سقط منفذ/منافذ في {name} ({dev['ip']})\n{lines}{more}\n"
                f"الوقت: {now_str()}", "port_down")
 
-    history = SNMP_HISTORY.get(name)
+    history = RUNTIME.snmp_history.get(name)
     if history is None:
         history = deque(maxlen=_as_int(SNMP.get("history_points", 120), 120, 10))
-        SNMP_HISTORY[name] = history
+        RUNTIME.snmp_history[name] = history
     history.append((now, total_in, total_out))
 
     up_ports = sum(1 for r in interfaces if r.get("oper") == 1)
@@ -3135,9 +2967,9 @@ def poll_device(name, force=False):
             "max_temp": max([r.get("temp") for r in sfp if isinstance(r.get("temp"), (int, float))] or [temp or 0]) or None,
         },
     }
-    with SNMP_LOCK:
-        SNMP_STATE[name] = result
-        SNMP_PREV[name] = new_prev
+    with RUNTIME.snmp_lock:
+        RUNTIME.snmp_state[name] = result
+        RUNTIME.snmp_prev[name] = new_prev
     return result
 
 
@@ -3160,13 +2992,13 @@ def snmp_candidates():
 def poll_all(force=False):
     if not SNMP_ON:
         return {"ok": False, "error": "SNMP متوقف من الإعدادات"}
-    if not SNMP_POLL_LOCK.acquire(False):
+    if not RUNTIME.snmp_poll_lock.acquire(False):
         return {"ok": False, "error": "استعلام SNMP قيد التنفيذ"}
     try:
         devs = snmp_candidates()
-        with SNMP_LOCK:
+        with RUNTIME.snmp_lock:
             queued = [(d["name"], d["ip"]) for d in devs]
-            SNMP_POLL_STATE.update({"running": True, "started": time.time(),
+            RUNTIME.snmp_poll_state.update({"running": True, "started": time.time(),
                                     "finished": 0.0, "done": 0, "total": len(queued),
                                     "ok": 0, "error": ""})
         ok = 0
@@ -3177,16 +3009,16 @@ def poll_all(force=False):
                 for result in ex.map(one, queued):
                     if result.get("ok"):
                         ok += 1
-                    with SNMP_LOCK:
-                        SNMP_POLL_STATE["done"] += 1
-                        SNMP_POLL_STATE["ok"] = ok
-        with SNMP_LOCK:
-            SNMP_POLL_STATE.update({"running": False, "finished": time.time(),
+                    with RUNTIME.snmp_lock:
+                        RUNTIME.snmp_poll_state["done"] += 1
+                        RUNTIME.snmp_poll_state["ok"] = ok
+        with RUNTIME.snmp_lock:
+            RUNTIME.snmp_poll_state.update({"running": False, "finished": time.time(),
                                     "ok": ok})
         bump_status()
         return {"ok": True, "total": len(queued), "responded": ok}
     finally:
-        SNMP_POLL_LOCK.release()
+        RUNTIME.snmp_poll_lock.release()
 
 
 def snmp_loop():
@@ -3206,8 +3038,8 @@ def snmp_loop():
 
 
 def snmp_summary(name):
-    with SNMP_LOCK:
-        state = SNMP_STATE.get(name)
+    with RUNTIME.snmp_lock:
+        state = RUNTIME.snmp_state.get(name)
         if not state:
             return None
         summary = dict(state.get("summary") or {})
@@ -3218,15 +3050,15 @@ def snmp_summary(name):
 
 
 def snmp_history(name):
-    points = SNMP_HISTORY.get(name)
+    points = RUNTIME.snmp_history.get(name)
     if not points:
         return []
     return [[round(ts, 1), in_bps, out_bps] for ts, in_bps, out_bps in points]
 
 
 def snmp_snapshot(name):
-    with SNMP_LOCK:
-        state = SNMP_STATE.get(name)
+    with RUNTIME.snmp_lock:
+        state = RUNTIME.snmp_state.get(name)
         if not state:
             return None
         return copy.deepcopy(state)
@@ -3254,8 +3086,8 @@ def active_alerts():
             ack_map = {}
     with LOCK:
         devs = [dict(d) for d in DEVS.values()]
-    with SNMP_LOCK:
-        states = {n: dict(s) for n, s in SNMP_STATE.items()}
+    with RUNTIME.snmp_lock:
+        states = {n: dict(s) for n, s in RUNTIME.snmp_state.items()}
     global_cpu = _as_int(SNMP.get("cpu_warn", 85), 85, 1)
     global_mem = _as_int(SNMP.get("mem_warn", 85), 85, 1)
     global_rtt = _as_range(SNMP.get("rtt_warn", 200.0), 200.0, 1, 600000)
@@ -3692,8 +3524,8 @@ def api_status():
             d["reason"] = "السبب المرجّح: " + causes[d["name"]]
         d.pop("raw", None)
     snmp_list = [d["snmp_info"] for d in devs if d.get("snmp_info")]
-    with SNMP_LOCK:
-        snmp_poll = dict(SNMP_POLL_STATE)
+    with RUNTIME.snmp_lock:
+        snmp_poll = dict(RUNTIME.snmp_poll_state)
     snmp_block = {
         "enabled": bool(SNMP_ON),
         "monitored": len(snmp_candidates()),
@@ -3756,8 +3588,8 @@ def prometheus_metrics():
 
     with LOCK:
         devs = [dict(d) for d in DEVS.values()]
-    with SNMP_LOCK:
-        states = {n: dict(s) for n, s in SNMP_STATE.items() if s.get("ok")}
+    with RUNTIME.snmp_lock:
+        states = {n: dict(s) for n, s in RUNTIME.snmp_state.items() if s.get("ok")}
 
     add("nabd_up", "Nabd monitoring process is running", "gauge", [({}, 1)])
     add("nabd_build_info", "Nabd version information", "gauge",
@@ -4142,9 +3974,9 @@ def api_clients():
     now = time.time()
     with LOCK:
         devs = {n: dict(d) for n, d in DEVS.items()}
-    with SNMP_LOCK:
+    with RUNTIME.snmp_lock:
         states = {n: {k: s.get(k) for k in ("ok", "at", "error", "vendor")}
-                  for n, s in SNMP_STATE.items()}
+                  for n, s in RUNTIME.snmp_state.items()}
     try:
         rows = db_exec("SELECT ap,mac,ip,name,first_seen,since,last_seen,missed,details "
                        "FROM wifi_clients")
@@ -4200,25 +4032,41 @@ def api_clients():
             "ping": (monitored or {}).get("eff") or "",
             "random_mac": random_mac,
             "first_seen": first, "since": since, "last_seen": last,
+            "source": str(info.get("source") or "snmp"),
         })
     # أجهزة مراقَبة تتبع النقطة ولم تظهر ضمن المتصلين لاسلكياً (سلكية عادة)
     for ap in aps:
-        listed = {c["device"] for c in clients[ap]}
+        existing = clients[ap]
+        listed_names = {str(c.get("name") or "") for c in existing}
+        listed_names |= {str(c.get("device") or "") for c in existing}
+        listed_names.discard("")
+        listed_ips = {str(c.get("ip") or "").strip() for c in existing if str(c.get("ip") or "").strip()}
+        listed_macs = {str(c.get("mac") or "").lower() for c in existing if str(c.get("mac") or "").strip()}
         for d in devs.values():
-            if d["parent"] != ap or d["name"] in listed:
+            d_name = str(d.get("name") or "")
+            d_ip = str(d.get("ip") or "").strip()
+            d_mac = str(d.get("mac") or "").lower()
+            if d["parent"] != ap or not d_name:
+                continue
+            if d_name in listed_names:
+                continue
+            if d_ip and d_ip in listed_ips:
+                continue
+            if d_mac and d_mac in listed_macs:
                 continue
             clients[ap].append({
-                "name": d["name"], "device": d["name"], "ip": d["ip"], "mac": "",
+                "name": d["name"], "device": d["name"], "ip": d["ip"], "mac": d_mac or "",
                 "link": "child", "known": True, "ping": d["eff"], "since": d["since"], "rtt": d["rtt"],
                 "status": {"up": "connected", "down": "left"}.get(d["eff"], "unknown"),
                 "port": d.get("parent_port") or "",
+                "source": "parent",
             })
     order = {"weak": 0, "connected": 1, "unknown": 2, "left": 3}
     out = []
     for ap in sorted(aps, key=lambda n: (devs[n]["eff"] == "up", n)):
         d, st = devs[ap], states.get(ap) or {}
         items = sorted(clients[ap], key=lambda c: (order[c["status"]], c["name"] or c["mac"]))
-        wireless = any(c["link"] == "wireless" for c in items)
+        has_clients = bool(items)
         note = ""
         if not SNMP_ON:
             note = "SNMP متوقف. فعّله من الإعدادات لقراءة المتصلين."
@@ -4228,10 +4076,11 @@ def api_clients():
             note = "بانتظار أول قراءة SNMP."
         elif not st.get("ok"):
             note = "تعذرت قراءة SNMP: " + (st.get("error") or "لا استجابة")
-        elif not wireless:
-            note = ("لم تُرجع النقطة أي عميل لاسلكي. القراءة مدعومة على MikroTik (حزمة wireless) "
-                    "و Ubiquiti airMAX. نقاط Ruijie (RAP) لا تُعرّض جدول المحطات عبر SNMP — "
-                    "المتصلون يظهرون عبر السويتش/الكونترولر في أقسامها.")
+        elif not has_clients:
+            note = ("هذه النقطة لا توفر جدول العملاء عبر SNMP؛ المعروض: 0. "
+                    "لإظهار العملاء: اضبط discover.router على راوتر MikroTik مع DHCP/ARP/RouterOS API، "
+                    "واربط الأجهزة بالـAP عبر parent، أو أضف Ruijie/Reyee Controller/Cloud API أو مصدر العملاء. "
+                    "النقاط Ruijie/RAP عبر SNMP وحدها لا توفر قائمة العملاء.")
         out.append({"name": ap, "ip": d["ip"], "eff": d["eff"], "read_at": st.get("at"),
                     "note": note, "clients": items})
     return jsonify({"ok": True, "now": now, "aps": out})
@@ -4323,8 +4172,8 @@ def _devices_snapshot():
 
 
 def _states_snapshot():
-    with SNMP_LOCK:
-        return {n: copy.deepcopy(s) for n, s in SNMP_STATE.items()}
+    with RUNTIME.snmp_lock:
+        return {n: copy.deepcopy(s) for n, s in RUNTIME.snmp_state.items()}
 
 
 register_infra(app, devices_snapshot=_devices_snapshot,
@@ -4464,7 +4313,7 @@ def api_settings():
                 "sfp_rx_min": cfg["snmp"]["sfp_rx_min"],
                 "history_points": cfg["snmp"]["history_points"],
                 "alert_cooldown_minutes": cfg["snmp"]["alert_cooldown_minutes"],
-                "poll": dict(SNMP_POLL_STATE),
+                "poll": dict(RUNTIME.snmp_poll_state),
             },
             "metrics": {
                 "enabled": bool(cfg["metrics"]["enabled"]),
@@ -4885,7 +4734,8 @@ def api_discover_now():
         return guard
     if not DISC_ON:
         return jsonify({"ok": False,
-                        "error": "أكمل عنوان الراوتر ومستخدمه وكلمة مروره في الإعدادات أولاً"}), 400
+                        "error": "أكمل عنوان الراوتر ومستخدمه وكلمة مروره في الإعدادات أولاً",
+                        "missing": _discover_missing()}), 400
     if not DISCOVER_LOCK.acquire(False):
         return jsonify({"ok": False, "error": "الاكتشاف قيد التنفيذ بالفعل"}), 409
     try:
@@ -4984,8 +4834,8 @@ def api_snmp_sensors(name):
     defs = (dev.get("limits") or {}).get("sensors") or []
     if wanted:
         defs = [s for s in defs if s["name"] == wanted]
-    with SNMP_LOCK:
-        state = SNMP_STATE.get(name) or {}
+    with RUNTIME.snmp_lock:
+        state = RUNTIME.snmp_state.get(name) or {}
         latest = ({r["name"]: r for r in (state.get("sensors") or [])}
                   if state.get("ok") else {})
 
@@ -5136,11 +4986,11 @@ def api_health_system():
     counts = {"total": len(devs), "up": 0, "down": 0, "unreachable": 0, "unknown": 0}
     for d in devs:
         counts[d["eff"]] = counts.get(d["eff"], 0) + 1
-    with SNMP_LOCK:
-        poll = dict(SNMP_POLL_STATE)
+    with RUNTIME.snmp_lock:
+        poll = dict(RUNTIME.snmp_poll_state)
         sources = [{"name": n, "ok": bool(s.get("ok")), "at": s.get("at"),
                     "error": str(s.get("error") or "")}
-                   for n, s in SNMP_STATE.items()]
+                   for n, s in RUNTIME.snmp_state.items()]
     sources.sort(key=lambda x: -(x["at"] or 0))
     data = {
         "ok": True, "now": now,
@@ -6285,7 +6135,8 @@ def discover_loop():
 
 def cmd_discover():
     if not DISC_ON:
-        print("أكمل قسم discover.router (host/user/password) في config.yaml أولاً")
+        missing = ", ".join(_discover_missing()) or "غير معروف"
+        print("أكمل قسم discover.router في config.yaml أولاً. الحقول الناقصة: " + missing)
         return
     DEVS.update(load_devices())
     try:

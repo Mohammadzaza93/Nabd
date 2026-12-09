@@ -88,6 +88,7 @@ def check_tracking():
     assert statuses(aps, "AP1") == {a: "connected", b: "weak", "PRN": "connected"}, aps
     first = next(c for c in aps["AP1"]["clients"] if c["mac"] == a)
     assert first["ip"] == "192.0.2.77" and first["random_mac"] and first["ssid"] == "office"
+    assert first["source"] == "snmp", first
 
     # غياب قراءة واحدة لا يكفي، وقراءتان تعني أنه غادر مع بقاء بياناته
     poll("AP1", [wl(b)])
@@ -139,9 +140,48 @@ def check_page():
     assert 'data-view="clients"' in page and "المتصلون بنقاط الوصول" in page
 
 
+def check_discover_missing_diagnostic():
+    saved = dict(nabd._DR)
+    try:
+        nabd._DR.update(host="", user="", password="")
+        missing = nabd._discover_missing()
+        assert missing == ["host", "user", "password"], missing
+        nabd._DR.update(host="192.0.2.1", user="a", password="PUT_X")
+        missing = nabd._discover_missing()
+        assert missing == ["PUT_placeholder"], missing
+        nabd._DR.update(password="ok")
+        assert nabd._discover_missing() == []
+    finally:
+        nabd._DR.clear()
+        nabd._DR.update(saved)
+
+
+def check_parent_only_fallback_and_note():
+    """AP بلا عملاء SNMP لكن مع parent: تظهر child + source، ولا تحذير '0'."""
+    nabd.init_db()
+    nabd.db_exec("DELETE FROM wifi_clients")
+    nabd.db_exec("DELETE FROM known_macs")
+    nabd.DEVS["AP1"].update(eff="up", raw="up")
+    nabd.DEVS["PRN"].update(eff="up", raw="up", parent="AP1")
+    nabd.SNMP_STATE["AP1"] = {"ok": True, "at": time.time(), "error": "", "vendor": "generic"}
+
+    aps = view()
+    ap1 = aps["AP1"]
+    children = [c for c in ap1["clients"] if c["name"] == "PRN"]
+    assert children, ap1
+    child = children[0]
+    assert child["source"] == "parent", child
+    assert child["link"] == "child", child
+    assert ap1["clients"], ap1
+    assert ap1["note"] == "", ap1["note"]
+    assert not any(c["link"] == "wireless" for c in ap1["clients"]), ap1
+
+
 if __name__ == "__main__":
     check_parsing()
     check_tracking()
     check_alerts()
     check_page()
+    check_discover_missing_diagnostic()
+    check_parent_only_fallback_and_note()
     print("OK")
