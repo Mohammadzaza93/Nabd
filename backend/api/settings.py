@@ -26,7 +26,7 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
              get_events_keep_days, get_hb_hour, get_interval,
              get_live_seconds, get_mfa_secret, get_operator_pw,
              get_probe_timeout, get_tg_on, get_thresh, get_token_ok,
-             get_viewer_pw, get_workers):
+             get_viewer_pw, get_workers, get_basic_auth_enabled=None):
     """سجّل مسارات الإعدادات ويعيد الـ Blueprint."""
     bp = Blueprint("settings", __name__)
 
@@ -72,6 +72,7 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
                     "has_viewer_password": bool(get_viewer_pw()),
                     "has_operator_password": bool(get_operator_pw()),
                     "mfa_enabled": bool(get_mfa_secret()),
+                    "basic_auth_enabled": bool(get_basic_auth_enabled()) if callable(get_basic_auth_enabled) else True,
                     "password_from_env": bool(os.environ.get("NABD_DASH_PASSWORD", "")),
                     "live_seconds": get_live_seconds(),
                     "auth_max_fails": get_auth_max_fails(),
@@ -215,6 +216,8 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
         if "live_seconds" in dash_in:
             cfg["dashboard"]["live_seconds"] = _as_int(
                 dash_in.get("live_seconds", get_live_seconds()), get_live_seconds(), 2)
+        if "basic_auth_enabled" in dash_in:
+            cfg["dashboard"]["basic_auth_enabled"] = bool(dash_in.get("basic_auth_enabled"))
         if "auth_max_fails" in dash_in:
             cfg["dashboard"]["auth_max_fails"] = _as_int(
                 dash_in.get("auth_max_fails", get_auth_max_fails()), get_auth_max_fails(), 3)

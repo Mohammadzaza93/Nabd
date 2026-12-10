@@ -61,6 +61,9 @@
   `oldest_queue_age` في الحالة. أُزيل `drain()` من دورة الفحص ومن
   `CollectorService._run_loop()` حتى لا يؤخّر بطء webhook/التخزين دورة ping
   التالية (اختبار `tests/test_publisher_async.py`).
+- جعل HTTP Basic Auth خياراً (`dashboard.basic_auth_enabled`, افتراضياً
+  مفعّل للتوافق الخلفي) مع إبقاء جلسة الدخول ورموز API تعملان؛ وتظهر لوحة
+  `/api/status` تحذيراً عندما يكون Basic Auth مفعّلاً بدون TLS.
 
 ### الأمان
 - تجزئة كلمات مرور اللوحة (مدير/مشغّل/مشاهد) عبر PBKDF2-HMAC-SHA256 من

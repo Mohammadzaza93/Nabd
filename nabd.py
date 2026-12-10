@@ -155,7 +155,7 @@ def _init_state():
     global SCAN_LOCK, SCAN_STATE, SESSIONS, SNMP, SNMP_ALERTS, SNMP_HISTORY, SNMP_KINDS, SNMP_LOCK
     global SNMP_ON, SNMP_POLL_LOCK, SNMP_POLL_STATE, SNMP_PREV, SNMP_STATE, TG, TG_ON, THRESH
     global THRESHOLDS_DEFAULTS, TLS_CERT, TLS_KEY, TOKEN, TOKEN_OK, VIEWER_PW, WEBHOOK, WEBHOOK_RETRY_BASE_DELAY
-    global WEBHOOK_RETRY_MAX, WORKERS, _DR, _V3, _env, _key
+    global WEBHOOK_RETRY_MAX, WORKERS, _DR, _V3, _env, _key, BASIC_AUTH_ENABLED
     CFG = _load_cfg(CONFIG_PATH, _fail)
     DBM = Database(BASE, CFG.get("database") or {})
     SAMPLE_STORE = SampleStore(DBM)
@@ -210,6 +210,7 @@ def _init_state():
     VIEWER_PW = os.environ.get("NABD_VIEWER_PASSWORD", "") or str(DASH.get("viewer_password") or "")
     OPERATOR_PW = os.environ.get("NABD_OPERATOR_PASSWORD", "") or str(DASH.get("operator_password") or "")
     MFA_SECRET = os.environ.get("NABD_MFA_SECRET", "") or str(DASH.get("mfa_secret") or "")
+    BASIC_AUTH_ENABLED = bool(DASH.get("basic_auth_enabled", True))
     SESSIONS = auth.Sessions()
     TLS_CERT = os.environ.get("NABD_TLS_CERT", "") or str(DASH.get("tls_cert") or "")
     TLS_KEY = os.environ.get("NABD_TLS_KEY", "") or str(DASH.get("tls_key") or "")
@@ -393,7 +394,7 @@ def apply_runtime_config(cfg):
     """يطبّق الإعدادات فوراً على العاملين في الخلفية دون إعادة تشغيل."""
     global TOKEN, CHATS, TOKEN_OK, TG_ON, INTERVAL, THRESH, WORKERS, PROBE_TIMEOUT
     global PING_TRACKER, EVENTS_KEEP_DAYS, HB_HOUR
-    global DASH_PW, VIEWER_PW, OPERATOR_PW, MFA_SECRET, DASH_HOST, DASH_PORT, LIVE_SECONDS, DISC, SCAN, _DR, DISC_ON, NOTIF
+    global DASH_PW, VIEWER_PW, OPERATOR_PW, MFA_SECRET, BASIC_AUTH_ENABLED, DASH_HOST, DASH_PORT, LIVE_SECONDS, DISC, SCAN, _DR, DISC_ON, NOTIF
     global AUTH_MAX_FAILS, AUTH_BLOCK_SECONDS
     global SNMP, SNMP_ON, EMAIL, METRICS, METRICS_ON, METRICS_STEP, METRICS_KEEP_DAYS
     global METRICS_ROLLUP_ON, METRICS_ROLLUP_KEEP_DAYS, RETENTION, WEBHOOK
@@ -434,6 +435,7 @@ def apply_runtime_config(cfg):
     VIEWER_PW = os.environ.get("NABD_VIEWER_PASSWORD", "") or str(dash.get("viewer_password") or "")
     OPERATOR_PW = os.environ.get("NABD_OPERATOR_PASSWORD", "") or str(dash.get("operator_password") or "")
     MFA_SECRET = os.environ.get("NABD_MFA_SECRET", "") or str(dash.get("mfa_secret") or "")
+    BASIC_AUTH_ENABLED = bool(dash.get("basic_auth_enabled", True))
     if (DASH_PW, VIEWER_PW, OPERATOR_PW) != old_passwords:
         SESSIONS.clear()
     DASH_HOST = str(dash.get("host") or "127.0.0.1")
@@ -3042,13 +3044,14 @@ def _auth():
         blocked = _blocked_reply(ip)
         if blocked:
             return blocked
-        basic = request.authorization     # للسكربتات وأدوات المراقبة
-        if basic and basic.password is not None:
-            role = auth.role_for(basic.password, DASH_PW, VIEWER_PW, OPERATOR_PW)
-            if not role:
-                return _record_failure(ip) or Response("كلمة المرور خاطئة", 401)
-            with AUTH_FAIL_LOCK:
-                AUTH_FAILS.pop(ip, None)
+        if BASIC_AUTH_ENABLED:
+            basic = request.authorization     # للسكربتات وأدوات المراقبة
+            if basic and basic.password is not None:
+                role = auth.role_for(basic.password, DASH_PW, VIEWER_PW, OPERATOR_PW)
+                if not role:
+                    return _record_failure(ip) or Response("كلمة المرور خاطئة", 401)
+                with AUTH_FAIL_LOCK:
+                    AUTH_FAILS.pop(ip, None)
     if not role:
         if request.path == "/":
             return redirect("/login")
@@ -3250,7 +3253,9 @@ def _register_nabd_blueprints(app, runtime=None):
         get_interval=lambda: INTERVAL, get_live_seconds=lambda: LIVE_SECONDS,
         get_workers=lambda: WORKERS, get_snmp_on=lambda: SNMP_ON,
         get_dash_pw=lambda: DASH_PW, get_ping_tracker=lambda: PING_TRACKER,
-        page=lambda: PAGE, get_publisher=lambda: COLLECTOR_PUBLISHER)
+        page=lambda: PAGE, get_publisher=lambda: COLLECTOR_PUBLISHER,
+        get_basic_auth_enabled=lambda: BASIC_AUTH_ENABLED,
+        get_tls_active=lambda: bool(TLS_CERT and TLS_KEY))
 
     register_auth_routes(
         app, AUTH_FAILS=AUTH_FAILS, AUTH_FAIL_LOCK=AUTH_FAIL_LOCK,
@@ -3323,7 +3328,8 @@ def _register_nabd_blueprints(app, runtime=None):
         get_probe_timeout=lambda: PROBE_TIMEOUT,
         get_tg_on=lambda: TG_ON, get_thresh=lambda: THRESH,
         get_token_ok=lambda: TOKEN_OK, get_viewer_pw=lambda: VIEWER_PW,
-        get_workers=lambda: WORKERS)
+        get_workers=lambda: WORKERS,
+        get_basic_auth_enabled=lambda: BASIC_AUTH_ENABLED)
 
     register_insights(
         app, devices_snapshot=_devices_snapshot,
@@ -3927,6 +3933,7 @@ def render_config(cfg):
         f"  viewer_password: {_yaml_str(d['viewer_password'])}   # حساب مشاهدة فقط (اختياري)",
         f"  operator_password: {_yaml_str(d.get('operator_password') or '')}   # عمليات دون إعدادات/نسخ (اختياري)",
         f"  mfa_secret: {_yaml_str(d.get('mfa_secret') or '')}   # مفتاح TOTP للتحقق بخطوتين (اختياري)",
+        f"  basic_auth_enabled: {str(bool(d.get('basic_auth_enabled', True))).lower()}   # Basic Auth للتكاملات (يفضّل تعطيله مع API tokens)",
         f"  live_seconds: {d['live_seconds']}      # تحديث الصفحة كل كم ثانية",
         f"  auth_max_fails: {d['auth_max_fails']}   # محاولات دخول فاشلة قبل الحظر المؤقت",
         f"  auth_block_seconds: {d['auth_block_seconds']}   # مدة الحظر بالثواني",
@@ -4449,7 +4456,7 @@ def main():
 
 # أسماء الحالة التي تُنتجها bootstrap(). الوصول إليها قبل التهيئة يشغّلها تلقائياً
 # للحفاظ على توافق ``import nabd; nabd.app`` وتحميل الوحدات القديمة.
-_LAZY_NAMES = frozenset(['AUTH_BLOCK_SECONDS', 'AUTH_FAILS', 'AUTH_FAIL_LOCK', 'AUTH_MAX_FAILS', 'AUTH_WINDOW_SECONDS', 'CFG', 'CFG_LOCK', 'CHATS', 'COLLECTOR_PUBLISHER', 'COLLECTOR_SERVICE', 'DASH', 'DASH_HOST', 'DASH_PORT', 'DASH_PW', 'DBM', 'DISC', 'DISCOVER_LOCK', 'DISC_ON', 'EMAIL', 'EMAILQ', 'EMAIL_MAX_QUEUE', 'ESCALATION_POLICIES', 'ESCALATION_STATE', 'ESC_LOCK', 'EVENTS_KEEP_DAYS', 'HB_HOUR', 'HOOKQ', 'HOOK_MAX_QUEUE', 'INTERVAL', 'LAST_SAMPLE', 'LIVE_SECONDS', 'MAINT_LOCK', 'METRICS', 'METRICS_KEEP_DAYS', 'METRICS_ON', 'METRICS_ROLLUP_KEEP_DAYS', 'METRICS_ROLLUP_ON', 'METRICS_STEP', 'MFA_SECRET', 'NOTIF', 'NOTIF_TEMPLATES', 'OPERATOR_PW', 'PING_INTERVAL', 'PING_SAMPLES', 'PING_TIMEOUT', 'PING_TRACKER', 'PROBE_DNS', 'PROBE_HTTP', 'PROBE_PING', 'PROBE_TCP', 'PROBE_TIMEOUT', 'PROMETHEUS_METRICS', 'RETENTION', 'RUNTIME', 'SAMPLE_STORE', 'SCAN', 'SCAN_LOCK', 'SCAN_STATE', 'SESSIONS', 'SNMP', 'SNMP_ALERTS', 'SNMP_HISTORY', 'SNMP_KINDS', 'SNMP_LOCK', 'SNMP_ON', 'SNMP_POLL_LOCK', 'SNMP_POLL_STATE', 'SNMP_PREV', 'SNMP_STATE', 'TG', 'TG_ON', 'THRESH', 'THRESHOLDS_DEFAULTS', 'TLS_CERT', 'TLS_KEY', 'TOKEN', 'TOKEN_OK', 'VIEWER_PW', 'WEBHOOK', 'WEBHOOK_RETRY_BASE_DELAY', 'WEBHOOK_RETRY_MAX', 'WORKERS', '_DR', '_V3', '_env', '_key', 'app'])
+_LAZY_NAMES = frozenset(['AUTH_BLOCK_SECONDS', 'AUTH_FAILS', 'AUTH_FAIL_LOCK', 'AUTH_MAX_FAILS', 'AUTH_WINDOW_SECONDS', 'BASIC_AUTH_ENABLED', 'CFG', 'CFG_LOCK', 'CHATS', 'COLLECTOR_PUBLISHER', 'COLLECTOR_SERVICE', 'DASH', 'DASH_HOST', 'DASH_PORT', 'DASH_PW', 'DBM', 'DISC', 'DISCOVER_LOCK', 'DISC_ON', 'EMAIL', 'EMAILQ', 'EMAIL_MAX_QUEUE', 'ESCALATION_POLICIES', 'ESCALATION_STATE', 'ESC_LOCK', 'EVENTS_KEEP_DAYS', 'HB_HOUR', 'HOOKQ', 'HOOK_MAX_QUEUE', 'INTERVAL', 'LAST_SAMPLE', 'LIVE_SECONDS', 'MAINT_LOCK', 'METRICS', 'METRICS_KEEP_DAYS', 'METRICS_ON', 'METRICS_ROLLUP_KEEP_DAYS', 'METRICS_ROLLUP_ON', 'METRICS_STEP', 'MFA_SECRET', 'NOTIF', 'NOTIF_TEMPLATES', 'OPERATOR_PW', 'PING_INTERVAL', 'PING_SAMPLES', 'PING_TIMEOUT', 'PING_TRACKER', 'PROBE_DNS', 'PROBE_HTTP', 'PROBE_PING', 'PROBE_TCP', 'PROBE_TIMEOUT', 'PROMETHEUS_METRICS', 'RETENTION', 'RUNTIME', 'SAMPLE_STORE', 'SCAN', 'SCAN_LOCK', 'SCAN_STATE', 'SESSIONS', 'SNMP', 'SNMP_ALERTS', 'SNMP_HISTORY', 'SNMP_KINDS', 'SNMP_LOCK', 'SNMP_ON', 'SNMP_POLL_LOCK', 'SNMP_POLL_STATE', 'SNMP_PREV', 'SNMP_STATE', 'TG', 'TG_ON', 'THRESH', 'THRESHOLDS_DEFAULTS', 'TLS_CERT', 'TLS_KEY', 'TOKEN', 'TOKEN_OK', 'VIEWER_PW', 'WEBHOOK', 'WEBHOOK_RETRY_BASE_DELAY', 'WEBHOOK_RETRY_MAX', 'WORKERS', '_DR', '_V3', '_env', '_key', 'app'])
 
 
 _LAZY_NAMES = _LAZY_NAMES | frozenset({

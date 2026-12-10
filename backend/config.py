@@ -120,6 +120,7 @@ def _normalize_config(cfg):
     dash["viewer_password"] = str(dash.get("viewer_password") or "")
     dash["operator_password"] = str(dash.get("operator_password") or "")
     dash["mfa_secret"] = str(dash.get("mfa_secret") or "")
+    dash["basic_auth_enabled"] = bool(dash.get("basic_auth_enabled", True))
     dash["tls_cert"] = str(dash.get("tls_cert") or "")
     dash["tls_key"] = str(dash.get("tls_key") or "")
     dash["live_seconds"] = _as_int(dash.get("live_seconds", 5), 5, 2)
