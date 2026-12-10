@@ -336,23 +336,7 @@ def _init_state():
                                 enabled=METRICS_ROLLUP_ON)
     LAST_SAMPLE = 0.0
     MAINT_LOCK = RUNTIME.maintenance_lock
-    RUNTIME.sync_scalars(interval=INTERVAL, thresh=THRESH, workers=WORKERS,
-                         probe_timeout=PROBE_TIMEOUT, tg_on=TG_ON, token=TOKEN,
-                         chats=list(CHATS), snmp_on=SNMP_ON,
-                         dash_host=DASH_HOST, dash_port=DASH_PORT,
-                         basic_auth_enabled=BASIC_AUTH_ENABLED,
-                         events_keep_days=EVENTS_KEEP_DAYS, hb_hour=HB_HOUR,
-                         metrics_on=METRICS_ON, metrics_step=METRICS_STEP,
-                         metrics_keep_days=METRICS_KEEP_DAYS,
-                         live_seconds=LIVE_SECONDS,
-                         ping_samples=PING_SAMPLES, ping_interval=PING_INTERVAL,
-                         ping_timeout=PING_TIMEOUT,
-                         metrics_rollup_on=METRICS_ROLLUP_ON,
-                         metrics_rollup_keep_days=METRICS_ROLLUP_KEEP_DAYS,
-                         disc_on=DISC_ON, auth_max_fails=AUTH_MAX_FAILS,
-                         auth_block_seconds=AUTH_BLOCK_SECONDS,
-                         dash_pw=DASH_PW, viewer_pw=VIEWER_PW, operator_pw=OPERATOR_PW,
-                         mfa_secret=MFA_SECRET, tls_cert=TLS_CERT, tls_key=TLS_KEY)
+    _sync_runtime_scalars()
 
     # خدمة الإشعارات: منطق النقل في backend/services/notifications.py،
     # وتُحقن الإعدادات المتغيّرة كـ getters لتبقى قابلة لإعادة الربط.
@@ -409,6 +393,31 @@ def _init_state():
 
 def notif_on(kind):
     return bool(NOTIF.get(kind, True))
+
+
+def _sync_runtime_scalars():
+    """Mirror rebound scalar globals into RUNTIME (single source sync point)."""
+    if RUNTIME is None:
+        return
+    RUNTIME.sync_scalars(
+        interval=INTERVAL, thresh=THRESH, workers=WORKERS,
+        probe_timeout=PROBE_TIMEOUT, tg_on=TG_ON, token=TOKEN,
+        chats=list(CHATS), snmp_on=SNMP_ON,
+        dash_host=DASH_HOST, dash_port=DASH_PORT,
+        basic_auth_enabled=BASIC_AUTH_ENABLED,
+        events_keep_days=EVENTS_KEEP_DAYS, hb_hour=HB_HOUR,
+        metrics_on=METRICS_ON, metrics_step=METRICS_STEP,
+        metrics_keep_days=METRICS_KEEP_DAYS,
+        live_seconds=LIVE_SECONDS,
+        ping_samples=PING_SAMPLES, ping_interval=PING_INTERVAL,
+        ping_timeout=PING_TIMEOUT,
+        metrics_rollup_on=METRICS_ROLLUP_ON,
+        metrics_rollup_keep_days=METRICS_ROLLUP_KEEP_DAYS,
+        disc_on=DISC_ON, auth_max_fails=AUTH_MAX_FAILS,
+        auth_block_seconds=AUTH_BLOCK_SECONDS,
+        dash_pw=DASH_PW, viewer_pw=VIEWER_PW, operator_pw=OPERATOR_PW,
+        mfa_secret=MFA_SECRET, tls_cert=TLS_CERT, tls_key=TLS_KEY,
+    )
 
 
 def apply_runtime_config(cfg):
@@ -504,23 +513,7 @@ def apply_runtime_config(cfg):
     if RUNTIME is not None:
         RUNTIME.cfg = CFG
         RUNTIME.notif = NOTIF
-        RUNTIME.sync_scalars(interval=INTERVAL, thresh=THRESH, workers=WORKERS,
-                             probe_timeout=PROBE_TIMEOUT, tg_on=TG_ON, token=TOKEN,
-                             chats=list(CHATS), snmp_on=SNMP_ON,
-                             dash_host=DASH_HOST, dash_port=DASH_PORT,
-                             basic_auth_enabled=BASIC_AUTH_ENABLED,
-                             events_keep_days=EVENTS_KEEP_DAYS, hb_hour=HB_HOUR,
-                             metrics_on=METRICS_ON, metrics_step=METRICS_STEP,
-                             metrics_keep_days=METRICS_KEEP_DAYS,
-                             live_seconds=LIVE_SECONDS,
-                             ping_samples=PING_SAMPLES, ping_interval=PING_INTERVAL,
-                             ping_timeout=PING_TIMEOUT,
-                             metrics_rollup_on=METRICS_ROLLUP_ON,
-                             metrics_rollup_keep_days=METRICS_ROLLUP_KEEP_DAYS,
-                             disc_on=DISC_ON, auth_max_fails=AUTH_MAX_FAILS,
-                             auth_block_seconds=AUTH_BLOCK_SECONDS,
-                             dash_pw=DASH_PW, viewer_pw=VIEWER_PW, operator_pw=OPERATOR_PW,
-                             mfa_secret=MFA_SECRET, tls_cert=TLS_CERT, tls_key=TLS_KEY)
+        _sync_runtime_scalars()
 
 
 def config_for_save():
