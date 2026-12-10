@@ -1501,7 +1501,7 @@ def _configure_snmp_service():
         parse_sensors=parse_sensors, fmt_dur=fmt_dur,
         THRESHOLDS_DEFAULTS=THRESHOLDS_DEFAULTS,
         _get_snmp_on=lambda: RUNTIME.get_snmp_on(),
-        _get_disc_on=lambda: DISC_ON,
+        _get_disc_on=lambda: RUNTIME.get_disc_on(),
         _get_disc=lambda: DISC,
         bump_status=bump_status,
         track_snmp_changes=track_snmp_changes)
@@ -1608,9 +1608,11 @@ def _record_failure(ip):
         times.append(now)
         while times and now - times[0] > AUTH_WINDOW_SECONDS:
             times.popleft()
-        if len(times) < AUTH_MAX_FAILS:
+        max_fails = RUNTIME.get_auth_max_fails() if RUNTIME is not None else AUTH_MAX_FAILS
+        block_seconds = RUNTIME.get_auth_block_seconds() if RUNTIME is not None else AUTH_BLOCK_SECONDS
+        if len(times) < max_fails:
             return None
-        rec["until"] = now + AUTH_BLOCK_SECONDS
+        rec["until"] = now + block_seconds
         times.clear()
     log(f"حظر مؤقت للعنوان {ip} — محاولات دخول فاشلة متكررة")
     return _rate_limit_reply(rec)
@@ -2135,7 +2137,8 @@ LAST_ROS_WIFI = {"at": 0.0}
 
 def routeros_wifi_sync():
     """يجلب عملاء الواي فاي من راوتر MikroTik عبر RouterOS API ويحفظهم كمتصلين."""
-    if not DISC_ON:
+    disc_on = RUNTIME.get_disc_on() if RUNTIME is not None else DISC_ON
+    if not disc_on:
         return 0
     host = str((DISC.get("router") or {}).get("host") or "")
     with LOCK:
@@ -2167,8 +2170,9 @@ def discover_loop():
     last = 0.0
     while True:
         try:
+            disc_on = RUNTIME.get_disc_on() if RUNTIME is not None else DISC_ON
             mins = _as_float(DISC.get("auto_minutes", 30), 30, 0)
-            if DISC_ON and mins > 0 and (last == 0 or time.time() - last >= mins * 60):
+            if disc_on and mins > 0 and (last == 0 or time.time() - last >= mins * 60):
                 last = time.time()
                 new = run_discovery()
                 if new:
@@ -2180,7 +2184,8 @@ def discover_loop():
             log(f"خطأ في الاكتشاف التلقائي: {e}")
         try:
             # عملاء الواي فاي من RouterOS API كل 10 دقائق (مجاني بالكامل)
-            if DISC_ON and time.time() - LAST_ROS_WIFI["at"] >= 600:
+            disc_on = RUNTIME.get_disc_on() if RUNTIME is not None else DISC_ON
+            if disc_on and time.time() - LAST_ROS_WIFI["at"] >= 600:
                 LAST_ROS_WIFI["at"] = time.time()
                 n = routeros_wifi_sync()
                 if n:
@@ -2191,7 +2196,8 @@ def discover_loop():
 
 
 def cmd_discover():
-    if not DISC_ON:
+    disc_on = RUNTIME.get_disc_on() if RUNTIME is not None else DISC_ON
+    if not disc_on:
         missing = ", ".join(_discover_missing()) or "غير معروف"
         print("أكمل قسم discover.router في config.yaml أولاً. الحقول الناقصة: " + missing)
         return

@@ -93,6 +93,9 @@
   بدون كشف أسرار.
 - تنظيف داخلي (Micro-batch B): توحيد مزامنة scalars إلى helper واحد
   `_sync_runtime_scalars()` يُستدعى من init/apply_runtime_config فقط.
+- تنظيف داخلي (Micro-batch C): تحويل قراءات مباشرة متبقية لـ
+  `DISC_ON/AUTH_MAX_FAILS/AUTH_BLOCK_SECONDS` في loops/auth/snmp wiring إلى
+  `RUNTIME` getters مع fallback.
 - إزالة كل الآثار الجانبية وقت الاستيراد من `nabd.py`: لم يعد `import nabd`
   يقرأ `config.yaml` ولا يفتح قاعدة البيانات ولا ينشئ تطبيق Flask ولا يشغّل
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`
