@@ -284,6 +284,7 @@ def _init_state():
     RUNTIME.sample_store = SAMPLE_STORE
     RUNTIME.collector_publisher = COLLECTOR_PUBLISHER
     RUNTIME.ping_tracker = PING_TRACKER
+    RUNTIME.bind_core_state(cfg=CFG, devs=DEVS, escalation_state=ESCALATION_STATE)
 
     # Backward-compatible aliases for existing tests/plugins; state is owned by RUNTIME.
     SNMP_LOCK = RUNTIME.snmp_lock
@@ -295,7 +296,7 @@ def _init_state():
     SNMP_POLL_STATE = RUNTIME.snmp_poll_state
     SNMP_KINDS = {"router", "switch", "mikrotik", "routeros", "wifi", "ap", "ubiquiti",
                   "ubnt", "wireless", "sfp"}
-    # Rebind shared state globals to RUNTIME-owned instances (batch 1 AppRuntime coupling reduction).
+    # Rebind shared state globals to RUNTIME-owned instances (batch 1+2 AppRuntime coupling reduction).
     SESSIONS = RUNTIME.sessions
     AUTH_FAILS = RUNTIME.auth_fails
     AUTH_FAIL_LOCK = RUNTIME.auth_fail_lock
@@ -307,6 +308,7 @@ def _init_state():
     MAINT_LOCK = RUNTIME.maintenance_lock
     EMAILQ = RUNTIME.email_queue
     HOOKQ = RUNTIME.webhook_queue
+    ESCALATION_STATE = RUNTIME.escalation_state
     EMAIL_MAX_QUEUE = 200
     WEBHOOK = dict(CFG.get("webhook") or {})
     HOOK_MAX_QUEUE = 200
@@ -471,6 +473,8 @@ def apply_runtime_config(cfg):
     with CFG_LOCK:
         CFG.clear()
         CFG.update(cfg)
+    if RUNTIME is not None:
+        RUNTIME.cfg = CFG
 
 
 def config_for_save():

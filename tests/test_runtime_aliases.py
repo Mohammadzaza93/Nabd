@@ -36,3 +36,9 @@ def test_nabd_core_state_aliases_runtime():
     assert nabd.SAMPLE_STORE is r.sample_store
     assert nabd.PING_TRACKER is r.ping_tracker
     assert nabd.COLLECTOR_PUBLISHER is r.collector_publisher
+    # batch 2: cfg/devs/escalation state unified
+    assert nabd.CFG is r.cfg
+    assert nabd.DEVS is r.devs
+    assert nabd.ESCALATION_STATE is r.escalation_state
+    assert r.get_cfg() is nabd.CFG
+    assert r.get_devs() is nabd.DEVS
