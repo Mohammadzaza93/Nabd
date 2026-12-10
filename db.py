@@ -261,33 +261,6 @@ class Database:
         # أوامر خاصة بـ SQLite لا معنى لها في PostgreSQL
         if s.upper().startswith("PRAGMA "):
             return "", tuple()
-        s = s.replace("INSERT OR REPLACE INTO maintenance VALUES",
-                      "INSERT INTO maintenance(name,until) VALUES")
-        s = s.replace("INSERT OR REPLACE INTO alert_acks VALUES",
-                      "INSERT INTO alert_acks(key,name,status,note,at,updated_at) VALUES")
-        s = s.replace("INSERT OR REPLACE INTO alert_state",
-                      "INSERT INTO alert_state")
-        s = re.sub(r"INSERT\s+INTO\s+alert_state\(name,state,failures,changed_at,updated_at\)\s+VALUES\s*(\([^)]*\))\s*$",
-                   r"INSERT INTO alert_state(name,state,failures,changed_at,updated_at) VALUES \1 "
-                   "ON CONFLICT (name) DO UPDATE SET state=EXCLUDED.state, "
-                   "failures=EXCLUDED.failures, changed_at=EXCLUDED.changed_at, "
-                   "updated_at=EXCLUDED.updated_at",
-                   s, flags=re.I)
-        s = re.sub(r"INSERT\s+INTO\s+maintenance\(name,until\)\s+VALUES\s*(\([^)]*\))\s*$",
-                   r"INSERT INTO maintenance(name,until) VALUES \1 "
-                   "ON CONFLICT (name) DO UPDATE SET until=EXCLUDED.until", s, flags=re.I)
-        s = re.sub(r"INSERT\s+INTO\s+alert_acks\(key,name,status,note,at,updated_at\)\s+VALUES\s*(\([^)]*\))\s*$",
-                   r"INSERT INTO alert_acks(key,name,status,note,at,updated_at) VALUES \1 "
-                   "ON CONFLICT (key) DO UPDATE SET name=EXCLUDED.name, status=EXCLUDED.status, "
-                   "note=EXCLUDED.note, at=EXCLUDED.at, updated_at=EXCLUDED.updated_at",
-                   s, flags=re.I)
-        # توافق قديم: 3 أعمدة
-        s = s.replace("INSERT OR REPLACE INTO alert_acks(key,name,at) VALUES",
-                      "INSERT INTO alert_acks(key,name,at) VALUES")
-        s = re.sub(r"INSERT\s+INTO\s+alert_acks\(key,name,at\)\s+VALUES\s*(\([^)]*\))\s*$",
-                   r"INSERT INTO alert_acks(key,name,at) VALUES \1 "
-                   "ON CONFLICT (key) DO UPDATE SET name=EXCLUDED.name, at=EXCLUDED.at",
-                   s, flags=re.I)
         s = s.replace("SELECT rowid,", "SELECT id,")
         s = s.replace("WHERE rowid=?", "WHERE id=?")
         # CAST العبارة تُقرّب في PostgreSQL بينما SQLite يقتطع — نستخدم FLOOR
