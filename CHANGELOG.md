@@ -73,6 +73,9 @@
   `LIVE_SECONDS` وإعدادات ping المتبقية و`METRICS_ROLLUP_*` مع مزامنة واختبارات.
 - تقليص ازدواج حالة التشغيل (دفعة AppRuntime 9): تحويل مستهلكي wiring محدودين
   (`BASIC_AUTH_ENABLED`/`LIVE_SECONDS`) للقراءة عبر `RUNTIME` getters.
+- تقليص ازدواج حالة التشغيل (دفعة AppRuntime 10): تحويل قراءتين مباشرتين داخل
+  `nabd.py` (`EVENTS_KEEP_DAYS`/`METRICS_KEEP_DAYS` في cleanup) إلى `RUNTIME`
+  getters مع fallback آمن.
 - إزالة كل الآثار الجانبية وقت الاستيراد من `nabd.py`: لم يعد `import nabd`
   يقرأ `config.yaml` ولا يفتح قاعدة البيانات ولا ينشئ تطبيق Flask ولا يشغّل
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`

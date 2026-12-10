@@ -658,7 +658,8 @@ def db_execmany(sql, rows):
 
 
 def prune_events():
-    cutoff = time.time() - EVENTS_KEEP_DAYS * 86400
+    days = RUNTIME.get_events_keep_days() if RUNTIME is not None else EVENTS_KEEP_DAYS
+    cutoff = time.time() - days * 86400
     try:
         db_exec("DELETE FROM events WHERE ts < ?", (cutoff,))
         db_exec("DELETE FROM incidents WHERE ended IS NOT NULL AND ended < ?", (cutoff,))
@@ -673,7 +674,8 @@ def prune_events():
 
 def prune_samples():
     """يضغط القديم إلى متوسطات ساعية ثم ينظف السجلات المساندة."""
-    cutoff = time.time() - METRICS_KEEP_DAYS * 86400
+    days = RUNTIME.get_metrics_keep_days() if RUNTIME is not None else METRICS_KEEP_DAYS
+    cutoff = time.time() - days * 86400
     try:
         if METRICS_ROLLUP_ON and RETENTION is not None:
             RETENTION.compact(DBM)
