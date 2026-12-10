@@ -56,6 +56,11 @@
   لا تعود الأجهزة إلى `unknown`، ويعطي أول نجاح لجهاز كان `down`
   `just_recovered=True`، ويشمل الجدول ترحيل SQLite إلى PostgreSQL
   (اختبار `tests/test_alert_state.py`).
+- جعل `ResultPublisher` غير متزامن: `publish()` يضع النتيجة في الطابور ويعود
+  فوراً، وworker مستقل يعالج التخزين/التنبيهات في الخلفية مع
+  `oldest_queue_age` في الحالة. أُزيل `drain()` من دورة الفحص ومن
+  `CollectorService._run_loop()` حتى لا يؤخّر بطء webhook/التخزين دورة ping
+  التالية (اختبار `tests/test_publisher_async.py`).
 
 ### الأمان
 - تجزئة كلمات مرور اللوحة (مدير/مشغّل/مشاهد) عبر PBKDF2-HMAC-SHA256 من

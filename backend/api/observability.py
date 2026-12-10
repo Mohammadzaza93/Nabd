@@ -27,7 +27,8 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
              maintenance_map, snmp_summary, snmp_candidates, alert_counts,
              active_alerts, metrics_series, sla_report, smart_summary,
              fmt_dur, collector_payload, get_interval, get_live_seconds,
-             get_workers, get_snmp_on, get_dash_pw, get_ping_tracker, page):
+             get_workers, get_snmp_on, get_dash_pw, get_ping_tracker, page,
+             get_publisher=None):
     """سجّل مسارات observability ويعيد الـ Blueprint.
 
     التبعيات المستقرة (LOCK, DEVS, NET, ...) تُحقن بأسمائها الأصلية، والمتغيّرة
@@ -357,7 +358,8 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
     @bp.route("/api/collector/status")
     def api_collector_status():
         """حالة محرك الفحص المستقل (للوحة والمراقبة الخارجية)."""
-        payload = collector_payload(COLLECTOR_SERVICE)
+        publisher = get_publisher() if callable(get_publisher) else None
+        payload = collector_payload(COLLECTOR_SERVICE, publisher)
         if get_ping_tracker() is not None:
             with LOCK:
                 names = list(DEVS)
