@@ -23,7 +23,6 @@ import platform
 import queue
 import re
 import secrets
-import shutil
 import socket
 import sys
 import threading
@@ -1206,42 +1205,11 @@ def make_dev(row):
 
 
 def load_devices():
-    devs = {}
-    if not os.path.exists(DEVICES_PATH):
-        log(f"تحذير: لم أجد {DEVICES_PATH}")
-        return devs
-    try:
-        f = open(DEVICES_PATH, encoding="utf-8-sig", newline="")
-    except OSError as e:
-        log(f"تعذر فتح devices.csv: {e}")
-        return devs
-
-    with f:
-        reader = csv.DictReader(f)
-        fields = [str(x).strip().lower() for x in (reader.fieldnames or [])]
-        if "name" not in fields or "ip" not in fields:
-            log("تحذير: devices.csv يجب أن يحتوي على العمودين name و ip")
-            return devs
-        for line_no, row in enumerate(reader, start=2):
-            row = {str(k).strip().lower(): v for k, v in row.items() if k is not None}
-            name = (row.get("name") or "").strip()
-            ip = (row.get("ip") or "").strip()
-            if not name or name.startswith("#") or not ip:
-                continue
-            if not valid_ip(ip):
-                log(f"تحذير: عنوان غير صالح في devices.csv السطر {line_no}: {ip} ({name})")
-                continue
-            if name in devs:
-                log(f"تحذير: الاسم مكرر في devices.csv وتم تجاهل السطر {line_no}: {name}")
-                continue
-            d = make_dev(row)
-            if d["parent"] == name:
-                d["parent"] = ""
-            devs[name] = d
-    return devs
+    from backend.services.device_store import load_devices as _load
+    return _load(DEVICES_PATH, log=log, valid_ip=valid_ip, make_dev=make_dev)
 
 
-# ---------------------------------------------------------------- إدارة ملف الأجهزة
+# ---------------------------------------------------------------- ????? ??? ???????
 CSV_FIELDS = ("name", "ip", "kind", "parent", "group", "snmp",
               "snmp_community", "profile", "cpu_warn", "mem_warn",
               "rtt_warn", "sfp_rx_min", "sensors", "parent_port")
@@ -1249,231 +1217,48 @@ CSV_LOCK = threading.RLock()
 
 
 def _read_csv_rows():
-    """يقرأ devices.csv مع الحفاظ على أي أعمدة إضافية أضافها المستخدم."""
-    if not os.path.exists(DEVICES_PATH):
-        return [], list(CSV_FIELDS)
-    try:
-        with open(DEVICES_PATH, encoding="utf-8-sig", newline="") as f:
-            reader = csv.DictReader(f)
-            fields = []
-            for fld in (reader.fieldnames or []):
-                key = str(fld).strip().lower()
-                if key and key not in fields:
-                    fields.append(key)
-            for need in CSV_FIELDS:
-                if need not in fields:
-                    fields.append(need)
-            rows = []
-            for row in reader:
-                clean = {}
-                for k, v in row.items():
-                    if k is None:
-                        continue
-                    clean[str(k).strip().lower()] = "" if v is None else str(v).strip()
-                if any(clean.values()):
-                    rows.append(clean)
-            return rows, fields
-    except (OSError, csv.Error) as e:
-        log(f"تعذر قراءة devices.csv: {e}")
-        return [], list(CSV_FIELDS)
+    """???? devices.csv ?? ?????? ??? ?? ????? ?????? ?????? ????????."""
+    from backend.services.device_store import read_csv_rows as _read
+    return _read(DEVICES_PATH, csv_fields=CSV_FIELDS, log=log)
 
 
 def _write_csv_rows(rows, fields=None):
-    """كتابة آمنة: ملف مؤقت ثم استبدال، حتى لا يتلف devices.csv عند الانقطاع."""
-    fields = [str(x).strip().lower() for x in (fields or CSV_FIELDS)]
-    for need in CSV_FIELDS:
-        if need not in fields:
-            fields.append(need)
-    tmp = DEVICES_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8-sig", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore", lineterminator="\n")
-        w.writeheader()
-        for row in rows:
-            w.writerow({k: row.get(k, "") for k in fields})
-    os.replace(tmp, DEVICES_PATH)
+    """????? ????: ??? ???? ?? ???????? ??? ?? ???? devices.csv ??? ????????."""
+    from backend.services.device_store import write_csv_rows as _write
+    return _write(DEVICES_PATH, rows, csv_fields=CSV_FIELDS, fields=fields)
 
 
 def _backup(path):
-    if not os.path.exists(path):
-        return None
-    dest = path + ".bak-" + datetime.now().strftime("%Y%m%d-%H%M%S")
-    try:
-        shutil.copy2(path, dest)
-        return dest
-    except OSError as e:
-        log(f"تعذر إنشاء نسخة احتياطية لـ {os.path.basename(path)}: {e}")
-        return None
+    from backend.services.device_store import backup_file as _backup_file
+    return _backup_file(path, log=log)
 
 
 def normalize_device(data):
-    """يتحقق من بيانات جهاز قادمة من اللوحة أو الإعداد التفاعلي."""
-    name = str(data.get("name") or "").strip()
-    ip = str(data.get("ip") or "").strip()
-    kind = str(data.get("kind") or "device").strip() or "device"
-    parent = str(data.get("parent") or "").strip()
-    group = str(data.get("group") or "").strip() or "عام"
-    snmp_mode = str(data.get("snmp") or "").strip().lower()
-    if snmp_mode not in ("", "auto", "on", "off", "1", "0", "yes", "no", "true", "false"):
-        snmp_mode = "auto"
-    if snmp_mode in ("1", "yes", "true", "on"):
-        snmp_mode = "on"
-    elif snmp_mode in ("0", "no", "false", "off"):
-        snmp_mode = "off"
-    community = str(data.get("snmp_community") or "").strip()
-    profile = str(data.get("profile") or "auto").strip().lower() or "auto"
-    if profile not in ("auto", "mikrotik", "routeros", "ubiquiti", "ubnt", "generic"):
-        profile = "auto"
-    if not name:
-        raise ValueError("اكتب اسم الجهاز")
-    if len(name) > 64:
-        raise ValueError("اسم الجهاز طويل جداً (64 حرفاً كحد أقصى)")
-    if not valid_ip(ip):
-        raise ValueError("عنوان IP غير صالح")
-    if len(kind) > 32 or len(group) > 64 or len(parent) > 64:
-        raise ValueError("قيمة طويلة جداً")
-    if len(community) > 64:
-        raise ValueError("اسم مجتمع SNMP طويل جداً")
-    if parent == name:
-        raise ValueError("لا يمكن أن يتبع الجهاز نفسه")
-
-    def threshold(key, label, low, high, as_float=False):
-        raw = str(data.get(key) or "").strip()
-        if not raw:
-            return ""
-        try:
-            value = float(raw) if as_float else int(raw)
-        except (TypeError, ValueError):
-            raise ValueError(f"{label}: اكتب رقماً صحيحاً") from None
-        if value != value or abs(value) == float("inf"):
-            raise ValueError(f"{label}: قيمة غير صالحة")
-        if not low <= value <= high:
-            raise ValueError(f"{label}: يجب أن يكون بين {low} و {high}")
-        return value
-
-    sensors = parse_sensors(data.get("sensors"), strict=True)
-    for s in sensors:
-        if s["warn"] and s["crit"]:
-            if s["low"] and s["crit"] > s["warn"]:
-                raise ValueError(f"حد الخطر في «{s['name']}» يجب أن يكون أقل من حد التحذير")
-            if not s["low"] and s["crit"] < s["warn"]:
-                raise ValueError(f"حد الخطر في «{s['name']}» يجب أن يكون أكبر من حد التحذير")
-    sensors_text = (json.dumps(sensors, ensure_ascii=False, separators=(",", ":"))
-                    if sensors else "")
-
-    parent_port = str(data.get("parent_port") or "").strip()[:64] if parent else ""
-
-    return {"name": name, "ip": ip, "kind": kind, "parent": parent, "group": group,
-            "parent_port": parent_port,
-            "snmp": snmp_mode, "snmp_community": community, "profile": profile,
-            "cpu_warn": threshold("cpu_warn", "حد CPU", 1, 100),
-            "mem_warn": threshold("mem_warn", "حد الذاكرة", 1, 100),
-            "rtt_warn": threshold("rtt_warn", "حد التأخير", 1, 600000, True),
-            "sfp_rx_min": threshold("sfp_rx_min", "حد SFP", -60, 10, True),
-            "sensors": sensors_text}
+    """????? ?? ?????? ???? ????? ?? ?????? ?? ??????? ????????."""
+    from backend.services.device_store import normalize_device as _normalize
+    return _normalize(data, valid_ip=valid_ip, parse_sensors=parse_sensors)
 
 
 def add_device(data):
-    row = normalize_device(data)
-    with LOCK:
-        for d in DEVS.values():
-            if d["name"].lower() == row["name"].lower():
-                raise ValueError("يوجد جهاز بهذا الاسم")
-            if d["ip"] == row["ip"]:
-                raise ValueError(f"العنوان مستخدم بالفعل للجهاز {d['name']}")
-    with CSV_LOCK:
-        rows, fields = _read_csv_rows()
-        for r in rows:
-            if (r.get("name") or "").strip().lower() == row["name"].lower():
-                raise ValueError("يوجد جهاز بهذا الاسم")
-            if (r.get("ip") or "").strip() == row["ip"]:
-                raise ValueError(f"العنوان مستخدم بالفعل للجهاز {(r.get('name') or '').strip()}")
-        rows.append(row)
-        _write_csv_rows(rows, fields)
-    with LOCK:
-        DEVS[row["name"]] = make_dev(row)
-    return row
+    from backend.services.device_store import add_device as _add
+    return _add(data, normalize=normalize_device, lock=LOCK, devs=DEVS, csv_lock=CSV_LOCK,
+                read_rows=_read_csv_rows, write_rows=_write_csv_rows, make_dev=make_dev)
 
 
 def update_device(old_name, data):
-    row = normalize_device(data)
-    with CSV_LOCK:
-        rows, fields = _read_csv_rows()
-        idx = next((i for i, r in enumerate(rows)
-                    if (r.get("name") or "").strip() == old_name), None)
-        if idx is None:
-            raise ValueError("لم أجد الجهاز")
-        for i, r in enumerate(rows):
-            if i == idx:
-                continue
-            if (r.get("name") or "").strip().lower() == row["name"].lower():
-                raise ValueError("يوجد جهاز آخر بهذا الاسم")
-            if (r.get("ip") or "").strip() == row["ip"]:
-                raise ValueError(f"العنوان مستخدم بالفعل للجهاز {(r.get('name') or '').strip()}")
-        # اللوحة لا تستلم المجتمع المحفوظ، فالحقل الفارغ يعني «لا تغيّر»
-        if not row["snmp_community"] and not data.get("clear_snmp_community"):
-            row["snmp_community"] = (rows[idx].get("snmp_community") or "").strip()
-        if "parent_port" not in data and row["parent"]:
-            row["parent_port"] = (rows[idx].get("parent_port") or "").strip()
-        merged = dict(rows[idx])
-        merged.update(row)
-        rows[idx] = merged
-        if old_name != row["name"]:
-            for r in rows:
-                if (r.get("parent") or "").strip() == old_name:
-                    r["parent"] = row["name"]
-        _write_csv_rows(rows, fields)
-    with LOCK:
-        old = DEVS.pop(old_name, None)
-        if old and old_name == row["name"] and old["ip"] == row["ip"]:
-            old.update({k: row[k] for k in ("kind", "parent", "group", "snmp",
-                                            "snmp_community", "profile", "parent_port")})
-            old["limits"] = dev_settings(row)
-            DEVS[row["name"]] = old
-        else:
-            DEVS[row["name"]] = make_dev(row)
-        for d in DEVS.values():
-            if d["parent"] == old_name and old_name != row["name"]:
-                d["parent"] = row["name"]
-    if old_name != row["name"]:
-        close_incidents(old_name, time.time())
-        try:
-            db_exec("UPDATE wifi_clients SET ap=? WHERE ap=?", (row["name"], old_name))
-        except Exception as e:
-            log(f"تعذر نقل سجل المتصلين من {old_name}: {e}")
-        with RUNTIME.snmp_lock:
-            for store in (RUNTIME.snmp_state, RUNTIME.snmp_history, RUNTIME.snmp_prev):
-                if old_name in store:
-                    store[row["name"]] = store.pop(old_name)
-            for key, _when in list(RUNTIME.snmp_alerts.items()):
-                if key[1] == old_name:
-                    RUNTIME.snmp_alerts[(key[0], row["name"], key[2])] = RUNTIME.snmp_alerts.pop(key)
-    return row
+    from backend.services.device_store import update_device as _update
+    return _update(old_name, data, normalize=normalize_device, lock=LOCK, devs=DEVS,
+                   csv_lock=CSV_LOCK, read_rows=_read_csv_rows, write_rows=_write_csv_rows,
+                   make_dev=make_dev, dev_settings=dev_settings, close_incidents=close_incidents,
+                   db_exec=db_exec, log=log, runtime=RUNTIME)
 
 
 def delete_device(name):
-    with CSV_LOCK:
-        rows, fields = _read_csv_rows()
-        kept = [r for r in rows if (r.get("name") or "").strip() != name]
-        if len(kept) == len(rows):
-            raise ValueError("لم أجد الجهاز")
-        for r in kept:
-            if (r.get("parent") or "").strip() == name:
-                r["parent"] = ""
-        _write_csv_rows(kept, fields)
-    with LOCK:
-        DEVS.pop(name, None)
-        if PING_TRACKER is not None:
-            PING_TRACKER.forget(name)
-        for d in DEVS.values():
-            if d["parent"] == name:
-                d["parent"] = ""
-    close_incidents(name, time.time())
-    try:
-        db_exec("DELETE FROM sensor_samples WHERE name=?", (name,))
-        db_exec("DELETE FROM wifi_clients WHERE ap=?", (name,))
-    except Exception as e:
-        log(f"تعذر حذف سجل مستشعرات الجهاز {name}: {e}")
-
+    from backend.services.device_store import delete_device as _delete
+    return _delete(name, lock=LOCK, devs=DEVS, csv_lock=CSV_LOCK,
+                   read_rows=_read_csv_rows, write_rows=_write_csv_rows,
+                   ping_tracker_get=lambda: PING_TRACKER,
+                   close_incidents=close_incidents, db_exec=db_exec, log=log)
 
 
 def ping(ip, timeout=None, samples=None, interval=None):
@@ -1654,56 +1439,21 @@ def tcp_alive(ip, timeout=0.8):
 
 
 def diagnose_down(items):
-    """يشخّص دفعة أجهزة انقطعت للتو. يعمل في خيط مستقل حتى لا يؤخر الفحص.
-
-    items: قائمة (uid, name, إرسال_إشعار).
-    """
-    with LOCK:
-        devs = {n: dict(d) for n, d in DEVS.items()}
-    roots = {n: root_cause(n, devs) for _, n, _ in items if n in devs}
-    # قراءة منافذ الأب الآن: قراءة ما قبل الانقطاع لا تظهر سقوط الرابط
-    parents = {}
-    if SNMP_ON:
-        wanted = {devs[n]["parent"] for n, root in roots.items()
-                  if not root and devs[n]["parent"] in devs}
-        allowed = {d["name"] for d in snmp_candidates()}
-        for parent in wanted & allowed:
-            if devs[parent]["raw"] != "up":
-                continue
-            try:
-                if poll_device(parent, force=True).get("ok"):
-                    parents[parent] = snmp_snapshot(parent)
-            except Exception as e:
-                log(f"تعذر قراءة منافذ {parent}: {e}")
-    for uid, name, announce in items:
-        if name not in devs:
-            continue
-        try:
-            dev = devs[name]
-            alive = None if roots.get(name) else tcp_alive(dev["ip"])
-            found = diagnose(name, devs, parents.get(dev["parent"]), alive,
-                             snmp_snapshot(name))
-            update_incident(uid, found["cause"], code=found["code"],
-                            confidence=found["confidence"], score=found.get("score"),
-                            evidence=found["evidence"],
-                            advice=found["advice"], affected=found["affected"])
-            if announce:
-                notify(f"🔎 تشخيص {name} ({dev['ip']})\nالسبب المرجّح: {found['cause']}\n"
-                       f"الثقة: {found['confidence']}\n• " + "\n• ".join(found["advice"]),
-                       "device_down")
-        except Exception as e:
-            log(f"تعذر تشخيص {name}: {e}")
+    """????? ???? ????? ?????? ???? (????? ??? backend.services.diagnosis)."""
+    from backend.services.diagnosis import diagnose_down as _diagnose_down
+    return _diagnose_down(
+        items, lock=LOCK, devs=DEVS, snmp_on=lambda: SNMP_ON,
+        snmp_candidates=snmp_candidates, poll_device=poll_device,
+        snmp_snapshot=snmp_snapshot, tcp_alive=tcp_alive,
+        diagnose=diagnose, root_cause=root_cause,
+        update_incident=update_incident, notify=notify, log=log)
 
 
 def poll_recovered(names):
-    """استعلام فوري بعد العودة لاكتشاف إعادة التشغيل."""
-    allowed = {d["name"] for d in snmp_candidates()}
-    for name in names:
-        if name in allowed:
-            try:
-                poll_device(name, force=True)
-            except Exception as e:
-                log(f"تعذر استعلام {name} بعد عودته: {e}")
+    """??????? ???? ??? ?????? ??????? ????? ??????? (????? ??? ????)."""
+    from backend.services.diagnosis import poll_recovered as _poll_recovered
+    return _poll_recovered(names, snmp_candidates=snmp_candidates,
+                           poll_device=poll_device, log=log)
 
 
 def track_snmp_changes(dev, previous, uptime, interfaces, now):

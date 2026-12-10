@@ -1,0 +1,277 @@
+# -*- coding: utf-8 -*-
+"""مخزن الأجهزة (CSV) وعمليات CRUD — منقول من nabd.py لتقليص الملف."""
+
+from __future__ import annotations
+
+import csv
+import json
+import os
+import shutil
+import time
+from datetime import datetime
+
+
+def read_csv_rows(path, *, csv_fields, log):
+    """يقرأ devices.csv مع الحفاظ على أي أعمدة إضافية أضافها المستخدم."""
+    if not os.path.exists(path):
+        return [], list(csv_fields)
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            reader = csv.DictReader(f)
+            fields = []
+            for fld in (reader.fieldnames or []):
+                key = str(fld).strip().lower()
+                if key and key not in fields:
+                    fields.append(key)
+            for need in csv_fields:
+                if need not in fields:
+                    fields.append(need)
+            rows = []
+            for row in reader:
+                clean = {}
+                for k, v in row.items():
+                    if k is None:
+                        continue
+                    clean[str(k).strip().lower()] = "" if v is None else str(v).strip()
+                if any(clean.values()):
+                    rows.append(clean)
+            return rows, fields
+    except (OSError, csv.Error) as e:
+        log(f"تعذر قراءة devices.csv: {e}")
+        return [], list(csv_fields)
+
+
+def write_csv_rows(path, rows, *, csv_fields, fields=None):
+    """كتابة آمنة: ملف مؤقت ثم استبدال، حتى لا يتلف devices.csv عند الانقطاع."""
+    fields = [str(x).strip().lower() for x in (fields or csv_fields)]
+    for need in csv_fields:
+        if need not in fields:
+            fields.append(need)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore", lineterminator="\n")
+        w.writeheader()
+        for row in rows:
+            w.writerow({k: row.get(k, "") for k in fields})
+    os.replace(tmp, path)
+
+
+def backup_file(path, *, log):
+    if not os.path.exists(path):
+        return None
+    dest = path + ".bak-" + datetime.now().strftime("%Y%m%d-%H%M%S")
+    try:
+        shutil.copy2(path, dest)
+        return dest
+    except OSError as e:
+        log(f"تعذر إنشاء نسخة احتياطية لـ {os.path.basename(path)}: {e}")
+        return None
+
+
+def load_devices(path, *, log, valid_ip, make_dev):
+    devs = {}
+    if not os.path.exists(path):
+        log(f"تحذير: لم أجد {path}")
+        return devs
+    try:
+        f = open(path, encoding="utf-8-sig", newline="")
+    except OSError as e:
+        log(f"تعذر فتح devices.csv: {e}")
+        return devs
+
+    with f:
+        reader = csv.DictReader(f)
+        fields = [str(x).strip().lower() for x in (reader.fieldnames or [])]
+        if "name" not in fields or "ip" not in fields:
+            log("تحذير: devices.csv يجب أن يحتوي على العمودين name و ip")
+            return devs
+        for line_no, row in enumerate(reader, start=2):
+            row = {str(k).strip().lower(): v for k, v in row.items() if k is not None}
+            name = (row.get("name") or "").strip()
+            ip = (row.get("ip") or "").strip()
+            if not name or name.startswith("#") or not ip:
+                continue
+            if not valid_ip(ip):
+                log(f"تحذير: عنوان غير صالح في devices.csv السطر {line_no}: {ip} ({name})")
+                continue
+            if name in devs:
+                log(f"تحذير: الاسم مكرر في devices.csv وتم تجاهل السطر {line_no}: {name}")
+                continue
+            d = make_dev(row)
+            if d["parent"] == name:
+                d["parent"] = ""
+            devs[name] = d
+    return devs
+
+
+def normalize_device(data, *, valid_ip, parse_sensors):
+    """يتحقق من بيانات جهاز قادمة من اللوحة أو الإعداد التفاعلي."""
+    name = str(data.get("name") or "").strip()
+    ip = str(data.get("ip") or "").strip()
+    kind = str(data.get("kind") or "device").strip() or "device"
+    parent = str(data.get("parent") or "").strip()
+    group = str(data.get("group") or "").strip() or "عام"
+    snmp_mode = str(data.get("snmp") or "").strip().lower()
+    if snmp_mode not in ("", "auto", "on", "off", "1", "0", "yes", "no", "true", "false"):
+        snmp_mode = "auto"
+    if snmp_mode in ("1", "yes", "true", "on"):
+        snmp_mode = "on"
+    elif snmp_mode in ("0", "no", "false", "off"):
+        snmp_mode = "off"
+    community = str(data.get("snmp_community") or "").strip()
+    profile = str(data.get("profile") or "auto").strip().lower() or "auto"
+    if profile not in ("auto", "mikrotik", "routeros", "ubiquiti", "ubnt", "generic"):
+        profile = "auto"
+    if not name:
+        raise ValueError("اكتب اسم الجهاز")
+    if len(name) > 64:
+        raise ValueError("اسم الجهاز طويل جداً (64 حرفاً كحد أقصى)")
+    if not valid_ip(ip):
+        raise ValueError("عنوان IP غير صالح")
+    if len(kind) > 32 or len(group) > 64 or len(parent) > 64:
+        raise ValueError("قيمة طويلة جداً")
+    if len(community) > 64:
+        raise ValueError("اسم مجتمع SNMP طويل جداً")
+    if parent == name:
+        raise ValueError("لا يمكن أن يتبع الجهاز نفسه")
+
+    def threshold(key, label, low, high, as_float=False):
+        raw = str(data.get(key) or "").strip()
+        if not raw:
+            return ""
+        try:
+            value = float(raw) if as_float else int(raw)
+        except (TypeError, ValueError):
+            raise ValueError(f"{label}: اكتب رقماً صحيحاً") from None
+        if value != value or abs(value) == float("inf"):
+            raise ValueError(f"{label}: قيمة غير صالحة")
+        if not low <= value <= high:
+            raise ValueError(f"{label}: يجب أن يكون بين {low} و {high}")
+        return value
+
+    sensors = parse_sensors(data.get("sensors"), strict=True)
+    for s in sensors:
+        if s["warn"] and s["crit"]:
+            if s["low"] and s["crit"] > s["warn"]:
+                raise ValueError(f"حد الخطر في «{s['name']}» يجب أن يكون أقل من حد التحذير")
+            if not s["low"] and s["crit"] < s["warn"]:
+                raise ValueError(f"حد الخطر في «{s['name']}» يجب أن يكون أكبر من حد التحذير")
+    sensors_text = (json.dumps(sensors, ensure_ascii=False, separators=(",", ":"))
+                    if sensors else "")
+
+    parent_port = str(data.get("parent_port") or "").strip()[:64] if parent else ""
+
+    return {"name": name, "ip": ip, "kind": kind, "parent": parent, "group": group,
+            "parent_port": parent_port,
+            "snmp": snmp_mode, "snmp_community": community, "profile": profile,
+            "cpu_warn": threshold("cpu_warn", "حد CPU", 1, 100),
+            "mem_warn": threshold("mem_warn", "حد الذاكرة", 1, 100),
+            "rtt_warn": threshold("rtt_warn", "حد التأخير", 1, 600000, True),
+            "sfp_rx_min": threshold("sfp_rx_min", "حد SFP", -60, 10, True),
+            "sensors": sensors_text}
+
+
+def add_device(data, *, normalize, lock, devs, csv_lock, read_rows, write_rows, make_dev):
+    row = normalize(data)
+    with lock:
+        for d in devs.values():
+            if d["name"].lower() == row["name"].lower():
+                raise ValueError("???? ???? ???? ?????")
+            if d["ip"] == row["ip"]:
+                raise ValueError(f"??????? ?????? ?????? ?????? {d['name']}")
+    with csv_lock:
+        rows, fields = read_rows()
+        for r in rows:
+            if (r.get("name") or "").strip().lower() == row["name"].lower():
+                raise ValueError("???? ???? ???? ?????")
+            if (r.get("ip") or "").strip() == row["ip"]:
+                raise ValueError(f"??????? ?????? ?????? ?????? {(r.get('name') or '').strip()}")
+        rows.append(row)
+        write_rows(rows, fields)
+    with lock:
+        devs[row["name"]] = make_dev(row)
+    return row
+
+
+def update_device(old_name, data, *, normalize, lock, devs, csv_lock, read_rows, write_rows,
+                  make_dev, dev_settings, close_incidents, db_exec, log, runtime):
+    row = normalize(data)
+    with csv_lock:
+        rows, fields = read_rows()
+        idx = next((i for i, r in enumerate(rows)
+                    if (r.get("name") or "").strip() == old_name), None)
+        if idx is None:
+            raise ValueError("?? ??? ??????")
+        for i, r in enumerate(rows):
+            if i == idx:
+                continue
+            if (r.get("name") or "").strip().lower() == row["name"].lower():
+                raise ValueError("???? ???? ??? ???? ?????")
+            if (r.get("ip") or "").strip() == row["ip"]:
+                raise ValueError(f"??????? ?????? ?????? ?????? {(r.get('name') or '').strip()}")
+        # ?????? ?? ????? ??????? ???????? ?????? ?????? ???? ??? ??????
+        if not row["snmp_community"] and not data.get("clear_snmp_community"):
+            row["snmp_community"] = (rows[idx].get("snmp_community") or "").strip()
+        if "parent_port" not in data and row["parent"]:
+            row["parent_port"] = (rows[idx].get("parent_port") or "").strip()
+        merged = dict(rows[idx])
+        merged.update(row)
+        rows[idx] = merged
+        if old_name != row["name"]:
+            for r in rows:
+                if (r.get("parent") or "").strip() == old_name:
+                    r["parent"] = row["name"]
+        write_rows(rows, fields)
+    with lock:
+        old = devs.pop(old_name, None)
+        if old and old_name == row["name"] and old["ip"] == row["ip"]:
+            old.update({k: row[k] for k in ("kind", "parent", "group", "snmp",
+                                            "snmp_community", "profile", "parent_port")})
+            old["limits"] = dev_settings(row)
+            devs[row["name"]] = old
+        else:
+            devs[row["name"]] = make_dev(row)
+        for d in devs.values():
+            if d["parent"] == old_name and old_name != row["name"]:
+                d["parent"] = row["name"]
+    if old_name != row["name"]:
+        close_incidents(old_name, time.time())
+        try:
+            db_exec("UPDATE wifi_clients SET ap=? WHERE ap=?", (row["name"], old_name))
+        except Exception as e:
+            log(f"???? ??? ??? ???????? ?? {old_name}: {e}")
+        with runtime.snmp_lock:
+            for store in (runtime.snmp_state, runtime.snmp_history, runtime.snmp_prev):
+                if old_name in store:
+                    store[row["name"]] = store.pop(old_name)
+            for key, _when in list(runtime.snmp_alerts.items()):
+                if key[1] == old_name:
+                    runtime.snmp_alerts[(key[0], row["name"], key[2])] = runtime.snmp_alerts.pop(key)
+    return row
+
+
+def delete_device(name, *, lock, devs, csv_lock, read_rows, write_rows, ping_tracker_get,
+                  close_incidents, db_exec, log):
+    with csv_lock:
+        rows, fields = read_rows()
+        kept = [r for r in rows if (r.get("name") or "").strip() != name]
+        if len(kept) == len(rows):
+            raise ValueError("?? ??? ??????")
+        for r in kept:
+            if (r.get("parent") or "").strip() == name:
+                r["parent"] = ""
+        write_rows(kept, fields)
+    with lock:
+        devs.pop(name, None)
+        tracker = ping_tracker_get() if callable(ping_tracker_get) else ping_tracker_get
+        if tracker is not None:
+            tracker.forget(name)
+        for d in devs.values():
+            if d["parent"] == name:
+                d["parent"] = ""
+    close_incidents(name, time.time())
+    try:
+        db_exec("DELETE FROM sensor_samples WHERE name=?", (name,))
+        db_exec("DELETE FROM wifi_clients WHERE ap=?", (name,))
+    except Exception as e:
+        log(f"???? ??? ??? ???????? ?????? {name}: {e}")
