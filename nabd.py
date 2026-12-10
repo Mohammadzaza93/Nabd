@@ -1283,7 +1283,7 @@ def diagnose_down(items):
     """????? ???? ????? ?????? ???? (????? ??? backend.services.diagnosis)."""
     from backend.services.diagnosis import diagnose_down as _diagnose_down
     return _diagnose_down(
-        items, lock=LOCK, devs=DEVS, snmp_on=lambda: SNMP_ON,
+        items, lock=LOCK, devs=DEVS, snmp_on=lambda: RUNTIME.get_snmp_on(),
         snmp_candidates=snmp_candidates, poll_device=poll_device,
         snmp_snapshot=snmp_snapshot, tcp_alive=tcp_alive,
         diagnose=diagnose, root_cause=root_cause,
@@ -1355,14 +1355,14 @@ def cycle():
     return _cycle(
         lock=LOCK, devs=DEVS, as_targets=as_targets,
         ProbeScheduler=ProbeScheduler, PingProbe=PingProbe,
-        probe_timeout=PROBE_TIMEOUT, workers=WORKERS,
+        probe_timeout=RUNTIME.get_probe_timeout(), workers=RUNTIME.get_workers(),
         publisher=COLLECTOR_PUBLISHER, ping_tracker_get=lambda: PING_TRACKER,
-        threshold=THRESH, chain_has_down=chain_has_down, log_event=log_event,
+        threshold=RUNTIME.get_thresh(), chain_has_down=chain_has_down, log_event=log_event,
         open_incident=open_incident, update_incident=update_incident,
         close_incidents=close_incidents, affected_by=affected_by,
         maintenance_map=maintenance_map, net=NET, now_str=now_str, fmt_dur=fmt_dur,
         notify=notify, diagnose_down=diagnose_down, poll_recovered=poll_recovered,
-        snmp_on_get=lambda: SNMP_ON,
+        snmp_on_get=lambda: RUNTIME.get_snmp_on(),
         send_group_fn=lambda items, icon, title, tail_fn, kind=None: send_group(items, icon, title, tail_fn, kind),
         threading_mod=threading)
 
@@ -1855,7 +1855,7 @@ def _register_nabd_blueprints(app, runtime=None):
 
     register_infra(app, devices_snapshot=_devices_snapshot,
                    states_snapshot=_states_snapshot,
-                   snmp_enabled=lambda: SNMP_ON, infra_types=INFRA_TYPES)
+                   snmp_enabled=lambda: RUNTIME.get_snmp_on(), infra_types=INFRA_TYPES)
 
     register_alerts(app, active_alerts=active_alerts, ack_alert=ack_alert,
                     bump_status=bump_status, ack_statuses=ACK_STATUSES,
