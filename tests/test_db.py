@@ -48,7 +48,7 @@ print("insert/select:", rows)
 assert rows and rows[0][0] == "test"
 db.query("DELETE FROM events WHERE name=?", (name,))
 
-db.query("INSERT OR REPLACE INTO maintenance VALUES (?,?)", (name, now + 60))
+db.upsert("maintenance", {"name": name, "until": now + 60}, conflict="name")
 print("upsert:", db.query("SELECT until FROM maintenance WHERE name=?", (name,)))
 db.query("DELETE FROM maintenance WHERE name=?", (name,))
 
