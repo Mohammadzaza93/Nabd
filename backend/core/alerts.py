@@ -89,8 +89,10 @@ class FailureTracker:
                 upsert("alert_state", values, conflict="name")
             else:
                 self._database.execute(
-                    "INSERT OR REPLACE INTO alert_state"
-                    "(name,state,failures,changed_at,updated_at) VALUES(?,?,?,?,?)",
+                    "INSERT INTO alert_state(name,state,failures,changed_at,updated_at) "
+                    "VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET "
+                    "state=excluded.state, failures=excluded.failures, "
+                    "changed_at=excluded.changed_at, updated_at=excluded.updated_at",
                     (name, state, int(failures), float(changed_at), float(updated_at)))
             return True
         except Exception as exc:

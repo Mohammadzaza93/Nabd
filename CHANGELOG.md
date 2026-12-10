@@ -71,6 +71,14 @@
   المتكررة؛ وAPI عام لـ`FailureTracker` (`seed/snapshot`) بدل الاعتماد على
   تفاصيل داخلية في الاختبارات؛ وتسجيل فشل ترحيل كلمة المرور بعد الدخول؛ وفصل
   `nabd_alerts_unacked` عن `nabd_alerts_active{severity}`.
+- `/metrics`: تخزين مؤقت (10 ثوانٍ) لنتيجة `active_alerts()` لتقليل حمل الاستعلام
+  عند تكرار scrape.
+- `/api/status`: تحذير `mfa_secret_in_config` عندما يكون MFA مفعّلاً والمفتاح
+  مخزناً في `config.yaml` (وليس من `NABD_MFA_SECRET`) دون كشف قيمة السر.
+- حفظ `config.yaml`: تشديد صلاحيات الملف إلى `0600` على الأنظمة غير Windows
+  (best-effort) للحد من كشف الأسرار المحلية.
+- `db._translate`: إزالة تحويلات `INSERT OR REPLACE` الخام بعد انتقال المسارات إلى
+  `Database.upsert()`/SQL متوافق؛ وتحديث اختبار ترجمة PG ليتحقق من مسار upsert.
 - جعل HTTP Basic Auth خياراً (`dashboard.basic_auth_enabled`, افتراضياً
   مفعّل للتوافق الخلفي) مع إبقاء جلسة الدخول ورموز API تعملان؛ وتظهر لوحة
   `/api/status` تحذيراً عندما يكون Basic Auth مفعّلاً بدون TLS.

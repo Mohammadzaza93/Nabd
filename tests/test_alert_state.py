@@ -16,8 +16,7 @@ sys.path.insert(0, str(ROOT))
 from backend.core.alerts import FailureTracker  # noqa: E402
 from db import TABLE_COLUMNS, Database  # noqa: E402
 
-UPSERT = ("INSERT OR REPLACE INTO alert_state"
-          "(name,state,failures,changed_at,updated_at) VALUES(?,?,?,?,?)")
+# kept name for clarity: validates Database.upsert() PG path
 
 
 def db_driver():
@@ -197,12 +196,23 @@ def check_save_error_status():
 
 def check_postgres_translation(base):
     db = Database(str(base), {"driver": "postgres"})
-    sql, args = db._translate(UPSERT, ("R1", "down", 2, 1.0, 2.0))
-    assert "alert_state" in sql
-    assert "ON CONFLICT (name) DO UPDATE SET state=EXCLUDED.state" in sql
-    assert "failures=EXCLUDED.failures" in sql
-    assert "?" not in sql and "%s" in sql
-    assert args == ("R1", "down", 2, 1.0, 2.0)
+    captured = {}
+
+    def fake_execute(self, sql, args=()):
+        captured["sql"], captured["args"] = self._translate(sql, args)
+        return 1
+
+    db.execute = fake_execute.__get__(db, Database)
+    db.upsert("alert_state",
+              {"name": "R1", "state": "down", "failures": 2,
+               "changed_at": 1.0, "updated_at": 2.0},
+              conflict="name")
+    sql = captured["sql"]
+    assert "INSERT INTO alert_state" in sql
+    assert "ON CONFLICT" in sql.upper()
+    assert "DO UPDATE" in sql.upper()
+    assert "%s" in sql and "?" not in sql
+    assert captured["args"] == ("R1", "down", 2, 1.0, 2.0)
 
 
 # ---------------------------------------------------------------- pytest

@@ -470,7 +470,17 @@ def save_config_file(cfg):
     tmp = CONFIG_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         f.write(render_config(_normalize_config(cfg)))
+    if os.name != "nt":
+        try:
+            os.chmod(tmp, 0o600)
+        except Exception:
+            pass
     os.replace(tmp, CONFIG_PATH)
+    if os.name != "nt":
+        try:
+            os.chmod(CONFIG_PATH, 0o600)
+        except Exception:
+            pass
 
 
 _PASSWORD_FIELDS = {"admin": "password", "viewer": "viewer_password",
@@ -3244,7 +3254,9 @@ def _register_nabd_blueprints(app, runtime=None):
         get_dash_pw=lambda: DASH_PW, get_ping_tracker=lambda: PING_TRACKER,
         page=lambda: PAGE, get_publisher=lambda: COLLECTOR_PUBLISHER,
         get_basic_auth_enabled=lambda: BASIC_AUTH_ENABLED,
-        get_tls_active=lambda: bool(TLS_CERT and TLS_KEY))
+        get_tls_active=lambda: bool(TLS_CERT and TLS_KEY),
+        get_mfa_secret=lambda: MFA_SECRET,
+        mfa_secret_from_env=lambda: bool(os.environ.get("NABD_MFA_SECRET")))
 
     register_auth_routes(
         app, AUTH_FAILS=AUTH_FAILS, AUTH_FAIL_LOCK=AUTH_FAIL_LOCK,

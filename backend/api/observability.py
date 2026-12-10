@@ -28,7 +28,8 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
              active_alerts, metrics_series, sla_report, smart_summary,
              fmt_dur, collector_payload, get_interval, get_live_seconds,
              get_workers, get_snmp_on, get_dash_pw, get_ping_tracker, page,
-             get_publisher=None, get_basic_auth_enabled=None, get_tls_active=None):
+             get_publisher=None, get_basic_auth_enabled=None, get_tls_active=None,
+             get_mfa_secret=None, mfa_secret_from_env=None):
     """سجّل مسارات observability ويعيد الـ Blueprint.
 
     التبعيات المستقرة (LOCK, DEVS, NET, ...) تُحقن بأسمائها الأصلية، والمتغيّرة
@@ -125,6 +126,13 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
                 "code": "basic_auth_without_tls",
                 "message": "Basic Auth مفعّل بدون TLS؛ كلمة المرور قد تُرسل مع كل طلب. عطّله أو فعّل HTTPS.",
             })
+        mfa_enabled = bool(get_mfa_secret()) if callable(get_mfa_secret) else False
+        mfa_from_env = bool(mfa_secret_from_env()) if callable(mfa_secret_from_env) else bool(os.environ.get("NABD_MFA_SECRET"))
+        if mfa_enabled and not mfa_from_env:
+            warnings.append({
+                "code": "mfa_secret_in_config",
+                "message": "????? MFA ????? ???? config.yaml? ?????? ???? ??? ??????? NABD_MFA_SECRET ?????? ??????? ?????.",
+            })
         tracker = get_ping_tracker() if callable(get_ping_tracker) else None
         if tracker and hasattr(tracker, "status"):
             ts = tracker.status()
@@ -159,6 +167,18 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
         if rng not in SAMPLE_RANGES:
             return jsonify({"ok": False, "error": "مدة غير صالحة"}), 400
         return jsonify(metrics_series(name, rng))
+
+    _alerts_cache = {"at": 0.0, "data": None}
+
+    def _cached_active_alerts(max_age=10.0):
+        now = time.time()
+        data = _alerts_cache["data"]
+        if data is not None and now - _alerts_cache["at"] < max_age:
+            return data
+        data = active_alerts()
+        _alerts_cache["data"] = data
+        _alerts_cache["at"] = time.time()
+        return data
 
     @bp.route("/metrics")
     def prometheus_metrics():
@@ -235,7 +255,7 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
                 [({}, ts.get("save_errors", 0))])
 
         try:
-            alerts = active_alerts()
+            alerts = _cached_active_alerts()
             counts = alerts.get("counts") or {}
             add("nabd_alerts_active", "Active alerts by severity", "gauge",
                 [({"severity": k}, counts.get(k, 0))
