@@ -443,7 +443,7 @@ function renderSnmpChip(j){
   chip.className = "btn ghost snmp-chip " +
     (!total ? "warn" : (ok === 0 ? "bad" : (ok < total ? "warn" : "ok")));
   chip.textContent = "SNMP " + ok + "/" + total;
-  chip.title = "أجهزة تستجيب لـ SNMP: " + ok + " من " + total +
+  chip.title = "الأجهزة المستجيبة لـ SNMP في آخر دورة فحص: " + ok + " من " + total +
     (p.finished ? " · آخر استعلام " + new Date(p.finished * 1000).toLocaleTimeString("ar-SY")
                 : " · لم يُستعلم بعد") +
     " — اضغط للاستعلام الآن";
@@ -2226,14 +2226,6 @@ $("au-q").addEventListener("input", () => {
   clearTimeout(auditSearchTimer);
   auditSearchTimer = setTimeout(loadAudit, 400);
 });
-
-document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
-    e.preventDefault();
-    const gq = $("global-q") || $("q");
-    if (gq) { gq.focus(); gq.select(); }
-  }
-});
 $("au-ranges").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-range]");
   if (!b) return;
@@ -2405,8 +2397,39 @@ function renderAlerts(){
   if (!alerts.length){
     list.appendChild(mk("div", "alerts-empty", "لا توجد تنبيهات نشطة — كل شيء يعمل."));
   }
+  const selected = state.alertSel || (state.alertSel = new Set());
+  const keys = new Set(alerts.map(a=>a.key));
+  for (const k of Array.from(selected)) if(!keys.has(k)) selected.delete(k);
+
+  if (alerts.length){
+    const bulk = mk("div", "alert-bulk");
+    const left = mk("div", "bulk-left");
+    const selAll = document.createElement("input"); selAll.type="checkbox"; selAll.className="alert-check";
+    selAll.checked = alerts.length>0 && alerts.every(a=>selected.has(a.key));
+    selAll.title = "تحديد الكل";
+    selAll.addEventListener("change", ()=>{ alerts.forEach(a=> selAll.checked ? selected.add(a.key) : selected.delete(a.key)); renderAlerts(); });
+    left.append(selAll, mk("span","muted","تحديد الكل"), mk("span","muted", selected.size ? ("المحدد: "+selected.size) : ""));
+    const acts = mk("div","bulk-acts");
+    acts.appendChild(miniBtn("تأكيد المحدد","", async ()=>{
+      const todo = alerts.filter(a=>selected.has(a.key) && !a.acked);
+      for (const a of todo){ try{ await postJSON("/api/alerts/ack",{key:a.key,ack:true,status:"acknowledged",note:"",name:a.name}); }catch(e){} }
+      selected.clear(); loadAlerts();
+    }));
+    const mb = miniBtn("صيانة للمحدد","ghost admin-only", async ()=>{
+      const names = [...new Set(alerts.filter(a=>selected.has(a.key)).map(a=>a.name))];
+      for (const n of names){ try{ await postJSON("/api/devices/" + encodeURIComponent(n) + "/maintenance", {minutes:60}); }catch(e){} }
+      selected.clear(); loadAlerts();
+    });
+    acts.appendChild(mb);
+    bulk.append(left, acts);
+    list.appendChild(bulk);
+  }
+
   for (const a of alerts){
     const card = mk("div", "alert " + (a.severity || "warning") + (a.acked ? " acked" : ""));
+    const pick = document.createElement("input"); pick.type="checkbox"; pick.className="alert-check";
+    pick.checked = selected.has(a.key);
+    pick.addEventListener("change", ()=>{ if(pick.checked) selected.add(a.key); else selected.delete(a.key); renderAlerts(); });
     const sev = mk("span", "sev " + (a.severity || "warning"),
       a.severity === "critical" ? "حرج" : (a.severity === "warning" ? "تحذير" : "معلومة"));
     const body = mk("div", "msg");
@@ -2420,7 +2443,7 @@ function renderAlerts(){
         (a.ack_note ? " · ملاحظة: " + a.ack_note : "") +
         (a.ack_at ? " · " + new Date(a.ack_at * 1000).toLocaleString("ar-SY") : "")));
     }
-    const ackrow = mk("div", "ackrow");
+    const ackrow = mk("div", "ackrow compact");
     const sel = document.createElement("select");
     for (const [v, t] of Object.entries(ACK_LBL)){
       const o = document.createElement("option");
@@ -2432,24 +2455,26 @@ function renderAlerts(){
     note.placeholder = "ملاحظة (اختياري)";
     note.maxLength = 200;
     note.value = a.ack_note || "";
-    ackrow.append(sel, note,
-      miniBtn(a.acked ? "تحديث" : "تأكيد", "", async () => {
-        try {
-          await postJSON("/api/alerts/ack", {key: a.key, ack: true,
-            status: sel.value, note: note.value, name: a.name});
-          loadAlerts();
-        } catch (e) { setError("تعذر تحديث التنبيه: " + e.message); }
-      }));
+    ackrow.append(sel, note);
+    const actions = mk("div","alert-actions");
+    const btns = mk("div","ops");
+    btns.appendChild(miniBtn(a.acked ? "تحديث" : "تأكيد", "", async () => {
+      try {
+        await postJSON("/api/alerts/ack", {key: a.key, ack: true,
+          status: sel.value, note: note.value, name: a.name});
+        loadAlerts();
+      } catch (e) { setError("تعذر تحديث التنبيه: " + e.message); }
+    }));
     if (a.acked){
-      ackrow.appendChild(miniBtn("إلغاء", "ghost", async () => {
+      btns.appendChild(miniBtn("إلغاء", "ghost", async () => {
         try { await postJSON("/api/alerts/ack", {key: a.key, ack: false}); loadAlerts(); }
         catch (e) { setError("تعذر إلغاء التأكيد"); }
       }));
     }
-    const ops = mk("div", "ops");
-    ops.appendChild(miniBtn("تفاصيل", "ghost", () => openDetail(a.name)));
-    ops.appendChild(miniBtn("صيانة", "ghost", () => openMaint(a.name)));
-    card.append(sev, body, ackrow, ops);
+    btns.appendChild(miniBtn("صيانة", "ghost", () => openMaint(a.name)));
+    btns.appendChild(miniBtn("تفاصيل", "ghost", () => openDetail(a.name)));
+    actions.append(ackrow, btns);
+    card.append(pick, sev, body, actions);
     if (a.ack_status === "resolved") card.classList.add("resolved");
     list.appendChild(card);
   }
@@ -2599,9 +2624,8 @@ function renderReports(){
     bigCard("الانقطاعات", String(s.outages ?? 0), (s.outages ? "warn" : "ok")),
     bigCard("زمن التوقف الكلي", fmtDur(s.downtime || 0), (s.downtime ? "warn" : "ok"))
   );
-  $("rep-hint").textContent = "المدة: " + range + " · " +
-    new Date(rep.since * 1000).toLocaleString("ar-SY") + " ← " +
-    new Date(rep.until * 1000).toLocaleString("ar-SY");
+  const fmtT = (t)=> new Date(t*1000).toLocaleString("ar-SY-u-nu-latn",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"});
+  $("rep-hint").textContent = "المدة: " + range + " · " + fmtT(rep.since) + " ← " + fmtT(rep.until);
   const tb = $("rep-tbody");
   const frag = document.createDocumentFragment();
   const devs = rep.devices || [];
@@ -2709,6 +2733,7 @@ function saveMapPos(){
 }
 function mapLayout(devs){
   const names = new Set(devs.map(d => d.name));
+  const byName = new Map(devs.map(d => [d.name, d]));
   const kids = new Map();
   const isChild = new Set();
   for (const d of devs){
@@ -2718,36 +2743,55 @@ function mapLayout(devs){
       isChild.add(d.name);
     }
   }
-  const roots = devs.filter(d => !isChild.has(d.name)).map(d => d.name);
-  const narrow = $("mapwrap").clientWidth < 600;
-  const W = narrow ? 480 : 1000, nodeW = 140, nodeH = 46, gapX = 12, gapY = 40;
-  const maxCols = narrow ? 3 : 6;
+  // roots grouped by group for visual separation
+  const roots = devs.filter(d => !isChild.has(d.name)).map(d => d.name)
+    .sort((a,b)=>((byName.get(a)?.group||"") .localeCompare((byName.get(b)?.group||""),"ar") || a.localeCompare(b,"ar")));
+  const narrow = $("mapwrap").clientWidth < 700;
+  const nodeW = 150, nodeH = 44, gapX = 70, gapY = 16, padX = 50, padY = 40;
+  const maxRows = narrow ? 10 : 14; // wrap a level into multiple columns when long
   const pos = {};
   const seen = new Set();
-  let cursorY = 30;
-  // طبقة لكل مستوى تبعية مهما كان عمقه، وكل طبقة على صفوف
   let level = roots.slice();
+  let levelIndex = 0;
+  let maxX = 0, maxY = 0;
+  // Horizontal tree: levels flow left -> right, nodes stacked vertically per level
   while (seen.size < devs.length){
-    // الأجهزة ضمن تبعية دائرية لا جذر لها
-    if (!level.length) level = [devs.find(d => !seen.has(d.name)).name];
+    if (!level.length){
+      const rest = devs.find(d => !seen.has(d.name));
+      if (!rest) break;
+      level = [rest.name];
+    }
     level = level.filter(n => !seen.has(n));
     level.forEach(n => seen.add(n));
-    level.forEach((n, i) => {
-      const row = Math.floor(i / maxCols), col = i % maxCols;
-      const count = Math.min(maxCols, level.length - row * maxCols);
-      pos[n] = {x: W / 2 + (col - (count - 1) / 2) * (nodeW + gapX),
-                y: cursorY + row * (nodeH + gapY)};
+    // keep children grouped under parent order when possible
+    level.sort((a,b)=>{
+      const pa = byName.get(a)?.parent||"", pb = byName.get(b)?.parent||"";
+      const ga = byName.get(a)?.group||"", gb = byName.get(b)?.group||"";
+      return pa.localeCompare(pb,"ar") || ga.localeCompare(gb,"ar") || a.localeCompare(b,"ar");
     });
-    if (level.length) cursorY += Math.ceil(level.length / maxCols) * (nodeH + gapY) + 40;
-    level = level.flatMap(n => kids.get(n) || []).filter(n => !seen.has(n));
+    const cols = Math.ceil(level.length / maxRows) || 1;
+    level.forEach((n, i) => {
+      const row = i % maxRows;
+      const colBand = Math.floor(i / maxRows);
+      const x = padX + levelIndex * (nodeW + gapX) + colBand * (nodeW + 24);
+      const y = padY + row * (nodeH + gapY);
+      pos[n] = {x, y};
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    });
+    // advance by number of sub-columns used in this level
+    levelIndex += cols;
+    level = level.flatMap(n => (kids.get(n) || []).slice().sort((a,b)=>a.localeCompare(b,"ar")));
   }
+  const W = Math.max(narrow ? 700 : 1100, maxX + nodeW + padX);
+  const H = Math.max(narrow ? 520 : 560, maxY + nodeH + padY);
   const saved = state.mapPos || {};
   for (const n of Object.keys(pos)){
     const sp = saved[n];
     if (sp && typeof sp.x === "number" && typeof sp.y === "number")
       pos[n] = {x: sp.x, y: sp.y};
   }
-  return {pos, W, H: Math.max(narrow ? 600 : 560, cursorY + 20), nodeW, nodeH, roots, kids};
+  return {pos, W, H, nodeW, nodeH, roots, kids};
 }
 function svgPoint(svg, ev){
   const p = svg.createSVGPoint();
@@ -2948,15 +2992,15 @@ function renderIncidents(j){
     if ((d.advice || []).length) more.appendChild(bulletList("ماذا تفعل", d.advice));
     card.appendChild(more);
     const VERD = {correct: "صحيح", wrong: "غير صحيح", unsure: "غير متأكد"};
+    const ICON = {correct: "👍", wrong: "👎", unsure: "❓"};
     const cur = x.feedback && x.feedback.verdict;
-    const fbk = mk("div", "ackrow");
-    fbk.appendChild(mk("span", "muted", cur
-      ? ("تقييمك: " + (VERD[cur] || cur) +
-         (x.feedback.at ? " · " + new Date(x.feedback.at * 1000).toLocaleString("ar-SY") : ""))
-      : "هل التشخيص صحيح؟"));
+    const fbk = mk("div", "fbk-row");
+    fbk.appendChild(mk("span", "muted fbk-label", cur ? ("تقييمك: " + (VERD[cur] || cur)) : "التشخيص؟"));
     for (const [v, label] of Object.entries(VERD)){
-      const b = mk("button", "btn mini" + (cur === v ? " primary" : ""), label);
+      const b = mk("button", "btn mini icon-btn" + (cur === v ? " primary" : ""), ICON[v]);
       b.type = "button";
+      b.title = label;
+      b.setAttribute("aria-label", label);
       b.addEventListener("click", async (ev) => {
         ev.stopPropagation();
         try {
@@ -3051,6 +3095,8 @@ function renderClients(){
   const q = $("cl-q").value.trim().toLowerCase(), st = $("cl-state").value;
   const aps = j.aps.filter(a => !pick.value || a.name === pick.value);
   const everyone = aps.flatMap(a => a.clients);
+  // show SNMP-not-supported note once (avoid repeating per AP)
+  const noteOnce = [...new Set(aps.map(a => a.note).filter(Boolean))];
   $("cl-cards").replaceChildren(...["connected","weak","left","unknown"].map(k => {
     const card = mk("button", "card clickable " + ({connected:"ok", weak:"warn", left:"bad"}[k] || "neutral") +
       (st === k ? " active" : ""));
@@ -3072,14 +3118,19 @@ function renderClients(){
     head.append(mk("span", "pill st-" + a.eff, LBL[a.eff] || a.eff), mk("strong", "", a.name),
       mk("span", "muted", a.ip), mk("span", "muted count", "المعروض: " + rows.length +
         (a.read_at ? " · قُرئ قبل " + fmtDur(j.now - a.read_at) : "")));
+    if (a.note){
+      const ni = mk("span", "note-i", "i"); ni.title = a.note; head.appendChild(ni);
+    }
     block.appendChild(head);
-    if (a.note) block.appendChild(mk("div", "ap-note", a.note));
     block.append(...rows.map(c => clientRow(c, a.name, j.now)));
     blocks.push(block);
   }
   $("cl-hint").textContent = "عرض " + shown + " من " + j.aps.reduce((n, a) => n + a.clients.length, 0);
-  $("cl-list").replaceChildren(...(blocks.length ? blocks : [mk("div", "alerts-empty",
+  const out = [];
+  if (noteOnce.length) out.push(mk("div", "ap-note ap-note-once", noteOnce.join(" ")));
+  out.push(...(blocks.length ? blocks : [mk("div", "alerts-empty",
     j.aps.length ? "لا نتائج مطابقة." : "لا توجد نقاط وصول. اضبط نوع الجهاز إلى wifi أو ap ليظهر هنا.")]));
+  $("cl-list").replaceChildren(...out);
 }
 let clNaming = null;
 function openClientName(c){
@@ -3220,11 +3271,24 @@ function renderInfra(){
         " (القيم أدناه من آخر قراءة ناجحة)" : "لا توجد قراءة SNMP بعد"));
     }
     const stats = [];
-    if (d.cpu != null) stats.push("المعالج " + Math.round(d.cpu) + "%");
-    if (d.mem != null) stats.push("الذاكرة " + d.mem + "%");
     if (d.temp != null) stats.push("الحرارة " + Math.round(d.temp) + "°");
     if (d.uptime) stats.push("يعمل منذ " + fmtDur(d.uptime));
     if (d.traffic.in_bps != null) stats.push("دخول " + fmtBps(d.traffic.in_bps) + " / خروج " + fmtBps(d.traffic.out_bps));
+    if (d.cpu != null || d.mem != null){
+      const meters = mk("div", "if-meters");
+      const add = (label, val) => {
+        const v = Math.max(0, Math.min(100, Math.round(val)));
+        const row = mk("div", "if-meter");
+        const head = mk("div", "if-meter-head");
+        head.append(mk("span","",label), mk("span","muted", v + "%"));
+        const bar = mk("div", "bar"); const fill = mk("i", v >= 85 ? "bad" : (v >= 65 ? "warn" : "ok"));
+        fill.style.width = v + "%"; bar.appendChild(fill);
+        row.append(head, bar); meters.appendChild(row);
+      };
+      if (d.cpu != null) add("المعالج", d.cpu);
+      if (d.mem != null) add("الذاكرة", d.mem);
+      card.appendChild(meters);
+    }
     if (stats.length) card.appendChild(mk("div", "muted", stats.join(" · ")));
     if (d.ports.length){
       card.appendChild(mk("div", "", "المنافذ: " + d.ports.filter(p => p.up).length + " من " + d.ports.length + " تعمل"));
@@ -3304,12 +3368,13 @@ function renderMap(){
     const pp = L.pos[d.parent], p = L.pos[n];
     if (!pp || !p) continue;
     const base = MAP_COLORS[d.eff] || "var(--off)";
-    const x1 = pp.x, y1 = pp.y + L.nodeH / 2, x2 = p.x, y2 = p.y - L.nodeH / 2;
-    const my = (y1 + y2) / 2;
+    // horizontal tree: connect right side of parent -> left side of child
+    const x1 = pp.x + L.nodeW / 2, y1 = pp.y, x2 = p.x - L.nodeW / 2, y2 = p.y;
+    const mx = (x1 + x2) / 2;
     g.appendChild(svgNode("path", {
-      d: "M " + x1 + " " + y1 + " C " + x1 + " " + my + " " + x2 + " " + my +
+      d: "M " + x1 + " " + y1 + " C " + mx + " " + y1 + " " + mx + " " + y2 +
          " " + x2 + " " + y2,
-      fill: "none", stroke: base, "stroke-opacity": ".4", "stroke-width": 1.5}));
+      fill: "none", stroke: base, "stroke-opacity": ".38", "stroke-width": 1.5}));
   }
   for (const d of devs){
     const p = L.pos[d.name];
@@ -3327,11 +3392,13 @@ function renderMap(){
       height: L.nodeH, rx: 10, ry: 10, fill: "var(--surface2)", stroke: color,
       "stroke-opacity": ".9"}));
     node.appendChild(svgNode("circle", {cx: -half + 14, cy: -7, r: 4.5, fill: color}));
-    const t1 = svgNode("text", {x: -half + 26, y: -2, fill: "var(--tx)", "font-size": 12});
-    t1.textContent = d.name.length > 15 ? d.name.slice(0, 14) + "…" : d.name;
+    const showLabels = (state.mapView ? state.mapView.k : 1) >= 0.65;
+    const showSub = (state.mapView ? state.mapView.k : 1) >= 0.9;
+    const t1 = svgNode("text", {x: -half + 26, y: showSub ? -2 : 3, fill: "var(--tx)", "font-size": 12});
+    t1.textContent = showLabels ? (d.name.length > 16 ? d.name.slice(0, 15) + "…" : d.name) : "";
     const sub = (d.ip || "") + (d.group ? " · " + d.group : "");
     const t2 = svgNode("text", {x: -half + 26, y: 14, fill: "var(--mut)", "font-size": 9.5});
-    t2.textContent = sub.length > 24 ? sub.slice(0, 23) + "…" : sub;
+    t2.textContent = showSub ? (sub.length > 24 ? sub.slice(0, 23) + "…" : sub) : "";
     node.append(t1, t2);
     let dragging = false, moved = 0, startLocal = null, orig = null;
     node.addEventListener("pointerdown", (ev) => {
@@ -3426,16 +3493,22 @@ function mapZoom(factor){
   renderMap();
 }
 
-/* اختصارات لوحة المفاتيح: / بحث · R تحديث · 1-6 تنقل · Esc إغلاق */
+/* اختصارات لوحة المفاتيح: / أو Ctrl+K بحث · R تحديث · 1-6 تنقل · Esc إغلاق */
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape"){
     document.querySelectorAll("dialog[open]").forEach(d => d.close());
     return;
   }
   const t = e.target;
-  if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+  const inField = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+  if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")){
+    e.preventDefault();
+    const gq = $("global-q") || $("q"); if (gq){ gq.focus(); gq.select(); }
+    return;
+  }
+  if (inField) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.key === "/"){ e.preventDefault(); setView("devices"); setTimeout(() => $("q").focus(), 40); return; }
+  if (e.key === "/"){ e.preventDefault(); const gq=$("global-q")||$("q"); if(gq){ gq.focus(); gq.select(); } return; }
   if (e.key === "r" || e.key === "R"){ e.preventDefault(); load(); return; }
   const quick = {"1":"devices","2":"map","3":"reports","4":"alerts","5":"events","6":"db"};
   if (quick[e.key]){ e.preventDefault(); setView(quick[e.key]); }
@@ -3641,19 +3714,19 @@ function renderHealth(){
     bigCard("مصادر SNMP", (sn.sources_ok || 0) + " سليم / " + (sn.sources_bad || 0) + " خطأ",
       (sn.sources_bad ? "warn" : "ok"))
   );
+  const ltr = (t)=>{ const s=mk("span","ltr",t); s.dir="ltr"; return s; };
   const rows = [];
-  rows.push(mk("div", "", "الإصدار: " + (app.version || "—") + " · PID: " + (app.pid || "—") +
-    " · بدأ: " + (app.started ? new Date(app.started * 1000).toLocaleString("ar-SY") : "—")));
+  const r1 = mk("div",""); r1.append("الإصدار: ", ltr(app.version||"—"), " · PID: ", ltr(String(app.pid||"—")),
+    " · بدأ: ", mk("span","",(app.started ? new Date(app.started * 1000).toLocaleString("ar-SY-u-nu-latn") : "—")));
+  rows.push(r1);
   rows.push(mk("div", "", "فاصل الفحص: " + (mon.interval || "—") + " ث · العمال: " + (mon.workers || "—")));
   const poll = sn.poll || {};
   rows.push(mk("div", "", "استعلام SNMP: " + (sn.enabled
     ? (poll.running ? ("جارٍ " + (poll.done || 0) + "/" + (poll.total || 0))
        : (poll.finished ? ("آخر استعلام: استجاب " + (poll.ok || 0)) : "لم يبدأ"))
     : "متوقف")));
-  if (j.db) rows.push(mk("div", "", "قاعدة البيانات: " + (j.db.driver || "?") + " " + (j.db.version || "") +
-    " · متصلة: " + (j.db.connected == null ? "?" : (j.db.connected ? "نعم" : "لا"))));
-  if (j.backup_dir) rows.push(mk("div", "", "النسخ الاحتياطية: " + (j.backups || 0) + " في " + j.backup_dir +
-    (j.external_backup ? (" · مزامنة خارجية: " + j.external_backup) : " · لا مزامنة خارجية")));
+  if (j.db){ const rdb=mk("div",""); rdb.append("قاعدة البيانات: ", ltr((j.db.driver||"?") + " " + (j.db.version||"")), " · متصلة: " + (j.db.connected == null ? "?" : (j.db.connected ? "نعم" : "لا"))); rows.push(rdb); }
+  if (j.backup_dir){ const rb=mk("div",""); rb.append("النسخ الاحتياطية: " + (j.backups || 0) + " في ", ltr(j.backup_dir), (j.external_backup ? (" · مزامنة خارجية: ") : " · لا مزامنة خارجية")); if(j.external_backup) rb.append(ltr(j.external_backup)); rows.push(rb); }
   const al = j.alerts || {};
   rows.push(mk("div", "", "التنبيهات: حرجة " + (al.critical || 0) + " · تحذيرات " + (al.warning || 0) +
     " · غير مؤكدة " + (al.unacked || 0) + " · صيانة " + (j.maintenance || 0)));

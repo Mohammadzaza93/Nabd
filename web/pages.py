@@ -98,7 +98,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div class="head-status">
       <span id="conn" class="conn live">مباشر</span>
       <span id="upd" class="muted"></span>
-      <button id="snmpchip" class="btn ghost snmp-chip" type="button" title="اضغط للاستعلام عن SNMP الآن">SNMP</button>
+      <button id="snmpchip" class="btn ghost snmp-chip" type="button" title="الأجهزة المستجيبة لـ SNMP في آخر دورة فحص (اضغط للتحديث)">SNMP</button>
       <button id="alertchip" class="btn ghost snmp-chip" type="button" title="مركز التنبيهات" aria-label="مركز التنبيهات"><svg class="i" aria-hidden="true"><use href="#i-alerts"/></svg><span id="alertchip-n">0</span></button>
     </div>
     <div class="head-actions">
@@ -329,7 +329,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div class="scroll"><table class="stack">
       <thead><tr><th>الجهاز</th><th>التوفر</th><th>آخر 30 يوماً</th><th>متوسط التأخير</th>
       <th>انقطاعات</th><th>زمن التوقف</th><th>MTTR</th><th>CPU</th><th>الذاكرة</th>
-      <th>ذروة الحركة</th><th>العينات</th></tr></thead>
+      <th>الذروة (دخول/خروج)</th><th>العينات</th></tr></thead>
       <tbody id="rep-tbody"></tbody>
     </table></div>
   </section>

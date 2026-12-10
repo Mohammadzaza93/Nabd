@@ -470,3 +470,38 @@ body.hide-w-talkers #talkers-title{display:none !important}
 .net.compact #net-title{font-size:13px}
 .net.compact #net-sub{font-size:11px}
 .link-btn{background:none;border:0;color:var(--accent);padding:0;font:inherit;cursor:pointer;text-decoration:underline}
+
+/* UI/UX round 2 */
+.ltr{direction:ltr;unicode-bidi:plaintext;display:inline-block}
+.alert{grid-template-columns:auto auto 1fr minmax(260px,34%);align-items:start}
+.alert .sev{margin-top:2px}
+.alert-check{width:16px;height:16px;margin-top:6px;accent-color:var(--accent)}
+.alert-actions{display:flex;flex-direction:column;gap:8px;align-items:stretch}
+.alert .ops{justify-content:flex-start}
+.ackrow.compact{display:grid;grid-template-columns:130px 1fr;gap:6px;align-items:center;margin:0}
+.ackrow.compact select,.ackrow.compact input{width:100%;min-width:0}
+.alert-bulk{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 10px;margin-bottom:8px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);flex-wrap:wrap}
+.bulk-left,.bulk-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+@media(max-width:1100px){.alert{grid-template-columns:auto auto 1fr}.alert-actions{grid-column:1/-1}}
+@media(max-width:700px){.ackrow.compact{grid-template-columns:1fr}}
+
+.fbk-row{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-top:2px}
+.fbk-row .fbk-label{font-size:11px;margin-inline-end:4px}
+.icon-btn{min-width:30px;padding:2px 8px;line-height:1.2}
+
+.if-meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px 12px;margin:4px 0}
+.if-meter-head{display:flex;justify-content:space-between;font-size:11px;color:var(--mut);margin-bottom:3px}
+.if-meter .bar{height:8px;background:var(--surface2);border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.if-meter .bar i{display:block;height:100%;border-radius:999px;background:var(--ok)}
+.if-meter .bar i.warn{background:var(--warn)} .if-meter .bar i.bad{background:var(--bad)}
+
+.ap-note-once{margin:0 0 10px 0}
+.note-i{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1px solid var(--warn);color:var(--warn);font-size:11px;font-weight:700;cursor:help;flex:0 0 auto}
+.ap-note{direction:rtl}
+
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+#view-reports .stack{min-width:980px}
+#view-reports th,#view-reports td{white-space:nowrap}
+
+/* map labels hide handled in svg; keep map wrapper usable */
+.mapwrap{min-height:420px}
