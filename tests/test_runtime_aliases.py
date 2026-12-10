@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""AppRuntime coupling reduction: nabd globals alias runtime-owned state."""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import nabd  # noqa: E402
+
+
+def test_nabd_core_state_aliases_runtime():
+    nabd.bootstrap()
+    r = nabd.RUNTIME
+    assert nabd.SESSIONS is r.sessions
+    assert nabd.AUTH_FAILS is r.auth_fails
+    assert nabd.AUTH_FAIL_LOCK is r.auth_fail_lock
+    assert nabd.CFG_LOCK is r.cfg_lock
+    assert nabd.ESC_LOCK is r.escalation_lock
+    assert nabd.DISCOVER_LOCK is r.discover_lock
+    assert nabd.SCAN_LOCK is r.scan_lock
+    assert nabd.SCAN_STATE is r.scan_state
+    assert nabd.MAINT_LOCK is r.maintenance_lock
+    assert nabd.EMAILQ is r.email_queue
+    assert nabd.HOOKQ is r.webhook_queue
+    assert nabd.SNMP_LOCK is r.snmp_lock
+    assert nabd.SNMP_POLL_LOCK is r.snmp_poll_lock
+    assert nabd.SNMP_STATE is r.snmp_state
+    assert nabd.SNMP_HISTORY is r.snmp_history
+    assert nabd.SNMP_PREV is r.snmp_prev
+    assert nabd.SNMP_ALERTS is r.snmp_alerts
+    assert nabd.SNMP_POLL_STATE is r.snmp_poll_state
+    # DB objects bound into runtime
+    assert nabd.DBM is r.db
+    assert nabd.SAMPLE_STORE is r.sample_store
+    assert nabd.PING_TRACKER is r.ping_tracker
+    assert nabd.COLLECTOR_PUBLISHER is r.collector_publisher

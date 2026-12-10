@@ -207,7 +207,7 @@ def _init_state():
                    or str(DASH.get("operator_password") or ""))
     MFA_SECRET = os.environ.get("NABD_MFA_SECRET", "") or str(DASH.get("mfa_secret") or "")
     BASIC_AUTH_ENABLED = bool(DASH.get("basic_auth_enabled", True))
-    SESSIONS = auth.Sessions()
+    SESSIONS = None  # bound to RUNTIME.sessions below
     TLS_CERT = os.environ.get("NABD_TLS_CERT", "") or str(DASH.get("tls_cert") or "")
     TLS_KEY = os.environ.get("NABD_TLS_KEY", "") or str(DASH.get("tls_key") or "")
     DASH_HOST = str(DASH.get("host") or "127.0.0.1")
@@ -217,8 +217,8 @@ def _init_state():
     AUTH_MAX_FAILS = _as_int(DASH.get("auth_max_fails", 6), 6, 3)
     AUTH_BLOCK_SECONDS = _as_int(DASH.get("auth_block_seconds", 300), 300, 30)
     AUTH_WINDOW_SECONDS = 600
-    AUTH_FAILS = {}          # ip -> {"until": float, "times": deque}
-    AUTH_FAIL_LOCK = threading.Lock()
+    AUTH_FAILS = None          # bound to RUNTIME.auth_fails below
+    AUTH_FAIL_LOCK = None      # bound to RUNTIME.auth_fail_lock below
 
     DISC = CFG.get("discover") or {}
     SCAN = CFG.get("scan") or {}
@@ -256,16 +256,15 @@ def _init_state():
 
     # Escalation state trackers: {kind: {"first": ts, "last": ts, "count": n, "fallback": bool}}
     ESCALATION_STATE = {}
-    ESC_LOCK = threading.Lock()
+    ESC_LOCK = None  # bound to RUNTIME.escalation_lock below
 
     # Webhook retry queue configuration
     WEBHOOK_RETRY_MAX = 3
     WEBHOOK_RETRY_BASE_DELAY = 30  # seconds
-    CFG_LOCK = threading.RLock()
-    DISCOVER_LOCK = threading.Lock()
-    SCAN_LOCK = threading.Lock()
-    SCAN_STATE = {"running": False, "started": 0.0, "finished": 0.0, "total": 0,
-                  "done": 0, "alive": 0, "results": [], "error": "", "subnets": []}
+    CFG_LOCK = None       # bound to RUNTIME.cfg_lock below
+    DISCOVER_LOCK = None  # bound to RUNTIME.discover_lock below
+    SCAN_LOCK = None      # bound to RUNTIME.scan_lock below
+    SCAN_STATE = None     # bound to RUNTIME.scan_state below
 
     # ---------------------------------------------------------------- حالة SNMP
     SNMP = dict(CFG.get("snmp") or {})
@@ -278,8 +277,13 @@ def _init_state():
     SNMP["v3"] = _V3
     SNMP_ON = bool(SNMP.get("enabled", True))
     EMAIL = dict(CFG.get("email") or {})
-    # حالة SNMP + locks انتقلت إلى AppRuntime (PR-2b).
+    # حالة SNMP + locks/queues/auth انتقلت إلى AppRuntime (single source of truth).
     RUNTIME = AppRuntime(BASE, CFG)
+    # Bind already-created core objects into runtime.
+    RUNTIME.db = DBM
+    RUNTIME.sample_store = SAMPLE_STORE
+    RUNTIME.collector_publisher = COLLECTOR_PUBLISHER
+    RUNTIME.ping_tracker = PING_TRACKER
 
     # Backward-compatible aliases for existing tests/plugins; state is owned by RUNTIME.
     SNMP_LOCK = RUNTIME.snmp_lock
@@ -291,10 +295,20 @@ def _init_state():
     SNMP_POLL_STATE = RUNTIME.snmp_poll_state
     SNMP_KINDS = {"router", "switch", "mikrotik", "routeros", "wifi", "ap", "ubiquiti",
                   "ubnt", "wireless", "sfp"}
-    EMAILQ = queue.Queue()
+    # Rebind shared state globals to RUNTIME-owned instances (batch 1 AppRuntime coupling reduction).
+    SESSIONS = RUNTIME.sessions
+    AUTH_FAILS = RUNTIME.auth_fails
+    AUTH_FAIL_LOCK = RUNTIME.auth_fail_lock
+    CFG_LOCK = RUNTIME.cfg_lock
+    ESC_LOCK = RUNTIME.escalation_lock
+    DISCOVER_LOCK = RUNTIME.discover_lock
+    SCAN_LOCK = RUNTIME.scan_lock
+    SCAN_STATE = RUNTIME.scan_state
+    MAINT_LOCK = RUNTIME.maintenance_lock
+    EMAILQ = RUNTIME.email_queue
+    HOOKQ = RUNTIME.webhook_queue
     EMAIL_MAX_QUEUE = 200
     WEBHOOK = dict(CFG.get("webhook") or {})
-    HOOKQ = queue.Queue()
     HOOK_MAX_QUEUE = 200
 
     # ---------------------------------------------------------------- سجل القياسات
@@ -309,7 +323,7 @@ def _init_state():
     RETENTION = RetentionPolicy(METRICS_KEEP_DAYS, METRICS_ROLLUP_KEEP_DAYS,
                                 enabled=METRICS_ROLLUP_ON)
     LAST_SAMPLE = 0.0
-    MAINT_LOCK = threading.RLock()
+    MAINT_LOCK = RUNTIME.maintenance_lock
 
     # خدمة الإشعارات: منطق النقل في backend/services/notifications.py،
     # وتُحقن الإعدادات المتغيّرة كـ getters لتبقى قابلة لإعادة الربط.
