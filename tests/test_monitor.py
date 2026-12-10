@@ -44,6 +44,7 @@ spec = importlib.util.spec_from_file_location("nabd_monitor_check", ROOT / "nabd
 nabd = importlib.util.module_from_spec(spec)
 sys.modules["nabd_monitor_check"] = nabd
 spec.loader.exec_module(nabd)
+nabd.bootstrap()
 
 try:
     nabd.init_db()

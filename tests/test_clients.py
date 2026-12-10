@@ -31,6 +31,7 @@ spec = importlib.util.spec_from_file_location("nabd_clients_check", ROOT / "nabd
 nabd = importlib.util.module_from_spec(spec)
 sys.modules["nabd_clients_check"] = nabd
 spec.loader.exec_module(nabd)
+nabd.bootstrap()
 
 
 class FakeSNMP:

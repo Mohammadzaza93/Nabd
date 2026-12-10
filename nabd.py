@@ -114,76 +114,12 @@ def _fail(msg):
     sys.exit(1)
 
 
-# ---------------------------------------------------------------- الإعدادات
-CFG = _load_cfg(CONFIG_PATH, _fail)
-DBM = Database(BASE, CFG.get("database") or {})
-SAMPLE_STORE = SampleStore(DBM)
-COLLECTOR_PUBLISHER = ResultPublisher()
-COLLECTOR_SERVICE = None
-PING_TRACKER = None
+# ---------------------------------------------------------------- الحالة
+# تُهيّأ الإعدادات وقاعدة البيانات وكائنات التشغيل مرة واحدة عبر bootstrap()
+# بدل قراءتها وفتحها وقت الاستيراد. هذا يجعل ``import nabd`` بلا آثار جانبية.
+_STATE_READY = False
 
 
-TG = CFG.get("telegram") or {}
-TOKEN = os.environ.get("NABD_TELEGRAM_TOKEN", "").strip() or str(TG.get("token") or "").strip()
-CHATS = [str(c).strip() for c in (TG.get("chat_ids") or []) if str(c).strip()]
-TOKEN_OK = bool(TOKEN) and not TOKEN.startswith("PUT_")
-TG_ON = TOKEN_OK and bool(CHATS) and not any(c.startswith("PUT_") for c in CHATS)
-
-INTERVAL = _as_int(CFG.get("check_interval", 10), 10, 2)
-THRESH = _as_int(CFG.get("fail_threshold", 3), 3, 1)
-WORKERS = _as_int(CFG.get("workers", 100), 100, 1)
-PROBE_TIMEOUT = _as_range(CFG.get("check_timeout_seconds", 3), 3, 0.5, 30)
-PING_TRACKER = FailureTracker(THRESH)
-EVENTS_KEEP_DAYS = _as_int(CFG.get("events_retention_days", 30), 30, 1)
-HB_HOUR = CFG.get("heartbeat_hour", 8)
-if HB_HOUR is not None:
-    try:
-        HB_HOUR = int(HB_HOUR)
-        if not 0 <= HB_HOUR <= 23:
-            HB_HOUR = None
-    except (TypeError, ValueError):
-        HB_HOUR = None
-
-PING_SAMPLES = _as_int(CFG.get("ping_samples", 3), 3, 1)
-PING_INTERVAL = _as_float(CFG.get("ping_interval", 0.5), 0.5, 0.1)
-PING_TIMEOUT = _as_range(CFG.get("ping_timeout", 1.0), 1.0, 0.5, 10)
-
-# Probe types
-PROBE_PING = "ping"
-PROBE_HTTP = "http"
-PROBE_TCP = "tcp"
-PROBE_DNS = "dns"
-
-# Default thresholds per device type
-THRESHOLDS_DEFAULTS = {
-    "server": {"cpu_warn": 85, "mem_warn": 85, "rtt_warn": 200.0, "sfp_rx_min": -20.0},
-    "switch": {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0},
-    "ap": {"cpu_warn": 75, "mem_warn": 75, "rtt_warn": 50.0, "sfp_rx_min": -20.0},
-    "router": {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0},
-    "default": {"cpu_warn": 85, "mem_warn": 85, "rtt_warn": 200.0, "sfp_rx_min": -20.0},
-}
-
-DASH = CFG.get("dashboard") or {}
-DASH_PW = os.environ.get("NABD_DASH_PASSWORD", "") or str(DASH.get("password") or "")
-VIEWER_PW = os.environ.get("NABD_VIEWER_PASSWORD", "") or str(DASH.get("viewer_password") or "")
-OPERATOR_PW = os.environ.get("NABD_OPERATOR_PASSWORD", "") or str(DASH.get("operator_password") or "")
-MFA_SECRET = os.environ.get("NABD_MFA_SECRET", "") or str(DASH.get("mfa_secret") or "")
-SESSIONS = auth.Sessions()
-TLS_CERT = os.environ.get("NABD_TLS_CERT", "") or str(DASH.get("tls_cert") or "")
-TLS_KEY = os.environ.get("NABD_TLS_KEY", "") or str(DASH.get("tls_key") or "")
-DASH_HOST = str(DASH.get("host") or "127.0.0.1")
-DASH_PORT = _as_int(DASH.get("port", 8080), 8080, 1)
-LIVE_SECONDS = _as_int(DASH.get("live_seconds", 5), 5, 2)
-# حماية اللوحة من تخمين كلمة المرور: حظر مؤقت لكل عنوان IP بعد محاولات فاشلة
-AUTH_MAX_FAILS = _as_int(DASH.get("auth_max_fails", 6), 6, 3)
-AUTH_BLOCK_SECONDS = _as_int(DASH.get("auth_block_seconds", 300), 300, 30)
-AUTH_WINDOW_SECONDS = 600
-AUTH_FAILS = {}          # ip -> {"until": float, "times": deque}
-AUTH_FAIL_LOCK = threading.Lock()
-
-DISC = CFG.get("discover") or {}
-SCAN = CFG.get("scan") or {}
-_DR = DISC.get("router") or {}
 def _discover_missing():
     """قائمة الحقول الناقصة في discover.router، بدون كشف أي قيم سرية."""
     missing = []
@@ -199,109 +135,199 @@ def _discover_missing():
     return missing
 
 
-DISC_ON = not _discover_missing()
+def _init_state():
+    """تُهيّئ الحالة المشتركة مرة واحدة فقط، وتُستدعى من bootstrap()."""
+    global _STATE_READY
+    if _STATE_READY:
+        return
 
-# NOTIF_KEYS معرّف في backend.config
-NOTIF = dict(CFG.get("notifications") or {})
+    global AUTH_BLOCK_SECONDS, AUTH_FAILS, AUTH_FAIL_LOCK, AUTH_MAX_FAILS, AUTH_WINDOW_SECONDS, CFG, CFG_LOCK, CHATS
+    global COLLECTOR_PUBLISHER, COLLECTOR_SERVICE, DASH, DASH_HOST, DASH_PORT, DASH_PW, DBM, DISC
+    global DISCOVER_LOCK, DISC_ON, EMAIL, EMAILQ, EMAIL_MAX_QUEUE, ESCALATION_POLICIES, ESCALATION_STATE, ESC_LOCK
+    global EVENTS_KEEP_DAYS, HB_HOUR, HOOKQ, HOOK_MAX_QUEUE, INTERVAL, LAST_SAMPLE, LIVE_SECONDS, MAINT_LOCK
+    global METRICS, METRICS_KEEP_DAYS, METRICS_ON, METRICS_ROLLUP_KEEP_DAYS, METRICS_ROLLUP_ON, METRICS_STEP, MFA_SECRET, NOTIF
+    global NOTIF_TEMPLATES, OPERATOR_PW, PING_INTERVAL, PING_SAMPLES, PING_TIMEOUT, PING_TRACKER, PROBE_DNS, PROBE_HTTP
+    global PROBE_PING, PROBE_TCP, PROBE_TIMEOUT, PROMETHEUS_METRICS, RETENTION, RUNTIME, SAMPLE_STORE, SCAN
+    global SCAN_LOCK, SCAN_STATE, SESSIONS, SNMP, SNMP_ALERTS, SNMP_HISTORY, SNMP_KINDS, SNMP_LOCK
+    global SNMP_ON, SNMP_POLL_LOCK, SNMP_POLL_STATE, SNMP_PREV, SNMP_STATE, TG, TG_ON, THRESH
+    global THRESHOLDS_DEFAULTS, TLS_CERT, TLS_KEY, TOKEN, TOKEN_OK, VIEWER_PW, WEBHOOK, WEBHOOK_RETRY_BASE_DELAY
+    global WEBHOOK_RETRY_MAX, WORKERS, _DR, _V3, _env, _key
+    CFG = _load_cfg(CONFIG_PATH, _fail)
+    DBM = Database(BASE, CFG.get("database") or {})
+    SAMPLE_STORE = SampleStore(DBM)
+    COLLECTOR_PUBLISHER = ResultPublisher()
+    COLLECTOR_SERVICE = None
+    PING_TRACKER = None
 
-# Escalation policies: {kind: {"retries": count, "interval_minutes": int, "fallback_kind": "kind"}}
-ESCALATION_POLICIES = {
-    "critical": {"retries": 3, "interval_minutes": 5, "fallback_kind": "warning"},
-    "down": {"retries": 2, "interval_minutes": 10, "fallback_kind": "warning"},
-    "default": {"retries": 2, "interval_minutes": 10, "fallback_kind": "info"},
-}
 
-# Notification templates: {kind: (short_text, long_text)}
-# تُملأ المتغيرات {first}، {text}، {kind}، {time} فقط؛ أي متغير غير معروف يُترك كما هو.
-NOTIF_TEMPLATES = {
-    "critical": (
-        "🚨 {first}",
-        "🚨 تنبيه طارئ [{kind}]\n{text}\n\nالتوقيت: {time}"
-    ),
-    "down": (
-        "❌ {first}",
-        "❌ تفاصيل السقوط [{kind}]\n{text}\n\nالتوقيت: {time}"
-    ),
-    "default": (
-        "🔔 {first}",
-        "🔔 تنبيه [{kind}]\n{text}\n\nالتوقيت: {time}"
-    ),
-}
+    TG = CFG.get("telegram") or {}
+    TOKEN = os.environ.get("NABD_TELEGRAM_TOKEN", "").strip() or str(TG.get("token") or "").strip()
+    CHATS = [str(c).strip() for c in (TG.get("chat_ids") or []) if str(c).strip()]
+    TOKEN_OK = bool(TOKEN) and not TOKEN.startswith("PUT_")
+    TG_ON = TOKEN_OK and bool(CHATS) and not any(c.startswith("PUT_") for c in CHATS)
 
-# Escalation state trackers: {kind: {"first": ts, "last": ts, "count": n, "fallback": bool}}
-ESCALATION_STATE = {}
-ESC_LOCK = threading.Lock()
+    INTERVAL = _as_int(CFG.get("check_interval", 10), 10, 2)
+    THRESH = _as_int(CFG.get("fail_threshold", 3), 3, 1)
+    WORKERS = _as_int(CFG.get("workers", 100), 100, 1)
+    PROBE_TIMEOUT = _as_range(CFG.get("check_timeout_seconds", 3), 3, 0.5, 30)
+    PING_TRACKER = FailureTracker(THRESH)
+    EVENTS_KEEP_DAYS = _as_int(CFG.get("events_retention_days", 30), 30, 1)
+    HB_HOUR = CFG.get("heartbeat_hour", 8)
+    if HB_HOUR is not None:
+        try:
+            HB_HOUR = int(HB_HOUR)
+            if not 0 <= HB_HOUR <= 23:
+                HB_HOUR = None
+        except (TypeError, ValueError):
+            HB_HOUR = None
 
-# Prometheus metrics placeholder (ملؤه server.py أو collector)
-PROMETHEUS_METRICS = """# HELP nabd_device_up Device status (1=up, 0=down)
-# TYPE nabd_device_up gauge
-nabd_device_up{{name="{name}", kind="{kind}"}} {up}
-# HELP nabd_device_rtt Device RTT in milliseconds
-# TYPE nabd_device_rtt gauge
-nabd_device_rtt{{name="{name}"}} {rtt}
-# HELP nabd_device_cpu Device CPU percentage
-# TYPE nabd_device_cpu gauge
-nabd_device_cpu{{name="{name}"}} {cpu}
-# HELP nabd_device_mem Device memory percentage
-# TYPE nabd_device_mem gauge
-nabd_device_mem{{name="{name}"}} {mem}
-# HELP nabd_device_rtt_warn Device RTT warning threshold
-# TYPE nabd_device_rtt_warn gauge
-nabd_device_rtt_warn{{name="{name}"}} {rtt_warn}
-"""
+    PING_SAMPLES = _as_int(CFG.get("ping_samples", 3), 3, 1)
+    PING_INTERVAL = _as_float(CFG.get("ping_interval", 0.5), 0.5, 0.1)
+    PING_TIMEOUT = _as_range(CFG.get("ping_timeout", 1.0), 1.0, 0.5, 10)
 
-# Webhook retry queue configuration
-WEBHOOK_RETRY_MAX = 3
-WEBHOOK_RETRY_BASE_DELAY = 30  # seconds
-CFG_LOCK = threading.RLock()
-DISCOVER_LOCK = threading.Lock()
-SCAN_LOCK = threading.Lock()
-SCAN_STATE = {"running": False, "started": 0.0, "finished": 0.0, "total": 0,
-              "done": 0, "alive": 0, "results": [], "error": "", "subnets": []}
+    # Probe types
+    PROBE_PING = "ping"
+    PROBE_HTTP = "http"
+    PROBE_TCP = "tcp"
+    PROBE_DNS = "dns"
 
-# ---------------------------------------------------------------- حالة SNMP
-SNMP = dict(CFG.get("snmp") or {})
-_V3 = dict(SNMP.get("v3") or {})
-for _env, _key in (("NABD_SNMP_V3_USER", "user"),
-                   ("NABD_SNMP_V3_AUTH_PASSWORD", "auth_password"),
-                   ("NABD_SNMP_V3_PRIV_PASSWORD", "priv_password")):
-    if os.environ.get(_env):
-        _V3[_key] = os.environ[_env]
-SNMP["v3"] = _V3
-SNMP_ON = bool(SNMP.get("enabled", True))
-EMAIL = dict(CFG.get("email") or {})
-# حالة SNMP + locks انتقلت إلى AppRuntime (PR-2b).
-RUNTIME = AppRuntime(BASE, CFG)
+    # Default thresholds per device type
+    THRESHOLDS_DEFAULTS = {
+        "server": {"cpu_warn": 85, "mem_warn": 85, "rtt_warn": 200.0, "sfp_rx_min": -20.0},
+        "switch": {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0},
+        "ap": {"cpu_warn": 75, "mem_warn": 75, "rtt_warn": 50.0, "sfp_rx_min": -20.0},
+        "router": {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0},
+        "default": {"cpu_warn": 85, "mem_warn": 85, "rtt_warn": 200.0, "sfp_rx_min": -20.0},
+    }
 
-# Backward-compatible aliases for existing tests/plugins; state is owned by RUNTIME.
-SNMP_LOCK = RUNTIME.snmp_lock
-SNMP_POLL_LOCK = RUNTIME.snmp_poll_lock
-SNMP_STATE = RUNTIME.snmp_state
-SNMP_HISTORY = RUNTIME.snmp_history
-SNMP_PREV = RUNTIME.snmp_prev
-SNMP_ALERTS = RUNTIME.snmp_alerts
-SNMP_POLL_STATE = RUNTIME.snmp_poll_state
-SNMP_KINDS = {"router", "switch", "mikrotik", "routeros", "wifi", "ap", "ubiquiti",
-              "ubnt", "wireless", "sfp"}
-EMAILQ = queue.Queue()
-EMAIL_MAX_QUEUE = 200
-WEBHOOK = dict(CFG.get("webhook") or {})
-HOOKQ = queue.Queue()
-HOOK_MAX_QUEUE = 200
+    DASH = CFG.get("dashboard") or {}
+    DASH_PW = os.environ.get("NABD_DASH_PASSWORD", "") or str(DASH.get("password") or "")
+    VIEWER_PW = os.environ.get("NABD_VIEWER_PASSWORD", "") or str(DASH.get("viewer_password") or "")
+    OPERATOR_PW = os.environ.get("NABD_OPERATOR_PASSWORD", "") or str(DASH.get("operator_password") or "")
+    MFA_SECRET = os.environ.get("NABD_MFA_SECRET", "") or str(DASH.get("mfa_secret") or "")
+    SESSIONS = auth.Sessions()
+    TLS_CERT = os.environ.get("NABD_TLS_CERT", "") or str(DASH.get("tls_cert") or "")
+    TLS_KEY = os.environ.get("NABD_TLS_KEY", "") or str(DASH.get("tls_key") or "")
+    DASH_HOST = str(DASH.get("host") or "127.0.0.1")
+    DASH_PORT = _as_int(DASH.get("port", 8080), 8080, 1)
+    LIVE_SECONDS = _as_int(DASH.get("live_seconds", 5), 5, 2)
+    # حماية اللوحة من تخمين كلمة المرور: حظر مؤقت لكل عنوان IP بعد محاولات فاشلة
+    AUTH_MAX_FAILS = _as_int(DASH.get("auth_max_fails", 6), 6, 3)
+    AUTH_BLOCK_SECONDS = _as_int(DASH.get("auth_block_seconds", 300), 300, 30)
+    AUTH_WINDOW_SECONDS = 600
+    AUTH_FAILS = {}          # ip -> {"until": float, "times": deque}
+    AUTH_FAIL_LOCK = threading.Lock()
 
-# ---------------------------------------------------------------- سجل القياسات
-METRICS = dict(CFG.get("metrics") or {})
-METRICS_ON = bool(METRICS.get("enabled", True))
-METRICS_STEP = _as_int(METRICS.get("sample_seconds", 60), 60, 10)
-METRICS_ROLLUP_ON = bool(METRICS.get("rollup_enabled", True))
-METRICS_KEEP_DAYS = _as_int(METRICS.get("keep_days", 7), 7, 1)
-if METRICS_ROLLUP_ON:
-    METRICS_KEEP_DAYS = min(METRICS_KEEP_DAYS, 7)
-METRICS_ROLLUP_KEEP_DAYS = _as_int(METRICS.get("rollup_keep_days", 90), 90, 1)
-RETENTION = RetentionPolicy(METRICS_KEEP_DAYS, METRICS_ROLLUP_KEEP_DAYS,
-                            enabled=METRICS_ROLLUP_ON)
-LAST_SAMPLE = 0.0
-MAINT_LOCK = threading.RLock()
+    DISC = CFG.get("discover") or {}
+    SCAN = CFG.get("scan") or {}
+    _DR = DISC.get("router") or {}
+
+
+    DISC_ON = not _discover_missing()
+
+    # NOTIF_KEYS معرّف في backend.config
+    NOTIF = dict(CFG.get("notifications") or {})
+
+    # Escalation policies: {kind: {"retries": count, "interval_minutes": int, "fallback_kind": "kind"}}
+    ESCALATION_POLICIES = {
+        "critical": {"retries": 3, "interval_minutes": 5, "fallback_kind": "warning"},
+        "down": {"retries": 2, "interval_minutes": 10, "fallback_kind": "warning"},
+        "default": {"retries": 2, "interval_minutes": 10, "fallback_kind": "info"},
+    }
+
+    # Notification templates: {kind: (short_text, long_text)}
+    # تُملأ المتغيرات {first}، {text}، {kind}، {time} فقط؛ أي متغير غير معروف يُترك كما هو.
+    NOTIF_TEMPLATES = {
+        "critical": (
+            "🚨 {first}",
+            "🚨 تنبيه طارئ [{kind}]\n{text}\n\nالتوقيت: {time}"
+        ),
+        "down": (
+            "❌ {first}",
+            "❌ تفاصيل السقوط [{kind}]\n{text}\n\nالتوقيت: {time}"
+        ),
+        "default": (
+            "🔔 {first}",
+            "🔔 تنبيه [{kind}]\n{text}\n\nالتوقيت: {time}"
+        ),
+    }
+
+    # Escalation state trackers: {kind: {"first": ts, "last": ts, "count": n, "fallback": bool}}
+    ESCALATION_STATE = {}
+    ESC_LOCK = threading.Lock()
+
+    # Prometheus metrics placeholder (ملؤه server.py أو collector)
+    PROMETHEUS_METRICS = """# HELP nabd_device_up Device status (1=up, 0=down)
+    # TYPE nabd_device_up gauge
+    nabd_device_up{{name="{name}", kind="{kind}"}} {up}
+    # HELP nabd_device_rtt Device RTT in milliseconds
+    # TYPE nabd_device_rtt gauge
+    nabd_device_rtt{{name="{name}"}} {rtt}
+    # HELP nabd_device_cpu Device CPU percentage
+    # TYPE nabd_device_cpu gauge
+    nabd_device_cpu{{name="{name}"}} {cpu}
+    # HELP nabd_device_mem Device memory percentage
+    # TYPE nabd_device_mem gauge
+    nabd_device_mem{{name="{name}"}} {mem}
+    # HELP nabd_device_rtt_warn Device RTT warning threshold
+    # TYPE nabd_device_rtt_warn gauge
+    nabd_device_rtt_warn{{name="{name}"}} {rtt_warn}
+    """
+
+    # Webhook retry queue configuration
+    WEBHOOK_RETRY_MAX = 3
+    WEBHOOK_RETRY_BASE_DELAY = 30  # seconds
+    CFG_LOCK = threading.RLock()
+    DISCOVER_LOCK = threading.Lock()
+    SCAN_LOCK = threading.Lock()
+    SCAN_STATE = {"running": False, "started": 0.0, "finished": 0.0, "total": 0,
+                  "done": 0, "alive": 0, "results": [], "error": "", "subnets": []}
+
+    # ---------------------------------------------------------------- حالة SNMP
+    SNMP = dict(CFG.get("snmp") or {})
+    _V3 = dict(SNMP.get("v3") or {})
+    for _env, _key in (("NABD_SNMP_V3_USER", "user"),
+                       ("NABD_SNMP_V3_AUTH_PASSWORD", "auth_password"),
+                       ("NABD_SNMP_V3_PRIV_PASSWORD", "priv_password")):
+        if os.environ.get(_env):
+            _V3[_key] = os.environ[_env]
+    SNMP["v3"] = _V3
+    SNMP_ON = bool(SNMP.get("enabled", True))
+    EMAIL = dict(CFG.get("email") or {})
+    # حالة SNMP + locks انتقلت إلى AppRuntime (PR-2b).
+    RUNTIME = AppRuntime(BASE, CFG)
+
+    # Backward-compatible aliases for existing tests/plugins; state is owned by RUNTIME.
+    SNMP_LOCK = RUNTIME.snmp_lock
+    SNMP_POLL_LOCK = RUNTIME.snmp_poll_lock
+    SNMP_STATE = RUNTIME.snmp_state
+    SNMP_HISTORY = RUNTIME.snmp_history
+    SNMP_PREV = RUNTIME.snmp_prev
+    SNMP_ALERTS = RUNTIME.snmp_alerts
+    SNMP_POLL_STATE = RUNTIME.snmp_poll_state
+    SNMP_KINDS = {"router", "switch", "mikrotik", "routeros", "wifi", "ap", "ubiquiti",
+                  "ubnt", "wireless", "sfp"}
+    EMAILQ = queue.Queue()
+    EMAIL_MAX_QUEUE = 200
+    WEBHOOK = dict(CFG.get("webhook") or {})
+    HOOKQ = queue.Queue()
+    HOOK_MAX_QUEUE = 200
+
+    # ---------------------------------------------------------------- سجل القياسات
+    METRICS = dict(CFG.get("metrics") or {})
+    METRICS_ON = bool(METRICS.get("enabled", True))
+    METRICS_STEP = _as_int(METRICS.get("sample_seconds", 60), 60, 10)
+    METRICS_ROLLUP_ON = bool(METRICS.get("rollup_enabled", True))
+    METRICS_KEEP_DAYS = _as_int(METRICS.get("keep_days", 7), 7, 1)
+    if METRICS_ROLLUP_ON:
+        METRICS_KEEP_DAYS = min(METRICS_KEEP_DAYS, 7)
+    METRICS_ROLLUP_KEEP_DAYS = _as_int(METRICS.get("rollup_keep_days", 90), 90, 1)
+    RETENTION = RetentionPolicy(METRICS_KEEP_DAYS, METRICS_ROLLUP_KEEP_DAYS,
+                                enabled=METRICS_ROLLUP_ON)
+    LAST_SAMPLE = 0.0
+    MAINT_LOCK = threading.RLock()
+
+    _STATE_READY = True
 
 
 
@@ -510,6 +536,7 @@ def prune_samples():
 
 
 def init_db():
+    bootstrap()
     try:
         if not DBM.ensure_schema():
             log(f"تعذر تهيئة قاعدة البيانات: {DBM._schema_error}")
@@ -1350,10 +1377,13 @@ def delete_device(name):
 
 
 
-def ping(ip, timeout=PING_TIMEOUT, samples=PING_SAMPLES, interval=PING_INTERVAL):
+def ping(ip, timeout=None, samples=None, interval=None):
     """Enhanced ping with jitter and packet loss measurement.
     Returns: (up, rtt_ms, packet_loss, min_rtt, max_rtt, avg_rtt, jitter_ms)
     """
+    timeout = PING_TIMEOUT if timeout is None else timeout
+    samples = PING_SAMPLES if samples is None else samples
+    interval = PING_INTERVAL if interval is None else interval
     samples_list = []
     for i in range(samples):
         t0 = time.time()
@@ -1386,8 +1416,9 @@ def ping(ip, timeout=PING_TIMEOUT, samples=PING_SAMPLES, interval=PING_INTERVAL)
            round(min_rtt, 1), round(max_rtt, 1), round(avg_rtt, 1), round(jitter, 1)
 
 
-def check_http(ip, port=80, timeout=PING_TIMEOUT):
+def check_http(ip, port=80, timeout=None):
     """Check HTTP/HTTPS endpoint availability and basic responsiveness."""
+    timeout = PING_TIMEOUT if timeout is None else timeout
     import ssl
     started = time.time()
     try:
@@ -1405,8 +1436,9 @@ def check_http(ip, port=80, timeout=PING_TIMEOUT):
         return False, 0, str(e)[:100]
 
 
-def check_tcp(ip, port, timeout=PING_TIMEOUT):
+def check_tcp(ip, port, timeout=None):
     """Check TCP port connectivity."""
+    timeout = PING_TIMEOUT if timeout is None else timeout
     try:
         sock = socket.create_connection((ip, port), timeout=timeout)
         sock.close()
@@ -3196,7 +3228,6 @@ def active_alerts():
 
 
 # ---------------------------------------------------------------- لوحة التحكم
-app = create_app(runtime=RUNTIME, app_name=__name__)
 
 
 def _rate_limit_reply(rec):
@@ -3345,7 +3376,6 @@ def totp_verify(secret, code, window=1):
                for w in range(-window, window + 1))
 
 
-@app.before_request
 def _auth():
     g.role = auth.ADMIN
     if request.endpoint in ("observability.healthz", "observability.favicon",
@@ -3383,7 +3413,6 @@ def _auth():
     return None
 
 
-@app.after_request
 def _headers(resp):
     if resp is None:
         return resp
@@ -3657,10 +3686,8 @@ def _register_nabd_blueprints(app, runtime=None):
     # PWA is registered by backend.app.create_app before this helper.
 
 
-_register_nabd_blueprints(app, runtime=RUNTIME)
 
 
-@app.after_request
 def _audit_write(resp):
     """يسجل كل عملية كتابة ناجحة على API في سجل التدقيق تلقائياً."""
     try:
@@ -3711,9 +3738,34 @@ def _static_ver(name):
         return str(VERSION)
 
 
-# يثبّت رقم الإصدار في روابط CSS/JS: كل تعديل يغيّر الرابط فيتجاوز الكاش
-PAGE = (PAGE.replace("app.css?v=__V__", "app.css?v=" + _static_ver("app.css"), 1)
-            .replace("app.js?v=__V__", "app.js?v=" + _static_ver("app.js"), 1))
+def _init_app():
+    """ينشئ تطبيق Flask ويسجّل Blueprints والخطافات مرة واحدة فقط."""
+    global app, PAGE, _APP_READY
+    if _APP_READY:
+        return app
+    app = create_app(runtime=RUNTIME, app_name=__name__)
+    app.before_request(_auth)
+    app.after_request(_headers)
+    _register_nabd_blueprints(app, runtime=RUNTIME)
+    app.after_request(_audit_write)
+    # يثبّت رقم الإصدار في روابط CSS/JS: كل تعديل يغيّر الرابط فيتجاوز الكاش
+    PAGE = (PAGE.replace("app.css?v=__V__", "app.css?v=" + _static_ver("app.css"), 1)
+                .replace("app.js?v=__V__", "app.js?v=" + _static_ver("app.js"), 1))
+    _APP_READY = True
+    return app
+
+
+def bootstrap():
+    """تهيّئة الحالة والتطبيق عند الطلب — بديل عن الآثار الجانبية وقت الاستيراد.
+
+    آمنة للاستدعاء المتكرر. يستدعيها ``main()`` و``init_db()`` والمستهلكون
+    (بما فيهم الاختبارات) قبل أول استخدام.
+    """
+    _init_state()
+    return _init_app()
+
+
+_APP_READY = False
 
 
 # ---------------------------------------------------------------- الاكتشاف التلقائي
@@ -4692,6 +4744,7 @@ def _security_warnings():
 
 
 def main():
+    bootstrap()
     if "--setup" in sys.argv:
         return cmd_setup()
     if "--chat-id" in sys.argv:
@@ -4745,6 +4798,21 @@ def main():
             web.join(1)
         except KeyboardInterrupt:
             break
+
+
+# أسماء الحالة التي تُنتجها bootstrap(). الوصول إليها قبل التهيئة يشغّلها تلقائياً
+# للحفاظ على توافق ``import nabd; nabd.app`` وتحميل الوحدات القديمة.
+_LAZY_NAMES = frozenset(['AUTH_BLOCK_SECONDS', 'AUTH_FAILS', 'AUTH_FAIL_LOCK', 'AUTH_MAX_FAILS', 'AUTH_WINDOW_SECONDS', 'CFG', 'CFG_LOCK', 'CHATS', 'COLLECTOR_PUBLISHER', 'COLLECTOR_SERVICE', 'DASH', 'DASH_HOST', 'DASH_PORT', 'DASH_PW', 'DBM', 'DISC', 'DISCOVER_LOCK', 'DISC_ON', 'EMAIL', 'EMAILQ', 'EMAIL_MAX_QUEUE', 'ESCALATION_POLICIES', 'ESCALATION_STATE', 'ESC_LOCK', 'EVENTS_KEEP_DAYS', 'HB_HOUR', 'HOOKQ', 'HOOK_MAX_QUEUE', 'INTERVAL', 'LAST_SAMPLE', 'LIVE_SECONDS', 'MAINT_LOCK', 'METRICS', 'METRICS_KEEP_DAYS', 'METRICS_ON', 'METRICS_ROLLUP_KEEP_DAYS', 'METRICS_ROLLUP_ON', 'METRICS_STEP', 'MFA_SECRET', 'NOTIF', 'NOTIF_TEMPLATES', 'OPERATOR_PW', 'PING_INTERVAL', 'PING_SAMPLES', 'PING_TIMEOUT', 'PING_TRACKER', 'PROBE_DNS', 'PROBE_HTTP', 'PROBE_PING', 'PROBE_TCP', 'PROBE_TIMEOUT', 'PROMETHEUS_METRICS', 'RETENTION', 'RUNTIME', 'SAMPLE_STORE', 'SCAN', 'SCAN_LOCK', 'SCAN_STATE', 'SESSIONS', 'SNMP', 'SNMP_ALERTS', 'SNMP_HISTORY', 'SNMP_KINDS', 'SNMP_LOCK', 'SNMP_ON', 'SNMP_POLL_LOCK', 'SNMP_POLL_STATE', 'SNMP_PREV', 'SNMP_STATE', 'TG', 'TG_ON', 'THRESH', 'THRESHOLDS_DEFAULTS', 'TLS_CERT', 'TLS_KEY', 'TOKEN', 'TOKEN_OK', 'VIEWER_PW', 'WEBHOOK', 'WEBHOOK_RETRY_BASE_DELAY', 'WEBHOOK_RETRY_MAX', 'WORKERS', '_DR', '_V3', '_env', '_key', 'app'])
+
+
+def __getattr__(name):
+    if name in _LAZY_NAMES:
+        bootstrap()
+        try:
+            return globals()[name]
+        except KeyError:
+            pass
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 if __name__ == "__main__":

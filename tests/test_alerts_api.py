@@ -29,6 +29,7 @@ spec = importlib.util.spec_from_file_location("nabd_alerts_api_check", ROOT / "n
 nabd = importlib.util.module_from_spec(spec)
 sys.modules["nabd_alerts_api_check"] = nabd
 spec.loader.exec_module(nabd)
+nabd.bootstrap()
 nabd.init_db()
 nabd.DEVS.update(nabd.load_devices())
 nabd.DEVS["DOWN1"].update(eff="down", raw="down", since=time.time() - 120)

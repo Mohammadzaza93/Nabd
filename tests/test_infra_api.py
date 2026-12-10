@@ -33,6 +33,7 @@ spec = importlib.util.spec_from_file_location("nabd_infra_api_check", ROOT / "na
 nabd = importlib.util.module_from_spec(spec)
 sys.modules["nabd_infra_api_check"] = nabd
 spec.loader.exec_module(nabd)
+nabd.bootstrap()
 nabd.init_db()
 nabd.DEVS.update(nabd.load_devices())
 for d in nabd.DEVS.values():

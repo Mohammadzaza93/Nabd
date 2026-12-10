@@ -33,6 +33,7 @@ spec = importlib.util.spec_from_file_location("nabd_auth_check", ROOT / "nabd.py
 nabd = importlib.util.module_from_spec(spec)
 sys.modules["nabd_auth_check"] = nabd
 spec.loader.exec_module(nabd)
+nabd.bootstrap()
 nabd.init_db()
 nabd.DEVS.update(nabd.load_devices())
 

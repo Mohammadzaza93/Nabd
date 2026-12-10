@@ -4,6 +4,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import nabd
+nabd.bootstrap()
 
 nabd.init_db()
 nabd.DEVS.update(nabd.load_devices())
