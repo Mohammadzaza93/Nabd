@@ -16,7 +16,6 @@ import copy
 import csv
 import hashlib
 import hmac
-import io
 import ipaddress
 import json
 import os
@@ -25,11 +24,7 @@ import queue
 import re
 import secrets
 import shutil
-import smtplib
 import socket
-import sqlite3
-import ssl
-import subprocess
 import sys
 import threading
 import time
@@ -38,15 +33,13 @@ import base64
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime
-from email.message import EmailMessage
-from urllib.parse import urlparse, quote
+from urllib.parse import urlparse
 
 import requests
-import yaml
-from flask import Response, g, jsonify, redirect, request, send_file, stream_with_context
+from flask import Response, g, jsonify, redirect, request
 
 try:
-    from snmp import SNMPClient, SNMPError, SNMPTimeout, oid_under, to_int
+    from snmp import SNMPClient, SNMPError, SNMPTimeout, to_int
     from db import Database
     from backend.api.status import collector_payload
     from web.pages import PAGE
@@ -57,7 +50,6 @@ try:
         _as_int,
         _as_range,
         _load_cfg,
-        _norm_hour,
         _normalize_config,
     )
     from backend.core.alerts import FailureTracker
@@ -73,7 +65,7 @@ try:
     from collector.scheduler import ProbeScheduler, as_targets
 except ImportError:  # تشغيل nabd.py من مجلد آخر
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from snmp import SNMPClient, SNMPError, SNMPTimeout, oid_under, to_int
+    from snmp import SNMPClient, SNMPError, SNMPTimeout, to_int
     from db import Database
     from backend.api.status import collector_payload
     from web.pages import PAGE
@@ -84,7 +76,6 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
         _as_int,
         _as_range,
         _load_cfg,
-        _norm_hour,
         _normalize_config,
     )
     from backend.core.alerts import FailureTracker
@@ -1345,7 +1336,7 @@ def normalize_device(data):
         try:
             value = float(raw) if as_float else int(raw)
         except (TypeError, ValueError):
-            raise ValueError(f"{label}: اكتب رقماً صحيحاً")
+            raise ValueError(f"{label}: اكتب رقماً صحيحاً") from None
         if value != value or abs(value) == float("inf"):
             raise ValueError(f"{label}: قيمة غير صالحة")
         if not low <= value <= high:
@@ -1446,7 +1437,7 @@ def update_device(old_name, data):
             for store in (RUNTIME.snmp_state, RUNTIME.snmp_history, RUNTIME.snmp_prev):
                 if old_name in store:
                     store[row["name"]] = store.pop(old_name)
-            for key, when in list(RUNTIME.snmp_alerts.items()):
+            for key, _when in list(RUNTIME.snmp_alerts.items()):
                 if key[1] == old_name:
                     RUNTIME.snmp_alerts[(key[0], row["name"], key[2])] = RUNTIME.snmp_alerts.pop(key)
     return row
@@ -1486,7 +1477,7 @@ def ping(ip, timeout=None, samples=None, interval=None):
     samples = PING_SAMPLES if samples is None else samples
     interval = PING_INTERVAL if interval is None else interval
     samples_list = []
-    for i in range(samples):
+    for _i in range(samples):
         t0 = time.time()
         try:
             with socket.create_connection((ip, 80), timeout=timeout):
@@ -1531,7 +1522,7 @@ def check_http(ip, port=80, timeout=None):
             with context.wrap_socket(sock, server_hostname=ip) as ssock:
                 ssock.settimeout(timeout)
                 ssock.send(b"GET / HTTP/1.0\r\nHost: {}\r\n\r\n".format(ip).encode())
-                response = ssock.recv(4096)
+                ssock.recv(4096)
         return True, round((time.time() - started) * 1000, 1), "OK"
     except Exception as e:
         return False, 0, str(e)[:100]
@@ -2239,7 +2230,8 @@ def _read_optical(client, vendor):
     sfp = []
     for idx, row in rows.items():
         name = str(row.get("name") or "").strip() or f"SFP {idx}"
-        def scaled(key, div):
+
+        def scaled(key, div, row=row):
             value = _num(row.get(key))
             return round(value / div, 2) if value is not None else None
         rx = scaled("rx_power", 1000)
@@ -2342,7 +2334,7 @@ def _read_wifi_bridge(client):
 
 def _read_wifi(client, vendor):
     wifi = []
-    errors = 0
+
     def add(row, kind, extra=None):
         item = {"kind": kind, "mac": str(row.get("mac") or ""),
                 "name": str(row.get("name") or ""),
@@ -3484,7 +3476,7 @@ def run_discovery(live=True):
         return []
     with ThreadPoolExecutor(max_workers=min(32, len(new))) as ex:
         kinds = list(ex.map(lambda c: classify(c["ip"]) if c["kind"] == "device" else c["kind"], new))
-    for c, k in zip(new, kinds):
+    for c, k in zip(new, kinds, strict=False):
         c["kind"] = k
     append_csv(new)
     if live:
@@ -4286,7 +4278,7 @@ def cmd_check():
     if checks:
         results = ProbeScheduler(PingProbe(timeout=PROBE_TIMEOUT),
                                  timeout=PROBE_TIMEOUT).run(as_targets(checks))
-        for (label, ip), (_name, result) in zip(checks, results):
+        for (label, ip), (_name, result) in zip(checks, results, strict=False):
             print(f"  فحص {label} ({ip}): " +
                   (f"يعمل ({result.latency_ms:.0f} ms)" if result.ok
                    else f"لا يستجيب ({result.error or 'فشل'} )"))

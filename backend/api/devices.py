@@ -6,11 +6,9 @@ delete_device) كتبعياتirak injected بدلاً من الاستدعاء ا
 """
 from __future__ import annotations
 
-import re
 
 from flask import Blueprint, jsonify, request
 
-from backend.core.auth import ADMIN  # placeholder for guard pattern
 
 
 def register(app, *, db_exec, add_device, delete_device, update_device,

@@ -118,7 +118,7 @@ class SNMPv3Client:
     async def _walk(self, base, max_rows):
         target = await self._target()
         out = {}
-        async for err_ind, err_stat, err_idx, vbs in bulk_walk_cmd(
+        async for err_ind, err_stat, _err_idx, vbs in bulk_walk_cmd(
                 SnmpEngine(), self.user_data, target, ContextData(),
                 ObjectType(ObjectIdentity(str(base)))):
             if err_ind:
