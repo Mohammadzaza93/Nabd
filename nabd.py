@@ -2790,11 +2790,12 @@ def cmd_setup():
         "_token_note": ("يُقرأ من NABD_TELEGRAM_TOKEN" if token_from_env
                         else "توكن البوت من BotFather (أو المتغير NABD_TELEGRAM_TOKEN)"),
         "notifications": {k: bool(cur_notif.get(k, True)) for k in NOTIF_KEYS},
-        "check_interval": INTERVAL,
-        "fail_threshold": THRESH,
-        "workers": WORKERS,
-        "events_retention_days": EVENTS_KEEP_DAYS,
-        "dashboard": {"host": host, "port": port, "password": pw, "live_seconds": LIVE_SECONDS,
+        "check_interval": RUNTIME.get_interval() if RUNTIME is not None else INTERVAL,
+        "fail_threshold": RUNTIME.get_thresh() if RUNTIME is not None else THRESH,
+        "workers": RUNTIME.get_workers() if RUNTIME is not None else WORKERS,
+        "events_retention_days": RUNTIME.get_events_keep_days() if RUNTIME is not None else EVENTS_KEEP_DAYS,
+        "dashboard": {"host": host, "port": port, "password": pw,
+                      "live_seconds": RUNTIME.get_live_seconds() if RUNTIME is not None else LIVE_SECONDS,
                       "viewer_password": str((CFG.get("dashboard") or {}).get("viewer_password") or ""),
                       "tls_cert": str((CFG.get("dashboard") or {}).get("tls_cert") or ""),
                       "tls_key": str((CFG.get("dashboard") or {}).get("tls_key") or "")},
@@ -2886,10 +2887,16 @@ def cmd_check():
     print(f"  المجلد: {BASE}")
     print(f"  config.yaml: {'موجود' if os.path.exists(CONFIG_PATH) else 'مفقود'}")
     devs = load_devices()
+    interval = RUNTIME.get_interval() if RUNTIME is not None else INTERVAL
+    thresh = RUNTIME.get_thresh() if RUNTIME is not None else THRESH
+    workers = RUNTIME.get_workers() if RUNTIME is not None else WORKERS
+    probe_timeout = RUNTIME.get_probe_timeout() if RUNTIME is not None else PROBE_TIMEOUT
+    metrics_keep_days = RUNTIME.get_metrics_keep_days() if RUNTIME is not None else METRICS_KEEP_DAYS
+    events_keep_days = RUNTIME.get_events_keep_days() if RUNTIME is not None else EVENTS_KEEP_DAYS
     print(f"  devices.csv: {len(devs)} جهاز")
-    print(f"  فترة الفحص: {INTERVAL} ثانية | حد الفشل: {THRESH} | العمال: {WORKERS}")
-    print(f"  مهلة الفحص: {PROBE_TIMEOUT} ثانية | تفاصيل القياسات: {METRICS_KEEP_DAYS} يوم")
-    print(f"  الاحتفاظ بالأحداث: {EVENTS_KEEP_DAYS} يوم")
+    print(f"  فترة الفحص: {interval} ثانية | حد الفشل: {thresh} | العمال: {workers}")
+    print(f"  مهلة الفحص: {probe_timeout} ثانية | تفاصيل القياسات: {metrics_keep_days} يوم")
+    print(f"  الاحتفاظ بالأحداث: {events_keep_days} يوم")
     tg_on = RUNTIME.get_tg_on() if RUNTIME is not None else TG_ON
     chats = RUNTIME.chats if RUNTIME is not None else CHATS
     snmp_on = RUNTIME.get_snmp_on() if RUNTIME is not None else SNMP_ON

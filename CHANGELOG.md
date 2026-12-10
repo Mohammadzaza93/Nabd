@@ -84,6 +84,10 @@
   `RUNTIME` getters.
 - تقليص ازدواج حالة التشغيل (دفعة AppRuntime 13): تحويل قراءات `TG_ON/SNMP_ON`
   المتبقية في دوال CLI/تشغيل/طباعة داخل `nabd.py` إلى `RUNTIME` مع fallback.
+- تقليص ازدواج حالة التشغيل (دفعة AppRuntime 14): تحويل قراءات مباشرة متبقية
+  داخل `nabd.py` لمسار CLI/config builder (`INTERVAL/THRESH/WORKERS/
+  PROBE_TIMEOUT/METRICS_KEEP_DAYS/EVENTS_KEEP_DAYS/LIVE_SECONDS`) إلى `RUNTIME`
+  مع fallback.
 - إزالة كل الآثار الجانبية وقت الاستيراد من `nabd.py`: لم يعد `import nabd`
   يقرأ `config.yaml` ولا يفتح قاعدة البيانات ولا ينشئ تطبيق Flask ولا يشغّل
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`
