@@ -284,7 +284,10 @@ def _init_state():
     RUNTIME.sample_store = SAMPLE_STORE
     RUNTIME.collector_publisher = COLLECTOR_PUBLISHER
     RUNTIME.ping_tracker = PING_TRACKER
-    RUNTIME.bind_core_state(cfg=CFG, devs=DEVS, escalation_state=ESCALATION_STATE)
+    RUNTIME.bind_core_state(cfg=CFG, devs=DEVS, escalation_state=ESCALATION_STATE,
+                            notif=NOTIF, escalation_policies=ESCALATION_POLICIES,
+                            notif_templates=NOTIF_TEMPLATES,
+                            lock=LOCK, csv_lock=CSV_LOCK, last_cycle=LAST_CYCLE)
 
     # Backward-compatible aliases for existing tests/plugins; state is owned by RUNTIME.
     SNMP_LOCK = RUNTIME.snmp_lock
@@ -309,6 +312,9 @@ def _init_state():
     EMAILQ = RUNTIME.email_queue
     HOOKQ = RUNTIME.webhook_queue
     ESCALATION_STATE = RUNTIME.escalation_state
+    NOTIF = RUNTIME.notif
+    ESCALATION_POLICIES = RUNTIME.escalation_policies
+    NOTIF_TEMPLATES = RUNTIME.notif_templates
     EMAIL_MAX_QUEUE = 200
     WEBHOOK = dict(CFG.get("webhook") or {})
     HOOK_MAX_QUEUE = 200
@@ -469,12 +475,14 @@ def apply_runtime_config(cfg):
     METRICS_ROLLUP_KEEP_DAYS = _as_int(METRICS.get("rollup_keep_days", 90), 90, 1)
     RETENTION = RetentionPolicy(METRICS_KEEP_DAYS, METRICS_ROLLUP_KEEP_DAYS,
                                 enabled=METRICS_ROLLUP_ON)
-    NOTIF = dict(cfg["notifications"])
+    NOTIF.clear()
+    NOTIF.update(cfg["notifications"])
     with CFG_LOCK:
         CFG.clear()
         CFG.update(cfg)
     if RUNTIME is not None:
         RUNTIME.cfg = CFG
+        RUNTIME.notif = NOTIF
 
 
 def config_for_save():

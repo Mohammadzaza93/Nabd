@@ -64,6 +64,14 @@ class AppRuntime:
         self.collector_service = None
         self.ping_tracker = None
 
+        # Core shared mutable state (batch 3)
+        self.lock = threading.Lock()
+        self.csv_lock = threading.RLock()
+        self.last_cycle = {"at": 0.0, "duration": 0.0}
+        self.notif = {}
+        self.escalation_policies = {}
+        self.notif_templates = {}
+
         # Sessions / auth
         self.sessions = auth.Sessions()
         self.auth_fails = {}
@@ -112,14 +120,28 @@ class AppRuntime:
     def get_devs(self):
         return self.devs
 
-    def bind_core_state(self, *, cfg=None, devs=None, escalation_state=None):
-        """Bind core mutable state objects (batch 2 coupling reduction)."""
+    def bind_core_state(self, *, cfg=None, devs=None, escalation_state=None,
+                        notif=None, escalation_policies=None, notif_templates=None,
+                        lock=None, csv_lock=None, last_cycle=None):
+        """Bind core mutable state objects (batch 2/3 coupling reduction)."""
         if cfg is not None:
             self.cfg = cfg
         if devs is not None:
             self.devs = devs
         if escalation_state is not None:
             self.escalation_state = escalation_state
+        if notif is not None:
+            self.notif = notif
+        if escalation_policies is not None:
+            self.escalation_policies = escalation_policies
+        if notif_templates is not None:
+            self.notif_templates = notif_templates
+        if lock is not None:
+            self.lock = lock
+        if csv_lock is not None:
+            self.csv_lock = csv_lock
+        if last_cycle is not None:
+            self.last_cycle = last_cycle
         return self
 
     def close(self):

@@ -137,15 +137,31 @@ def test_bind_core_state_and_accessors(tmp_path):
     cfg = {"b": 2}
     devs = {"x": {"name": "x"}}
     esc = {"down": {"count": 1}}
-    out = rt.bind_core_state(cfg=cfg, devs=devs, escalation_state=esc)
+    notif = {"device_down": True}
+    policies = {"down": {"retries": 1}}
+    templates = {"down": ("t", "b")}
+    lock = object()
+    csv_lock = object()
+    last_cycle = {"at": 1.0, "duration": 2.0}
+    out = rt.bind_core_state(cfg=cfg, devs=devs, escalation_state=esc,
+                             notif=notif, escalation_policies=policies,
+                             notif_templates=templates, lock=lock,
+                             csv_lock=csv_lock, last_cycle=last_cycle)
     assert out is rt
     assert rt.get_cfg() is cfg
     assert rt.get_devs() is devs
     assert rt.escalation_state is esc
+    assert rt.notif is notif
+    assert rt.escalation_policies is policies
+    assert rt.notif_templates is templates
+    assert rt.lock is lock
+    assert rt.csv_lock is csv_lock
+    assert rt.last_cycle is last_cycle
     # partial bind keeps existing
     rt.bind_core_state(devs={"y": {}})
     assert rt.get_cfg() is cfg
     assert rt.get_devs() == {"y": {}}
+    assert rt.notif is notif
 
 
 if __name__ == "__main__":
