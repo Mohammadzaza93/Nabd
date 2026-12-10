@@ -560,6 +560,7 @@ async function load(){
   const t = setTimeout(() => ctrl.abort(), 9000);
   try {
     const r = await fetch("/api/status", {signal: ctrl.signal, cache: "no-store"});
+    if (r.status === 401) { window.location.href = "/login"; return; }
     if (!r.ok) throw new Error("HTTP " + r.status);
     state.data = await r.json();
     state.failed = false;
