@@ -76,4 +76,14 @@ print("unack:", r.status_code, r.get_json())
 
 r = c.get("/")
 print("page:", r.status_code, "bytes", len(r.data))
+
+r = c.get("/metrics")
+body = r.data.decode("utf-8", "replace")
+print("prom metrics:", r.status_code, "bytes", len(r.data))
+assert r.status_code == 200
+for needle in ("nabd_publisher_pending", "nabd_publisher_dropped_total",
+               "nabd_publisher_processed_total", "nabd_devices_up",
+               "nabd_devices_down", "nabd_alerts_active"):
+    assert needle in body, needle
+
 print("OK: metrics / reports / alerts / maintenance")

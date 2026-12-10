@@ -64,6 +64,9 @@
   `CollectorService._run_loop()` حتى لا يؤخّر بطء webhook/التخزين دورة ping
   التالية (اختبار `tests/test_publisher_async.py`). عند الإيقاف يُفرَّغ
   الطابور المتبقي حتى لا تضيع آخر النتائج.
+- توسيع `/metrics` (Prometheus): مقاييس Publisher
+  (`nabd_publisher_pending/dropped_total/processed_total`) و
+  `nabd_devices_up/down` و`nabd_alert_state_save_errors_total`.
 - جعل HTTP Basic Auth خياراً (`dashboard.basic_auth_enabled`, افتراضياً
   مفعّل للتوافق الخلفي) مع إبقاء جلسة الدخول ورموز API تعملان؛ وتظهر لوحة
   `/api/status` تحذيراً عندما يكون Basic Auth مفعّلاً بدون TLS.
