@@ -212,6 +212,28 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
             total[d["eff"]] = total.get(d["eff"], 0) + 1
         add("nabd_devices_total", "Devices by effective state", "gauge",
             [({"state": k}, v) for k, v in total.items()])
+        add("nabd_devices_up", "Devices currently up", "gauge", [({}, total.get("up", 0))])
+        add("nabd_devices_down", "Devices currently down or unreachable", "gauge",
+            [({}, total.get("down", 0) + total.get("unreachable", 0))])
+
+        publisher = get_publisher() if callable(get_publisher) else None
+        if publisher and hasattr(publisher, "status"):
+            ps = publisher.status()
+            add("nabd_publisher_pending", "Pending results in publisher queue", "gauge",
+                [({}, ps.get("pending", 0))])
+            add("nabd_publisher_dropped_total", "Dropped results because queue is full", "counter",
+                [({}, ps.get("dropped", 0))])
+            add("nabd_publisher_processed_total", "Results processed by publisher", "counter",
+                [({}, ps.get("processed", 0))])
+            add("nabd_publisher_subscriber_errors_total", "Publisher subscriber errors", "counter",
+                [({}, ps.get("subscriber_errors", 0))])
+
+        tracker = get_ping_tracker() if callable(get_ping_tracker) else None
+        if tracker and hasattr(tracker, "status"):
+            ts = tracker.status()
+            add("nabd_alert_state_save_errors_total", "Alert state DB save errors", "counter",
+                [({}, ts.get("save_errors", 0))])
+
         try:
             alerts = active_alerts()
             counts = alerts.get("counts") or {}
