@@ -359,7 +359,7 @@ def _init_state():
         get_templates=lambda: NOTIF_TEMPLATES,
         get_escalation_state=lambda: ESCALATION_STATE,
         escalation_lock=ESC_LOCK,
-        get_tg_on=lambda: TG_ON, get_token=lambda: TOKEN,
+        get_tg_on=lambda: RUNTIME.get_tg_on(), get_token=lambda: RUNTIME.token,
         get_chats=lambda: CHATS,
         emailq=EMAILQ, hookq=HOOKQ, outq=OUTQ,
         email_max_queue=EMAIL_MAX_QUEUE, hook_max_queue=HOOK_MAX_QUEUE,
@@ -1357,7 +1357,7 @@ def monitor_loop():
         prune_events=prune_events, prune_samples=prune_samples, dbm=DBM, log=log,
         hb_hour_get=lambda: HB_HOUR, lock=LOCK, devs=DEVS,
         smart_summary_text=smart_summary_text, fmt_dur=fmt_dur, notify=notify,
-        last_cycle=LAST_CYCLE, interval_get=lambda: INTERVAL)
+        last_cycle=LAST_CYCLE, interval_get=lambda: RUNTIME.get_interval())
 
 
 # ---------------------------------------------------------------- SNMP (extracted)
@@ -1481,7 +1481,7 @@ def _configure_snmp_service():
         SNMPClient=SNMPClient, SNMPError=SNMPError, SNMPTimeout=SNMPTimeout,
         parse_sensors=parse_sensors, fmt_dur=fmt_dur,
         THRESHOLDS_DEFAULTS=THRESHOLDS_DEFAULTS,
-        _get_snmp_on=lambda: SNMP_ON,
+        _get_snmp_on=lambda: RUNTIME.get_snmp_on(),
         _get_disc_on=lambda: DISC_ON,
         _get_disc=lambda: DISC,
         bump_status=bump_status,
@@ -1863,8 +1863,8 @@ def _register_nabd_blueprints(app, runtime=None):
         active_alerts=active_alerts, metrics_series=metrics_series,
         sla_report=sla_report, smart_summary=smart_summary, fmt_dur=fmt_dur,
         collector_payload=collector_payload,
-        get_interval=lambda: INTERVAL, get_live_seconds=lambda: LIVE_SECONDS,
-        get_workers=lambda: WORKERS, get_snmp_on=lambda: SNMP_ON,
+        get_interval=lambda: RUNTIME.get_interval(), get_live_seconds=lambda: LIVE_SECONDS,
+        get_workers=lambda: RUNTIME.get_workers(), get_snmp_on=lambda: RUNTIME.get_snmp_on(),
         get_dash_pw=lambda: DASH_PW, get_ping_tracker=lambda: PING_TRACKER,
         page=lambda: PAGE, get_publisher=lambda: COLLECTOR_PUBLISHER,
         get_basic_auth_enabled=lambda: BASIC_AUTH_ENABLED,
@@ -1892,12 +1892,12 @@ def _register_nabd_blueprints(app, runtime=None):
                      WIFI_LOCK=WIFI_LOCK, mac_directory=mac_directory,
                      mac_labels=mac_labels, norm_mac=norm_mac, db_exec=db_exec,
                      log=log, _write_guard=_write_guard, LEFT_AFTER=LEFT_AFTER,
-                     get_snmp=lambda: SNMP, get_snmp_on=lambda: SNMP_ON)
+                     get_snmp=lambda: SNMP, get_snmp_on=lambda: RUNTIME.get_snmp_on())
 
     register_notify(app, _write_guard=_write_guard, now_str=now_str,
                     tg_send=tg_send, webhook_ready=webhook_ready,
                     webhook_send=webhook_send, email_send=email_send,
-                    get_chats=lambda: CHATS, get_tg_on=lambda: TG_ON,
+                    get_chats=lambda: RUNTIME.chats, get_tg_on=lambda: RUNTIME.get_tg_on(),
                     get_token=lambda: TOKEN, get_email=lambda: EMAIL)
 
     register_scan(app, _write_guard=_write_guard,
@@ -1920,7 +1920,7 @@ def _register_nabd_blueprints(app, runtime=None):
                   _snmp_credentials=_snmp_credentials,
                   check_ports=lambda *a, **k: check_ports(*a, **k),
                   SNMPClient=SNMPClient, SNMPError=SNMPError,
-                  get_snmp=lambda: SNMP, get_snmp_on=lambda: SNMP_ON)
+                  get_snmp=lambda: SNMP, get_snmp_on=lambda: RUNTIME.get_snmp_on())
 
     register_settings(
         app, CFG=CFG, CFG_LOCK=CFG_LOCK, RUNTIME=RUNTIME, VERSION=VERSION,
@@ -1937,12 +1937,12 @@ def _register_nabd_blueprints(app, runtime=None):
         get_dash_port=lambda: DASH_PORT, get_dash_pw=lambda: DASH_PW,
         get_disc_on=lambda: DISC_ON,
         get_events_keep_days=lambda: EVENTS_KEEP_DAYS,
-        get_hb_hour=lambda: HB_HOUR, get_interval=lambda: INTERVAL,
+        get_hb_hour=lambda: RUNTIME.get_hb_hour(), get_interval=lambda: RUNTIME.get_interval(),
         get_live_seconds=lambda: LIVE_SECONDS,
         get_mfa_secret=lambda: MFA_SECRET,
         get_operator_pw=lambda: OPERATOR_PW,
         get_probe_timeout=lambda: PROBE_TIMEOUT,
-        get_tg_on=lambda: TG_ON, get_thresh=lambda: THRESH,
+        get_tg_on=lambda: RUNTIME.get_tg_on(), get_thresh=lambda: RUNTIME.get_thresh(),
         get_token_ok=lambda: TOKEN_OK, get_viewer_pw=lambda: VIEWER_PW,
         get_workers=lambda: WORKERS,
         get_basic_auth_enabled=lambda: BASIC_AUTH_ENABLED)

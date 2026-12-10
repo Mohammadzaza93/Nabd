@@ -66,6 +66,9 @@
 - تقليص ازدواج حالة التشغيل (دفعة AppRuntime 6): توسيع مرآة scalars لتشمل
   (`dash_host/dash_port/basic_auth_enabled/events_keep_days/hb_hour/metrics_on/
   metrics_step/metrics_keep_days`) مع مزامنة واختبارات.
+- تقليص ازدواج حالة التشغيل (دفعة AppRuntime 7): تحويل مجموعة مستهلكين محدودة
+  في wiring (`TG_ON/SNMP_ON/INTERVAL/THRESH/WORKERS/HB_HOUR/TOKEN/CHATS`) لقراءة
+  القيم عبر `RUNTIME` getters/fields بدل globals مباشرة.
 - إزالة كل الآثار الجانبية وقت الاستيراد من `nabd.py`: لم يعد `import nabd`
   يقرأ `config.yaml` ولا يفتح قاعدة البيانات ولا ينشئ تطبيق Flask ولا يشغّل
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`
