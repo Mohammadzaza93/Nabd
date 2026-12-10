@@ -82,10 +82,16 @@ class FailureTracker:
         if self._database is None:
             return True
         try:
-            self._database.execute(
-                "INSERT OR REPLACE INTO alert_state"
-                "(name,state,failures,changed_at,updated_at) VALUES(?,?,?,?,?)",
-                (name, state, int(failures), float(changed_at), float(updated_at)))
+            values = {"name": name, "state": state, "failures": int(failures),
+                      "changed_at": float(changed_at), "updated_at": float(updated_at)}
+            upsert = getattr(self._database, "upsert", None)
+            if upsert:
+                upsert("alert_state", values, conflict="name")
+            else:
+                self._database.execute(
+                    "INSERT OR REPLACE INTO alert_state"
+                    "(name,state,failures,changed_at,updated_at) VALUES(?,?,?,?,?)",
+                    (name, state, int(failures), float(changed_at), float(updated_at)))
             return True
         except Exception as exc:
             # لا نُسقط دورة المراقبة بسبب تعذّر الحفظ المؤقت.
@@ -150,6 +156,29 @@ class FailureTracker:
                         "DELETE FROM alert_state WHERE name=?", (name,))
                 except Exception:
                     pass
+
+    def seed(self, name, state="unknown", failures=0, changed_at=None):
+        """يضبط حالة جهاز في الذاكرة (للاختبارات/الترحيل) دون كتابة DB."""
+        name = str(name)
+        with self._lock:
+            self._load()
+            self._states[name] = str(state or "unknown")
+            self._failures[name] = max(0, int(failures or 0))
+            self._changed[name] = float(time.time() if changed_at is None else changed_at)
+
+    def snapshot(self, name=None):
+        """يعيد نسخة من الحالة الحالية (للاختبارات/التشخيص)."""
+        with self._lock:
+            self._load()
+            if name is not None:
+                name = str(name)
+                if name not in self._states:
+                    return None
+                return {"name": name, "state": self._states[name],
+                        "failures": self._failures[name],
+                        "changed_at": self._changed[name]}
+            return {n: {"state": self._states[n], "failures": self._failures[n],
+                        "changed_at": self._changed[n]} for n in self._states}
 
     def status(self) -> dict:
         with self._lock:

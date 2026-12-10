@@ -239,7 +239,9 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
             counts = alerts.get("counts") or {}
             add("nabd_alerts_active", "Active alerts by severity", "gauge",
                 [({"severity": k}, counts.get(k, 0))
-                 for k in ("critical", "warning", "unacked")])
+                 for k in ("critical", "warning")])
+            add("nabd_alerts_unacked", "Active alerts not acknowledged", "gauge",
+                [({}, counts.get("unacked", 0))])
             add("nabd_maintenance_active", "Devices under maintenance", "gauge",
                 [({}, len(alerts.get("maintenance") or []))])
         except Exception:

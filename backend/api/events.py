@@ -163,8 +163,10 @@ def register(app, *, db_exec, log, _write_guard, SAMPLE_RANGES):
             return jsonify({"ok": False, "error": "لم أجد الانقطاع"}), 404
         name = rows[0][0] or ""
         now = time.time()
-        db_exec("INSERT OR REPLACE INTO diagnosis_feedback(uid,name,verdict,at) VALUES (?,?,?,?)",
-                (str(uid)[:64], name, verdict, now))
+        db_exec(
+            "INSERT INTO diagnosis_feedback(uid,name,verdict,at) VALUES (?,?,?,?) "
+            "ON CONFLICT(uid) DO UPDATE SET name=excluded.name, verdict=excluded.verdict, at=excluded.at",
+            (str(uid)[:64], name, verdict, now))
         log(f"تقييم التشخيص لجهاز {name}: {verdict}")
         return jsonify({"ok": True, "uid": uid, "verdict": verdict, "at": now})
 

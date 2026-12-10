@@ -334,6 +334,24 @@ class Database:
 
         return self._run(_do)
 
+    def upsert(self, table, values, conflict, update=None):
+        """يدرج صفاً أو يحدّثه عند التعارض (SQLite/PG بنفس الاستدعاء)."""
+        if not values:
+            return 0
+        cols = list(values.keys())
+        conflict_cols = [conflict] if isinstance(conflict, str) else list(conflict)
+        update_cols = list(update) if update is not None else [c for c in cols if c not in conflict_cols]
+        col_list = ",".join(cols)
+        marks = ",".join(["?"] * len(cols))
+        if not update_cols:
+            sql = (f"INSERT INTO {table}({col_list}) VALUES ({marks}) "
+                   f"ON CONFLICT({','.join(conflict_cols)}) DO NOTHING")
+        else:
+            set_clause = ",".join(f"{c}=excluded.{c}" for c in update_cols)
+            sql = (f"INSERT INTO {table}({col_list}) VALUES ({marks}) "
+                   f"ON CONFLICT({','.join(conflict_cols)}) DO UPDATE SET {set_clause}")
+        return self.execute(sql, tuple(values[c] for c in cols))
+
     def executemany(self, sql, rows):
         rows = [tuple(r) for r in (rows or [])]
         if not rows:
