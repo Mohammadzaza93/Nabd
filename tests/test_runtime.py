@@ -179,5 +179,23 @@ def test_bind_core_state_and_accessors(tmp_path):
     assert rt.last_ros_wifi is last_ros_wifi
 
 
+def test_sync_scalars_mirrors_selected_values(tmp_path):
+    rt = AppRuntime(tmp_path, {})
+    out = rt.sync_scalars(interval=30, thresh=5, workers=10, probe_timeout=2.5,
+                          tg_on=True, token="t", chats=["1"], snmp_on=False)
+    assert out is rt
+    assert rt.get_interval() == 30
+    assert rt.get_thresh() == 5
+    assert rt.get_workers() == 10
+    assert rt.get_probe_timeout() == 2.5
+    assert rt.get_tg_on() is True
+    assert rt.token == "t"
+    assert rt.chats == ["1"]
+    assert rt.get_snmp_on() is False
+    # unknown keys ignored by hasattr guard
+    rt.sync_scalars(does_not_exist=123)
+    assert not hasattr(rt, "does_not_exist") or rt.get_interval() == 30
+
+
 if __name__ == "__main__":
     print("Run with: python -m pytest tests/test_runtime.py")

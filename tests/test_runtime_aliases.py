@@ -58,3 +58,12 @@ def test_nabd_core_state_aliases_runtime():
     assert nabd.MFA_PENDING is r.mfa_pending
     assert nabd.TOKEN_ROLES is r.token_roles
     assert nabd.LAST_ROS_WIFI is r.last_ros_wifi
+    # batch 5: rebound scalar mirror (runtime accessors/getters path started)
+    assert r.get_interval() == nabd.INTERVAL
+    assert r.get_thresh() == nabd.THRESH
+    assert r.get_workers() == nabd.WORKERS
+    assert r.get_probe_timeout() == nabd.PROBE_TIMEOUT
+    assert r.get_tg_on() == nabd.TG_ON
+    assert r.token == nabd.TOKEN
+    assert r.chats == nabd.CHATS
+    assert r.get_snmp_on() == nabd.SNMP_ON
