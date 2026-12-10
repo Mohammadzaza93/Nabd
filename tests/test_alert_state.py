@@ -13,7 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from backend.core.alerts import FailureTracker  # noqa: E402
-from db import Database  # noqa: E402
+from db import TABLE_COLUMNS, Database  # noqa: E402
 
 UPSERT = ("INSERT OR REPLACE INTO alert_state"
           "(name,state,failures,changed_at,updated_at) VALUES(?,?,?,?,?)")
@@ -80,6 +80,11 @@ def check_without_database():
     assert tracker.record("R4", True).just_recovered
 
 
+def check_migration_columns():
+    assert TABLE_COLUMNS["alert_state"] == [
+        "name", "state", "failures", "changed_at", "updated_at"]
+
+
 def check_postgres_translation(base):
     db = Database(str(base), {"driver": "postgres"})
     sql, args = db._translate(UPSERT, ("R1", "down", 2, 1.0, 2.0))
@@ -111,6 +116,10 @@ def test_without_database_still_works():
     check_without_database()
 
 
+def test_migration_columns():
+    check_migration_columns()
+
+
 def test_postgres_upsert_translation(tmp_path):
     check_postgres_translation(tmp_path)
 
@@ -123,6 +132,7 @@ def main():
         check_counter_restart(base)
         check_forget(base)
         check_without_database()
+        check_migration_columns()
         check_postgres_translation(base)
     print("OK")
 

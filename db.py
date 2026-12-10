@@ -52,6 +52,7 @@ TABLE_COLUMNS = {
                 "out_bps", "ports_up", "ports_total"],
     "sensor_samples": ["ts", "name", "sensor", "value", "state"],
     "alert_acks": ["key", "name", "at"],
+    "alert_state": ["name", "state", "failures", "changed_at", "updated_at"],
     "maintenance": ["name", "until"],
     "maintenance_log": ["name", "started", "ended"],
     "audit_log": ["ts", "role", "ip", "action", "target", "details"],
@@ -1093,7 +1094,8 @@ class Database:
                     continue
                 marks = ",".join(["%s"] * len(cols))
                 conflict = (" ON CONFLICT (key) DO NOTHING" if table == "alert_acks" else
-                            " ON CONFLICT (name) DO NOTHING" if table == "maintenance" else "")
+                            " ON CONFLICT (name) DO NOTHING"
+                            if table in ("maintenance", "alert_state") else "")
                 self.executemany(
                     "INSERT INTO %s(%s) VALUES (%s)%s" % (table, ",".join(cols), marks, conflict),
                     rows)
