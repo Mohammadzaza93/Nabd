@@ -1437,7 +1437,8 @@ def _configure_snmp_service():
         _get_snmp_on=lambda: SNMP_ON,
         _get_disc_on=lambda: DISC_ON,
         _get_disc=lambda: DISC,
-        bump_status=bump_status)
+        bump_status=bump_status,
+        track_snmp_changes=track_snmp_changes)
 
 
 # ---------------------------------------------------------------- لوحة التحكم
