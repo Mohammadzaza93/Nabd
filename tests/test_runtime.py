@@ -98,8 +98,9 @@ def test_init_db_uses_database_and_sample_store(monkeypatch, tmp_path):
 
 def test_init_ping_tracker(monkeypatch, tmp_path):
     class FakeFailureTracker:
-        def __init__(self, threshold):
+        def __init__(self, threshold, database=None):
             self.threshold = threshold
+            self.database = database
 
     monkeypatch.setattr("backend.runtime.FailureTracker", FakeFailureTracker)
     rt = AppRuntime(tmp_path, {})

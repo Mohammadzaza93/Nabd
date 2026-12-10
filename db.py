@@ -264,6 +264,14 @@ class Database:
                       "INSERT INTO maintenance(name,until) VALUES")
         s = s.replace("INSERT OR REPLACE INTO alert_acks VALUES",
                       "INSERT INTO alert_acks(key,name,status,note,at,updated_at) VALUES")
+        s = s.replace("INSERT OR REPLACE INTO alert_state",
+                      "INSERT INTO alert_state")
+        s = re.sub(r"INSERT\s+INTO\s+alert_state\(name,state,failures,changed_at,updated_at\)\s+VALUES\s*(\([^)]*\))\s*$",
+                   r"INSERT INTO alert_state(name,state,failures,changed_at,updated_at) VALUES \1 "
+                   "ON CONFLICT (name) DO UPDATE SET state=EXCLUDED.state, "
+                   "failures=EXCLUDED.failures, changed_at=EXCLUDED.changed_at, "
+                   "updated_at=EXCLUDED.updated_at",
+                   s, flags=re.I)
         s = re.sub(r"INSERT\s+INTO\s+maintenance\(name,until\)\s+VALUES\s*(\([^)]*\))\s*$",
                    r"INSERT INTO maintenance(name,until) VALUES \1 "
                    "ON CONFLICT (name) DO UPDATE SET until=EXCLUDED.until", s, flags=re.I)
@@ -381,6 +389,10 @@ class Database:
                 """CREATE TABLE IF NOT EXISTS alert_acks(
                     key TEXT PRIMARY KEY, name TEXT, status TEXT, note TEXT,
                     at REAL, updated_at REAL)""",
+                """CREATE TABLE IF NOT EXISTS alert_state(
+                    name TEXT PRIMARY KEY, state TEXT NOT NULL,
+                    failures INTEGER NOT NULL DEFAULT 0,
+                    changed_at REAL NOT NULL, updated_at REAL NOT NULL)""",
                 "CREATE TABLE IF NOT EXISTS maintenance(name TEXT PRIMARY KEY, until REAL)",
                 """CREATE TABLE IF NOT EXISTS maintenance_log(
                     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT,
@@ -452,6 +464,11 @@ class Database:
             """CREATE TABLE IF NOT EXISTS alert_acks(
                 key TEXT PRIMARY KEY, name TEXT, status TEXT, note TEXT,
                 at DOUBLE PRECISION, updated_at DOUBLE PRECISION)""",
+            """CREATE TABLE IF NOT EXISTS alert_state(
+                name TEXT PRIMARY KEY, state TEXT NOT NULL,
+                failures INTEGER NOT NULL DEFAULT 0,
+                changed_at DOUBLE PRECISION NOT NULL,
+                updated_at DOUBLE PRECISION NOT NULL)""",
             "CREATE TABLE IF NOT EXISTS maintenance(name TEXT PRIMARY KEY, until DOUBLE PRECISION)",
             """CREATE TABLE IF NOT EXISTS maintenance_log(
                 id BIGSERIAL PRIMARY KEY, name TEXT, started DOUBLE PRECISION,

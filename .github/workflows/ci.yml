@@ -112,6 +112,9 @@ jobs:
       - name: SNMP polling and alerts test
         run: python tests/test_poll.py
 
+      - name: Alert state persistence
+        run: python tests/test_alert_state.py
+
       - name: Settings save and host check test
         run: python tests/test_settings_save.py
 

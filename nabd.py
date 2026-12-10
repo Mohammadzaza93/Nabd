@@ -174,7 +174,7 @@ def _init_state():
     THRESH = _as_int(CFG.get("fail_threshold", 3), 3, 1)
     WORKERS = _as_int(CFG.get("workers", 100), 100, 1)
     PROBE_TIMEOUT = _as_range(CFG.get("check_timeout_seconds", 3), 3, 0.5, 30)
-    PING_TRACKER = FailureTracker(THRESH)
+    PING_TRACKER = FailureTracker(THRESH, DBM)
     EVENTS_KEEP_DAYS = _as_int(CFG.get("events_retention_days", 30), 30, 1)
     HB_HOUR = CFG.get("heartbeat_hour", 8)
     if HB_HOUR is not None:
