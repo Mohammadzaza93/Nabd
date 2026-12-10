@@ -287,7 +287,11 @@ def _init_state():
     RUNTIME.bind_core_state(cfg=CFG, devs=DEVS, escalation_state=ESCALATION_STATE,
                             notif=NOTIF, escalation_policies=ESCALATION_POLICIES,
                             notif_templates=NOTIF_TEMPLATES,
-                            lock=LOCK, csv_lock=CSV_LOCK, last_cycle=LAST_CYCLE)
+                            lock=LOCK, csv_lock=CSV_LOCK, last_cycle=LAST_CYCLE,
+                            outq=OUTQ, status_cond=STATUS_COND, incident_lock=INCIDENT_LOCK,
+                            net=NET, maint_sched_done=MAINT_SCHED_DONE,
+                            mfa_pending=MFA_PENDING, token_roles=TOKEN_ROLES,
+                            last_ros_wifi=LAST_ROS_WIFI)
 
     # Backward-compatible aliases for existing tests/plugins; state is owned by RUNTIME.
     SNMP_LOCK = RUNTIME.snmp_lock

@@ -49,3 +49,12 @@ def test_nabd_core_state_aliases_runtime():
     assert nabd.LOCK is r.lock
     assert nabd.CSV_LOCK is r.csv_lock
     assert nabd.LAST_CYCLE is r.last_cycle
+    # batch 4: remaining stable mutable containers unified
+    assert nabd.OUTQ is r.outq
+    assert nabd.STATUS_COND is r.status_cond
+    assert nabd.INCIDENT_LOCK is r.incident_lock
+    assert nabd.NET is r.net
+    assert nabd.MAINT_SCHED_DONE is r.maint_sched_done
+    assert nabd.MFA_PENDING is r.mfa_pending
+    assert nabd.TOKEN_ROLES is r.token_roles
+    assert nabd.LAST_ROS_WIFI is r.last_ros_wifi

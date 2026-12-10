@@ -57,6 +57,9 @@
 - تقليص ازدواج حالة التشغيل (دفعة AppRuntime 3): توحيد حالة الإشعارات/الأقفال
   الأساسية (`NOTIF`/policies/templates/`LOCK`/`CSV_LOCK`/`LAST_CYCLE`) عبر
   `RUNTIME` مع الحفاظ على الهوية وتحديث اختبارات alias.
+- تقليص ازدواج حالة التشغيل (دفعة AppRuntime 4): توحيد الحاويات القابلة للتغيير
+  المتبقية ذات الهوية المستقرة (`OUTQ`/`STATUS_COND`/`INCIDENT_LOCK`/`NET`/
+  `MAINT_SCHED_DONE`/`MFA_PENDING`/`TOKEN_ROLES`/`LAST_ROS_WIFI`) عبر `RUNTIME`.
 - إزالة كل الآثار الجانبية وقت الاستيراد من `nabd.py`: لم يعد `import nabd`
   يقرأ `config.yaml` ولا يفتح قاعدة البيانات ولا ينشئ تطبيق Flask ولا يشغّل
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`
