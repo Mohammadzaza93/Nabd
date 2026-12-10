@@ -43,6 +43,9 @@
 - استخراج حلقة المراقبة/دورة الفحص (`send_group`/`cycle`/`monitor_loop`) إلى
   `backend/services/orchestrator.py` مع إبقاء أغلفة `nabd.py` مرتبطة بنفس
   التبعيات والسلوك.
+- استخراج القياسات/التقارير (`record_samples`/`metrics_series`/`sla_report`/
+  `smart_summary`/`smart_summary_text`) إلى `backend/services/reports.py` مع
+  إبقاء أغلفة `nabd.py` والتصدير المتوافق لـ `SAMPLE_RANGES`/`SAMPLE_SOURCE`.
 - إزالة كل الآثار الجانبية وقت الاستيراد من `nabd.py`: لم يعد `import nabd`
   يقرأ `config.yaml` ولا يفتح قاعدة البيانات ولا ينشئ تطبيق Flask ولا يشغّل
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`
