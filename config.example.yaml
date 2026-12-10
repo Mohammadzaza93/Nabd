@@ -38,6 +38,7 @@ dashboard:
   viewer_password: ""    # حساب مشاهدة فقط (اختياري) — يُحفظ مجزّأً عند تعيينه من اللوحة
   operator_password: ""  # عمليات وتنبيهات دون إعدادات/نسخ (اختياري) — يُحفظ مجزّأً أيضاً
   mfa_secret: ""         # مفتاح TOTP للتحقق بخطوتين (فعّله من الإعدادات)
+  basic_auth_enabled: true # HTTP Basic Auth للتكاملات؛ يفضّل تعطيله واستخدام رموز API + HTTPS
   live_seconds: 5      # تحديث الصفحة كل كم ثانية
   auth_max_fails: 6       # محاولات دخول فاشلة قبل الحظر المؤقت
   auth_block_seconds: 300 # مدة الحظر بالثواني

@@ -28,7 +28,7 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
              active_alerts, metrics_series, sla_report, smart_summary,
              fmt_dur, collector_payload, get_interval, get_live_seconds,
              get_workers, get_snmp_on, get_dash_pw, get_ping_tracker, page,
-             get_publisher=None):
+             get_publisher=None, get_basic_auth_enabled=None, get_tls_active=None):
     """سجّل مسارات observability ويعيد الـ Blueprint.
 
     التبعيات المستقرة (LOCK, DEVS, NET, ...) تُحقن بأسمائها الأصلية، والمتغيّرة
@@ -117,6 +117,14 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
         except Exception:
             rows = []
         events = [{"ts": r[0], "name": r[1], "ip": r[2], "type": r[3]} for r in rows]
+        basic_auth_enabled = bool(get_basic_auth_enabled()) if callable(get_basic_auth_enabled) else True
+        tls_active = bool(get_tls_active()) if callable(get_tls_active) else False
+        warnings = []
+        if basic_auth_enabled and bool(get_dash_pw()) and not (tls_active or request.is_secure):
+            warnings.append({
+                "code": "basic_auth_without_tls",
+                "message": "Basic Auth مفعّل بدون TLS؛ كلمة المرور قد تُرسل مع كل طلب. عطّله أو فعّل HTTPS.",
+            })
         return jsonify({
             "now": time.time(),
             "started": STARTED_AT,
@@ -128,6 +136,8 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
             "snmp": snmp_block,
             "alerts": alert_counts(),
             "auth": bool(get_dash_pw()),
+            "basic_auth_enabled": basic_auth_enabled,
+            "warnings": warnings,
             "role": g.role,
             "devices": devs,
             "events": events,

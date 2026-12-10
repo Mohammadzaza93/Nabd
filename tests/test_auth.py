@@ -204,12 +204,49 @@ def check_mfa():
     assert not nabd.MFA_SECRET
 
 
+def check_basic_auth_toggle():
+    c = nabd.app.test_client()
+
+    def basic(pw):
+        return {"Authorization": "Basic " + base64.b64encode(f"u:{pw}".encode()).decode()}
+
+    # مفعّل افتراضياً (توافق خلفي)
+    assert c.get("/api/status", headers=basic(ADMIN)).status_code == 200
+
+    cfg = nabd._normalize_config(nabd.CFG)
+    cfg["dashboard"]["basic_auth_enabled"] = False
+    nabd.apply_runtime_config(cfg)
+
+    # تعطيل Basic Auth يرفض ترويسة Authorization القديمة
+    assert c.get("/api/status", headers=basic(ADMIN)).status_code == 401
+    # لكن جلسة الدخول ورمز API يظلان يعملان
+    admin, r = login(ADMIN, ip="10.0.0.30")
+    assert r.status_code == 200
+    assert admin.get("/api/status").status_code == 200
+    token_resp = admin.post("/api/tokens", json={"name": "t-basic", "role": "viewer", "days": 1})
+    assert token_resp.status_code == 200
+    token = token_resp.get_json()["token"]
+    assert c.get("/api/status", headers={"Authorization": "Bearer " + token}).status_code == 200
+    assert admin.delete("/api/tokens/t-basic").status_code == 200
+
+    # تحذير عند التفعيل بدون TLS
+    cfg = nabd._normalize_config(nabd.CFG)
+    cfg["dashboard"]["basic_auth_enabled"] = True
+    cfg["dashboard"]["tls_cert"] = ""
+    cfg["dashboard"]["tls_key"] = ""
+    nabd.apply_runtime_config(cfg)
+    status = c.get("/api/status", headers=basic(ADMIN)).get_json()
+    codes = [w.get("code") for w in status.get("warnings") or []]
+    assert "basic_auth_without_tls" in codes, status.get("warnings")
+
+
 def check_config_roundtrip():
     # حفظ الإعدادات يجب ألا يُسقط مفاتيح اللوحة من config.yaml
     cfg = nabd._normalize_config(nabd.CFG)
     cfg["dashboard"].update(viewer_password="v-pass", tls_cert="/c.pem", tls_key="/k.pem")
     saved = yaml.safe_load(nabd.render_config(cfg))["dashboard"]
     assert (saved["viewer_password"], saved["tls_cert"], saved["tls_key"]) == ("v-pass", "/c.pem", "/k.pem"), saved
+    assert saved.get("basic_auth_enabled") is True
 
 
 def check_password_change():
@@ -239,6 +276,7 @@ if __name__ == "__main__":
     check_api_tokens()
     check_mfa()
     check_basic_and_origin()
+    check_basic_auth_toggle()
     check_bruteforce()
     check_config_roundtrip()
     check_password_change()
