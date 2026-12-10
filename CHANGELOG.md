@@ -36,6 +36,10 @@
 - فصل التنبيهات والبث الحي SSE إلى `backend/api/alerts.py`.
 - فصل `/api/db/*` والنسخ الاحتياطي إلى `backend/api/database.py`.
 - كل الوحدات تستقبل تبعياتها صراحةً عبر `register(app, ...)` بدل المتغيرات العامة.
+- استخراج منطق التشخيص بعد الانقطاع (`diagnose_down`/`poll_recovered`) إلى
+  `backend/services/diagnosis.py`، ومنطق مخزن الأجهزة/CSV (القراءة/الكتابة/
+  التطبيع/CRUD) إلى `backend/services/device_store.py` مع إبقاء واجهات
+  `nabd.py` كأغلفة رفيعة لتقليص الملف.
 - إزالة كل الآثار الجانبية وقت الاستيراد من `nabd.py`: لم يعد `import nabd`
   يقرأ `config.yaml` ولا يفتح قاعدة البيانات ولا ينشئ تطبيق Flask ولا يشغّل
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`
