@@ -1356,36 +1356,88 @@ snmp_summary = _snmp_svc.snmp_summary
 snmp_history = _snmp_svc.snmp_history
 snmp_snapshot = _snmp_svc.snmp_snapshot
 
-# extra re-exports needed by other nabd code
-for _k in dir(_snmp_svc):
-    if _k.startswith('_') and not _k.startswith('__'):
-        if _k not in globals():
-            globals()[_k] = getattr(_snmp_svc, _k)
-# explicit names
-for _k in ['_dev_limit','_alert_ready','_detect_vendor','_read_cpu','_read_memory','_read_optical','_read_arp','_read_temperature','_read_custom_sensors','_walk_table','_safe_walk','_make_snmp_client']:
-    if hasattr(_snmp_svc, _k):
-        globals()[_k] = getattr(_snmp_svc, _k)
-
-# export other public names from snmp service if missing
-for _k, _v in vars(_snmp_svc).items():
-    if _k.startswith('__') or _k == 'configure':
-        continue
-    if _k in globals():
-        continue
-    if _v is None:
-        continue
-    globals()[_k] = _v
-
+# explicit re-exports for static analysis
+ARP_KINDS = _snmp_svc.ARP_KINDS
+ARP_PHYS = _snmp_svc.ARP_PHYS
+CLIENT_FIELDS = _snmp_svc.CLIENT_FIELDS
+CPU_UCD_IDLE = _snmp_svc.CPU_UCD_IDLE
+CPU_WALK = _snmp_svc.CPU_WALK
+IFX_BASE = _snmp_svc.IFX_BASE
+IFX_COLUMNS = _snmp_svc.IFX_COLUMNS
+IF_BASE = _snmp_svc.IF_BASE
+IF_COLUMNS = _snmp_svc.IF_COLUMNS
+LEFT_AFTER = _snmp_svc.LEFT_AFTER
+MEM_BASE = _snmp_svc.MEM_BASE
+MEM_COLUMNS = _snmp_svc.MEM_COLUMNS
+MT_HEALTH_CPU_TEMP = _snmp_svc.MT_HEALTH_CPU_TEMP
+MT_HEALTH_TEMP = _snmp_svc.MT_HEALTH_TEMP
+MT_OPT_BASE = _snmp_svc.MT_OPT_BASE
+MT_OPT_COLUMNS = _snmp_svc.MT_OPT_COLUMNS
+MT_WL_AP = _snmp_svc.MT_WL_AP
+MT_WL_AP_COLUMNS = _snmp_svc.MT_WL_AP_COLUMNS
+MT_WL_RTAB = _snmp_svc.MT_WL_RTAB
+MT_WL_RTAB_COLUMNS = _snmp_svc.MT_WL_RTAB_COLUMNS
+MT_WL_STAT = _snmp_svc.MT_WL_STAT
+MT_WL_STAT_COLUMNS = _snmp_svc.MT_WL_STAT_COLUMNS
+ROUTER_NAMES = _snmp_svc.ROUTER_NAMES
+SYS_OIDS = _snmp_svc.SYS_OIDS
+UB_WL_STA = _snmp_svc.UB_WL_STA
+UB_WL_STAT = _snmp_svc.UB_WL_STAT
+UB_WL_STAT_COLUMNS = _snmp_svc.UB_WL_STAT_COLUMNS
+UB_WL_STA_COLUMNS = _snmp_svc.UB_WL_STA_COLUMNS
+UCD_MEM_AVAIL = _snmp_svc.UCD_MEM_AVAIL
+UCD_MEM_TOTAL = _snmp_svc.UCD_MEM_TOTAL
+WIFI_LOCK = _snmp_svc.WIFI_LOCK
+_alert_ready = _snmp_svc._alert_ready
+_detect_vendor = _snmp_svc._detect_vendor
+_dev_limit = _snmp_svc._dev_limit
+_if_name = _snmp_svc._if_name
+_make_snmp_client = _snmp_svc._make_snmp_client
+_mbps = _snmp_svc._mbps
+_num = _snmp_svc._num
+_read_arp = _snmp_svc._read_arp
+_read_cpu = _snmp_svc._read_cpu
+_read_custom_sensors = _snmp_svc._read_custom_sensors
+_read_interfaces = _snmp_svc._read_interfaces
+_read_memory = _snmp_svc._read_memory
+_read_optical = _snmp_svc._read_optical
+_read_temperature = _snmp_svc._read_temperature
+_read_wifi = _snmp_svc._read_wifi
+_read_wifi_bridge = _snmp_svc._read_wifi_bridge
+_safe_walk = _snmp_svc._safe_walk
+_seconds = _snmp_svc._seconds
+_sensor_number = _snmp_svc._sensor_number
+_sensor_state = _snmp_svc._sensor_state
+_snmp_credentials = _snmp_svc._snmp_credentials
+_store_sensor_samples = _snmp_svc._store_sensor_samples
+_walk_table = _snmp_svc._walk_table
+mac_directory = _snmp_svc.mac_directory
+mac_labels = _snmp_svc.mac_labels
+norm_mac = _snmp_svc.norm_mac
+note_new_macs = _snmp_svc.note_new_macs
+poll_all = _snmp_svc.poll_all
+poll_device = _snmp_svc.poll_device
+refresh_router_names = _snmp_svc.refresh_router_names
+snmp_candidates = _snmp_svc.snmp_candidates
+snmp_history = _snmp_svc.snmp_history
+snmp_loop = _snmp_svc.snmp_loop
+snmp_snapshot = _snmp_svc.snmp_snapshot
+snmp_summary = _snmp_svc.snmp_summary
+track_wifi = _snmp_svc.track_wifi
 
 def _configure_snmp_service():
     _snmp_svc.configure(
         log=log, log_event=log_event, notify=notify, now_str=now_str,
         db_exec=db_exec, db_execmany=db_execmany, LOCK=LOCK, DEVS=DEVS, RUNTIME=RUNTIME, SNMP=SNMP,
         CFG=CFG, DBM=DBM, suppressed=suppressed,
-        _as_int=_as_int, _as_range=_as_range, _as_bool=_as_bool,
+        _as_int=_as_int, _as_range=_as_range, _as_bool=getattr(_snmp_svc, "_as_bool", None),
         SNMPClient=SNMPClient, SNMPError=SNMPError, SNMPTimeout=SNMPTimeout,
         parse_sensors=parse_sensors, fmt_dur=fmt_dur,
-        track_snmp_changes=track_snmp_changes)
+        THRESHOLDS_DEFAULTS=THRESHOLDS_DEFAULTS,
+        _get_snmp_on=lambda: SNMP_ON,
+        _get_disc_on=lambda: DISC_ON,
+        _get_disc=lambda: DISC,
+        bump_status=bump_status)
 
 
 # ---------------------------------------------------------------- لوحة التحكم

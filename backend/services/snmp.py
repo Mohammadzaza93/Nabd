@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+
 import copy
 import json
-import math
 import re
-import socket
 import threading
 import time
 
@@ -34,6 +35,14 @@ SNMPTimeout = None
 parse_sensors = None
 track_snmp_changes = None
 fmt_dur = None
+bump_status = None
+THRESHOLDS_DEFAULTS = {}
+DISC_ON = False
+DISC = {}
+SNMP_ON = False
+_get_snmp_on = None
+_get_disc_on = None
+_get_disc = None
 
 
 def configure(**deps):
@@ -570,12 +579,12 @@ LEFT_AFTER = 2   # عدد القراءات الناجحة المتتالية ا�
 
 
 def refresh_router_names(now):
-    if not DISC_ON or now - ROUTER_NAMES["at"] < 300:
+    if not (_get_disc_on() if _get_disc_on else DISC_ON) or now - ROUTER_NAMES["at"] < 300:
         return
     ROUTER_NAMES["at"] = now
     try:
         import discover
-        ROUTER_NAMES["map"] = discover.fetch_names(DISC)
+        ROUTER_NAMES["map"] = discover.fetch_names(_get_disc() if _get_disc else DISC)
     except Exception as e:
         log(f"تعذر جلب أسماء الأجهزة من الراوتر: {e}")
 
@@ -870,7 +879,7 @@ def snmp_candidates():
 
 
 def poll_all(force=False):
-    if not SNMP_ON:
+    if not (_get_snmp_on() if _get_snmp_on else SNMP_ON):
         return {"ok": False, "error": "SNMP متوقف من الإعدادات"}
     if not RUNTIME.snmp_poll_lock.acquire(False):
         return {"ok": False, "error": "استعلام SNMP قيد التنفيذ"}
@@ -906,7 +915,7 @@ def snmp_loop():
     last = 0.0
     while True:
         try:
-            if SNMP_ON:
+            if (_get_snmp_on() if _get_snmp_on else SNMP_ON):
                 interval = _as_int(SNMP.get("poll_seconds", 60), 60, 10)
                 if last == 0 or time.time() - last >= interval:
                     last = time.time()
