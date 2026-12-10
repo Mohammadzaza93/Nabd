@@ -41,6 +41,11 @@
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`
   و`init_db()`، مع طبقة توافق مؤجلة (`__getattr__`) تُبقي `nabd.app` وأسماء
   الحالة تعمل عند أول وصول، واختبار انحدار `tests/test_bootstrap.py`.
+- استخراج أول خدمة مستقلة في `backend/services/notifications.py`: نقل منطق
+  تيليجرام والبريد وWebhook وSlack/Teams وسياسة التصعيد وإعادة المحاولة من
+  `nabd.py` إلى `NotificationService` بحقن صريح (طوابير، جلسات، وgetters
+  للإعدادات المتغيّرة). السلوك والرسائل كما هي، مع اختبارات
+  `tests/test_notifications_service.py`.
 
 ### أُضيف
 - دعم SNMPv3 اختياري عبر `pysnmp` (مجانية، رخصة BSD) مع إعداد `snmp.v3`
