@@ -433,3 +433,40 @@ body.hide-w-cards #summary-cards, body.hide-w-problems #problems-panel,
 body.hide-w-summary #summary, body.hide-w-talkers #talkers,
 body.hide-w-talkers #talkers-title{display:none !important}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* UI/UX improvements (dashboard) */
+.head-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.head-status,.head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.head-status{padding-inline-end:10px;border-inline-end:1px solid var(--line)}
+.head-search{display:flex;align-items:center;gap:8px;min-width:280px;max-width:420px;flex:1 1 280px;
+  background:var(--surface2);border:1px solid var(--line2);border-radius:10px;padding:6px 10px}
+.head-search input{border:0;background:transparent;outline:none;min-width:0;width:100%;padding:0}
+.head-search .i{width:16px;height:16px;color:var(--mut)}
+.kbd{font-size:10px;color:var(--mut);border:1px solid var(--line2);border-bottom-width:2px;border-radius:6px;padding:1px 6px;white-space:nowrap}
+@media(max-width:1100px){.head-search{order:10;max-width:none;width:100%;flex-basis:100%}.head-status{border-inline-end:0;padding-inline-end:0}}
+
+.quick-filters{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+.quick-filters .qf{border:1px solid var(--line2);background:var(--surface2);color:var(--mut);padding:6px 12px;border-radius:999px;font-size:12px;cursor:pointer}
+.quick-filters .qf:hover{color:var(--tx);border-color:var(--line)}
+.quick-filters .qf.active{background:var(--accent);color:var(--accent-tx);border-color:var(--accent)}
+
+.ip-badge{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;
+  background:var(--surface2);border:1px solid var(--line2);color:var(--tx);padding:3px 8px;border-radius:8px;cursor:pointer;direction:ltr;display:inline-block}
+.ip-badge:hover{border-color:var(--accent);color:var(--accent)}
+
+.problem-item{display:flex;align-items:flex-start;gap:10px}
+.problem-body{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.problem-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.problem-title .ip-badge{padding:1px 7px;font-size:11px}
+.problem-meta{display:flex;gap:6px;flex-wrap:wrap}
+.meta-chip{font-size:11px;color:var(--mut);background:var(--surface2);border:1px solid var(--line);padding:1px 7px;border-radius:999px}
+.meta-chip.muted{opacity:.9}
+.problem-side{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin-inline-start:auto}
+.problem-acts{display:flex;gap:6px;opacity:.35;transition:opacity .15s}
+.problem-item:hover .problem-acts,.problem-item:focus-within .problem-acts{opacity:1}
+@media(max-width:900px){.problem-acts{opacity:1}}
+
+.net.compact{padding:8px 10px;min-width:220px}
+.net.compact #net-title{font-size:13px}
+.net.compact #net-sub{font-size:11px}
+.link-btn{background:none;border:0;color:var(--accent);padding:0;font:inherit;cursor:pointer;text-decoration:underline}

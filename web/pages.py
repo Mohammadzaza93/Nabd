@@ -90,17 +90,26 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div><h1>نبض</h1><p>مراقبة الشبكة</p></div>
   </div>
   <div class="head-right">
-    <span id="conn" class="conn live">مباشر</span>
-    <span id="upd" class="muted"></span>
-    <button id="snmpchip" class="btn ghost snmp-chip" type="button" title="اضغط للاستعلام عن SNMP الآن">SNMP</button>
-    <button id="alertchip" class="btn ghost snmp-chip" type="button" title="مركز التنبيهات" aria-label="مركز التنبيهات"><svg class="i" aria-hidden="true"><use href="#i-alerts"/></svg><span id="alertchip-n">0</span></button>
-    <button id="netbtn" class="btn ghost" type="button" title="فحص الشبكة والاكتشاف" aria-label="الشبكة"><svg class="i" aria-hidden="true"><use href="#i-net"/></svg><span class="btn-label">الشبكة</span></button>
-    <button id="settingsbtn" class="btn ghost" type="button" title="الإعدادات والإشعارات" aria-label="الإعدادات"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">الإعدادات</span></button>
-    <button id="logoutbtn" class="btn ghost" type="button" title="تسجيل الخروج" aria-label="تسجيل الخروج" hidden><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg></button>
-    <button id="themebtn" class="btn ghost" type="button" title="الوضع الفاتح / الداكن" aria-label="تبديل المظهر"><svg class="i" aria-hidden="true"><use href="#i-theme"/></svg></button>
-    <button id="installbtn" class="btn ghost" type="button" title="تثبيت التطبيق على جهازك" aria-label="تثبيت التطبيق" hidden><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span class="btn-label">تثبيت</span></button>
-    <button id="pause" class="btn ghost" type="button" title="إيقاف التحديث مؤقتاً" aria-label="إيقاف التحديث"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg></button>
-    <button id="refresh" class="btn primary" type="button" aria-label="تحديث"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg><span class="btn-label">تحديث</span></button>
+    <div class="head-search" title="بحث (Ctrl+K)">
+      <svg class="i" aria-hidden="true"><use href="#i-info"/></svg>
+      <input id="global-q" type="search" placeholder="بحث بالاسم أو IP… (Ctrl+K)" aria-label="بحث سريع">
+      <kbd class="kbd">Ctrl K</kbd>
+    </div>
+    <div class="head-status">
+      <span id="conn" class="conn live">مباشر</span>
+      <span id="upd" class="muted"></span>
+      <button id="snmpchip" class="btn ghost snmp-chip" type="button" title="اضغط للاستعلام عن SNMP الآن">SNMP</button>
+      <button id="alertchip" class="btn ghost snmp-chip" type="button" title="مركز التنبيهات" aria-label="مركز التنبيهات"><svg class="i" aria-hidden="true"><use href="#i-alerts"/></svg><span id="alertchip-n">0</span></button>
+    </div>
+    <div class="head-actions">
+      <button id="netbtn" class="btn ghost" type="button" title="فحص الشبكة والاكتشاف" aria-label="الشبكة"><svg class="i" aria-hidden="true"><use href="#i-net"/></svg><span class="btn-label">الشبكة</span></button>
+      <button id="settingsbtn" class="btn ghost" type="button" title="الإعدادات والإشعارات" aria-label="الإعدادات"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">الإعدادات</span></button>
+      <button id="logoutbtn" class="btn ghost" type="button" title="تسجيل الخروج" aria-label="تسجيل الخروج" hidden><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg></button>
+      <button id="themebtn" class="btn ghost" type="button" title="الوضع الفاتح / الداكن" aria-label="تبديل المظهر"><svg class="i" aria-hidden="true"><use href="#i-theme"/></svg></button>
+      <button id="installbtn" class="btn ghost" type="button" title="تثبيت التطبيق على جهازك" aria-label="تثبيت التطبيق" hidden><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span class="btn-label">تثبيت</span></button>
+      <button id="pause" class="btn ghost" type="button" title="إيقاف التحديث مؤقتاً" aria-label="إيقاف التحديث"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg></button>
+      <button id="refresh" class="btn primary" type="button" aria-label="تحديث"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg><span class="btn-label">تحديث</span></button>
+    </div>
   </div>
 </header>
 <div class="wrap">
@@ -197,6 +206,13 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <button id="save-filter" class="btn mini" type="button">حفظ الفلتر</button>
   </div>
   <div id="saved-filters" class="saved-filters"></div>
+  <div class="quick-filters" id="quick-filters" aria-label="فلاتر سريعة">
+    <button type="button" class="qf active" data-qf="all">الكل</button>
+    <button type="button" class="qf" data-qf="down">متوقفة</button>
+    <button type="button" class="qf" data-qf="slow">بطيئة</button>
+    <button type="button" class="qf" data-qf="camera">كاميرات</button>
+    <button type="button" class="qf" data-qf="router">راوترات</button>
+  </div>
 
 
   <div class="scroll devices"><table>
