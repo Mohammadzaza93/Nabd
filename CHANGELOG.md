@@ -40,6 +40,9 @@
   `backend/services/diagnosis.py`، ومنطق مخزن الأجهزة/CSV (القراءة/الكتابة/
   التطبيع/CRUD) إلى `backend/services/device_store.py` مع إبقاء واجهات
   `nabd.py` كأغلفة رفيعة لتقليص الملف.
+- استخراج حلقة المراقبة/دورة الفحص (`send_group`/`cycle`/`monitor_loop`) إلى
+  `backend/services/orchestrator.py` مع إبقاء أغلفة `nabd.py` مرتبطة بنفس
+  التبعيات والسلوك.
 - إزالة كل الآثار الجانبية وقت الاستيراد من `nabd.py`: لم يعد `import nabd`
   يقرأ `config.yaml` ولا يفتح قاعدة البيانات ولا ينشئ تطبيق Flask ولا يشغّل
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`
