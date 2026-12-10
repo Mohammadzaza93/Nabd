@@ -255,6 +255,9 @@ def check_password_change():
     assert r.status_code == 400, r.get_json()
     r = admin.put("/api/settings", json={"dashboard": {"viewer_password": "new-viewer"}})
     assert r.status_code == 200 and r.get_json()["password_changed"], r.get_json()
+    saved = yaml.safe_load((TMP / "config.yaml").read_text(encoding="utf-8"))["dashboard"]
+    assert str(saved["viewer_password"]).startswith("pbkdf2_sha256$")
+    assert saved["viewer_password"] != "new-viewer"
     assert admin.get("/api/status").status_code == 401      # كل الجلسات انتهت
     assert login(VIEWER, ip="10.0.0.4")[1].status_code == 401
     assert login("new-viewer", ip="10.0.0.4")[1].get_json()["role"] == "viewer"

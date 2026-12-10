@@ -197,9 +197,15 @@ def _init_state():
     }
 
     DASH = CFG.get("dashboard") or {}
-    DASH_PW = os.environ.get("NABD_DASH_PASSWORD", "") or str(DASH.get("password") or "")
-    VIEWER_PW = os.environ.get("NABD_VIEWER_PASSWORD", "") or str(DASH.get("viewer_password") or "")
-    OPERATOR_PW = os.environ.get("NABD_OPERATOR_PASSWORD", "") or str(DASH.get("operator_password") or "")
+    DASH_PW = (os.environ.get("NABD_DASH_PASSWORD_HASH", "")
+               or os.environ.get("NABD_DASH_PASSWORD", "")
+               or str(DASH.get("password") or ""))
+    VIEWER_PW = (os.environ.get("NABD_VIEWER_PASSWORD_HASH", "")
+                 or os.environ.get("NABD_VIEWER_PASSWORD", "")
+                 or str(DASH.get("viewer_password") or ""))
+    OPERATOR_PW = (os.environ.get("NABD_OPERATOR_PASSWORD_HASH", "")
+                   or os.environ.get("NABD_OPERATOR_PASSWORD", "")
+                   or str(DASH.get("operator_password") or ""))
     MFA_SECRET = os.environ.get("NABD_MFA_SECRET", "") or str(DASH.get("mfa_secret") or "")
     BASIC_AUTH_ENABLED = bool(DASH.get("basic_auth_enabled", True))
     SESSIONS = auth.Sessions()
@@ -422,9 +428,15 @@ def apply_runtime_config(cfg):
     HB_HOUR = cfg["heartbeat_hour"]
     dash = cfg["dashboard"]
     old_passwords = (DASH_PW, VIEWER_PW, OPERATOR_PW)
-    DASH_PW = os.environ.get("NABD_DASH_PASSWORD", "") or str(dash.get("password") or "")
-    VIEWER_PW = os.environ.get("NABD_VIEWER_PASSWORD", "") or str(dash.get("viewer_password") or "")
-    OPERATOR_PW = os.environ.get("NABD_OPERATOR_PASSWORD", "") or str(dash.get("operator_password") or "")
+    DASH_PW = (os.environ.get("NABD_DASH_PASSWORD_HASH", "")
+               or os.environ.get("NABD_DASH_PASSWORD", "")
+               or str(dash.get("password") or ""))
+    VIEWER_PW = (os.environ.get("NABD_VIEWER_PASSWORD_HASH", "")
+                 or os.environ.get("NABD_VIEWER_PASSWORD", "")
+                 or str(dash.get("viewer_password") or ""))
+    OPERATOR_PW = (os.environ.get("NABD_OPERATOR_PASSWORD_HASH", "")
+                   or os.environ.get("NABD_OPERATOR_PASSWORD", "")
+                   or str(dash.get("operator_password") or ""))
     MFA_SECRET = os.environ.get("NABD_MFA_SECRET", "") or str(dash.get("mfa_secret") or "")
     BASIC_AUTH_ENABLED = bool(dash.get("basic_auth_enabled", True))
     if (DASH_PW, VIEWER_PW, OPERATOR_PW) != old_passwords:
@@ -493,7 +505,8 @@ def _migrate_password_hash(role, password):
     """
     global DASH_PW, VIEWER_PW, OPERATOR_PW
     field = _PASSWORD_FIELDS.get(role)
-    if not field or os.environ.get(_PASSWORD_ENV.get(role, "")):
+    env = _PASSWORD_ENV.get(role, "")
+    if not field or os.environ.get(env) or os.environ.get(env + "_HASH"):
         return False
     with CFG_LOCK:
         stored = str((CFG.get("dashboard") or {}).get(field) or "")

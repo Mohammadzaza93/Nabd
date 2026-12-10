@@ -113,13 +113,25 @@ class ResultPublisher:
             self._thread.start()
             return True
 
-    def stop(self, timeout: float = 5.0) -> bool:
-        """يوقف الـ worker. يعيد True إذا توقف خلال المهلة."""
+    def stop(self, timeout: float = 5.0, flush: bool = True) -> bool:
+        """يوقف الـ worker. يعيد True إذا توقف خلال المهلة.
+
+        عند التوقف الناجح يفرّغ ما بقي في الطابور حتى لا تضيع آخر النتائج.
+        """
         self._stop.set()
         thread = self._thread
         if thread:
             thread.join(timeout=timeout)
-        return not (thread and thread.is_alive())
+        stopped = not (thread and thread.is_alive())
+        if stopped and flush:
+            # worker قد يكون أخذ دفعة ثم خرج؛ نفرّغ المتبقي بشكل متزامن.
+            for _ in range(100000):
+                if not self.pending():
+                    break
+                self.drain()
+            else:
+                self.log.warning("Result queue not empty after stop flush")
+        return stopped
 
     def _run(self) -> None:
         while not self._stop.is_set():
