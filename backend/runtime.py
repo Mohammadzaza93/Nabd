@@ -53,6 +53,7 @@ class AppRuntime:
         self.base = Path(base) if base is not None else Path(".")
         self.cfg = cfg or {}
         self.paths = paths
+        self.devs = {}
 
         # DB / metrics
         self.db = None
@@ -104,6 +105,22 @@ class AppRuntime:
         """يهيّئ FailureTracker مع قاعدة البيانات لحفظ الحالة بين التشغيلات."""
         self.ping_tracker = FailureTracker(threshold, self.db)
         return self.ping_tracker
+
+    def get_cfg(self):
+        return self.cfg
+
+    def get_devs(self):
+        return self.devs
+
+    def bind_core_state(self, *, cfg=None, devs=None, escalation_state=None):
+        """Bind core mutable state objects (batch 2 coupling reduction)."""
+        if cfg is not None:
+            self.cfg = cfg
+        if devs is not None:
+            self.devs = devs
+        if escalation_state is not None:
+            self.escalation_state = escalation_state
+        return self
 
     def close(self):
         """يغلق DB إن دعم close()."""

@@ -52,6 +52,8 @@
 - تقليص ازدواج حالة التشغيل (دفعة AppRuntime 1): ربط globals الأساسية
   (sessions/auth/locks/queues/SNMP state) بكائن `RUNTIME` كمصدر وحيد مع اختبار
   هوية.
+- تقليص ازدواج حالة التشغيل (دفعة AppRuntime 2): توحيد مالكي `CFG`/`DEVS`/
+  `ESCALATION_STATE` عبر `RUNTIME.bind_core_state()` مع accessors واختبارات هوية.
 - إزالة كل الآثار الجانبية وقت الاستيراد من `nabd.py`: لم يعد `import nabd`
   يقرأ `config.yaml` ولا يفتح قاعدة البيانات ولا ينشئ تطبيق Flask ولا يشغّل
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`

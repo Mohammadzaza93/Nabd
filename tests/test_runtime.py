@@ -132,5 +132,21 @@ def test_close_without_db_or_close_is_noop(tmp_path):
     rt.close()
 
 
+def test_bind_core_state_and_accessors(tmp_path):
+    rt = AppRuntime(tmp_path, {"a": 1})
+    cfg = {"b": 2}
+    devs = {"x": {"name": "x"}}
+    esc = {"down": {"count": 1}}
+    out = rt.bind_core_state(cfg=cfg, devs=devs, escalation_state=esc)
+    assert out is rt
+    assert rt.get_cfg() is cfg
+    assert rt.get_devs() is devs
+    assert rt.escalation_state is esc
+    # partial bind keeps existing
+    rt.bind_core_state(devs={"y": {}})
+    assert rt.get_cfg() is cfg
+    assert rt.get_devs() == {"y": {}}
+
+
 if __name__ == "__main__":
     print("Run with: python -m pytest tests/test_runtime.py")
