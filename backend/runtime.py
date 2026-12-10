@@ -82,6 +82,16 @@ class AppRuntime:
         self.token_roles = {}
         self.last_ros_wifi = {"at": 0.0}
 
+        # Rebound scalar config state (batch 5 mirror; globals remain for compat)
+        self.interval = 10
+        self.thresh = 3
+        self.workers = 100
+        self.probe_timeout = 3.0
+        self.tg_on = False
+        self.token = ""
+        self.chats = []
+        self.snmp_on = True
+
         # Sessions / auth
         self.sessions = auth.Sessions()
         self.auth_fails = {}
@@ -129,6 +139,31 @@ class AppRuntime:
 
     def get_devs(self):
         return self.devs
+
+    def sync_scalars(self, **kwargs):
+        """Mirror rebound scalar globals into runtime (batch 5)."""
+        for k, v in kwargs.items():
+            if hasattr(self, k):
+                setattr(self, k, v)
+        return self
+
+    def get_interval(self):
+        return self.interval
+
+    def get_thresh(self):
+        return self.thresh
+
+    def get_workers(self):
+        return self.workers
+
+    def get_probe_timeout(self):
+        return self.probe_timeout
+
+    def get_tg_on(self):
+        return self.tg_on
+
+    def get_snmp_on(self):
+        return self.snmp_on
 
     def bind_core_state(self, *, cfg=None, devs=None, escalation_state=None,
                         notif=None, escalation_policies=None, notif_templates=None,

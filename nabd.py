@@ -319,6 +319,9 @@ def _init_state():
     NOTIF = RUNTIME.notif
     ESCALATION_POLICIES = RUNTIME.escalation_policies
     NOTIF_TEMPLATES = RUNTIME.notif_templates
+    RUNTIME.sync_scalars(interval=INTERVAL, thresh=THRESH, workers=WORKERS,
+                         probe_timeout=PROBE_TIMEOUT, tg_on=TG_ON, token=TOKEN,
+                         chats=list(CHATS), snmp_on=SNMP_ON)
     EMAIL_MAX_QUEUE = 200
     WEBHOOK = dict(CFG.get("webhook") or {})
     HOOK_MAX_QUEUE = 200
@@ -487,6 +490,9 @@ def apply_runtime_config(cfg):
     if RUNTIME is not None:
         RUNTIME.cfg = CFG
         RUNTIME.notif = NOTIF
+        RUNTIME.sync_scalars(interval=INTERVAL, thresh=THRESH, workers=WORKERS,
+                             probe_timeout=PROBE_TIMEOUT, tg_on=TG_ON, token=TOKEN,
+                             chats=list(CHATS), snmp_on=SNMP_ON)
 
 
 def config_for_save():
