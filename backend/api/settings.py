@@ -234,7 +234,6 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
         # لذلك تُقارن عبر verify_password لا بالمطابقة الحرفية.
         admin_pw = os.environ.get("NABD_DASH_PASSWORD", "") or password or stored_admin
         viewer_pw = viewer or stored_viewer
-        operator_pw = operator or stored_operator
         if viewer and not admin_pw:
             return jsonify({"ok": False, "error": "عيّن كلمة مرور المدير قبل كلمة مرور المشاهد"}), 400
         if operator and not admin_pw:
