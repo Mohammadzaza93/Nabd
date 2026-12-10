@@ -64,6 +64,7 @@ try:
     from backend.core.diagnosis import diagnose, root_cause
     from backend.core import auth
     from backend.runtime import AppRuntime
+    from backend.services.notifications import NotificationService
     from backend.storage.retention import RetentionPolicy
     from backend.storage.time_series import SampleStore
     from collector.publisher import ResultPublisher
@@ -89,6 +90,7 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     from backend.core.diagnosis import diagnose, root_cause
     from backend.core import auth
     from backend.runtime import AppRuntime
+    from backend.services.notifications import NotificationService
     from backend.storage.retention import RetentionPolicy
     from backend.storage.time_series import SampleStore
     from collector.publisher import ResultPublisher
@@ -327,6 +329,40 @@ def _init_state():
     LAST_SAMPLE = 0.0
     MAINT_LOCK = threading.RLock()
 
+    # خدمة الإشعارات: منطق النقل في backend/services/notifications.py،
+    # وتُحقن الإعدادات المتغيّرة كـ getters لتبقى قابلة لإعادة الربط.
+    global NOTIFICATIONS, notify, tg_send, tg_worker, email_send, email_worker
+    global webhook_send, chat_send, webhook_worker, email_ready, webhook_ready
+    global webhook_on, chat_kinds_on
+    NOTIFICATIONS = NotificationService(
+        log=log, now_str=now_str, to_int=to_int, notif_on=notif_on,
+        get_version=lambda: VERSION,
+        get_email=lambda: EMAIL,
+        get_webhook=lambda: WEBHOOK,
+        get_policies=lambda: ESCALATION_POLICIES,
+        get_templates=lambda: NOTIF_TEMPLATES,
+        get_escalation_state=lambda: ESCALATION_STATE,
+        escalation_lock=ESC_LOCK,
+        get_tg_on=lambda: TG_ON, get_token=lambda: TOKEN,
+        get_chats=lambda: CHATS,
+        emailq=EMAILQ, hookq=HOOKQ, outq=OUTQ,
+        email_max_queue=EMAIL_MAX_QUEUE, hook_max_queue=HOOK_MAX_QUEUE,
+        tg_max_queue=TG_MAX_QUEUE, tg_max_pending=TG_MAX_PENDING,
+        tg_session=_tg_session, hook_session=_hook_session,
+    )
+    notify = NOTIFICATIONS.notify
+    tg_send = NOTIFICATIONS.tg_send
+    tg_worker = NOTIFICATIONS.tg_worker
+    email_send = NOTIFICATIONS.email_send
+    email_worker = NOTIFICATIONS.email_worker
+    webhook_send = NOTIFICATIONS.webhook_send
+    chat_send = NOTIFICATIONS.chat_send
+    webhook_worker = NOTIFICATIONS.webhook_worker
+    email_ready = NOTIFICATIONS.email_ready
+    webhook_ready = NOTIFICATIONS.webhook_ready
+    webhook_on = NOTIFICATIONS.webhook_on
+    chat_kinds_on = NOTIFICATIONS.chat_kinds_on
+
     _STATE_READY = True
 
 
@@ -445,6 +481,8 @@ def bump_status():
         STATUS_REV += 1
         STATUS_COND.notify_all()
 OUTQ = queue.Queue()
+_tg_session = requests.Session()
+_hook_session = requests.Session()
 STARTED_AT = time.time()
 RTT_RE = re.compile(r"[=<]\s*(\d+(?:[.,]\d+)?)\s*ms", re.I)
 TG_MAX_QUEUE = 500
@@ -1652,331 +1690,6 @@ def track_snmp_changes(dev, previous, uptime, interfaces, now):
                  "advice": ["فعّل المنفذ من إعدادات الجهاز"] if disabled else
                            ["تحقق من الكابل ومن الجهاز المتصل بالمنفذ"]},
                 item=port)
-
-
-# ---------------------------------------------------------------- تيليجرام
-def email_ready():
-    em = EMAIL or {}
-    return bool(em.get("enabled") and em.get("host") and em.get("to"))
-
-
-def webhook_ready():
-    wh = WEBHOOK or {}
-    url = str(wh.get("url") or "").strip()
-    return bool(wh.get("enabled") and url.startswith(("http://", "https://")))
-
-
-def webhook_on(kind):
-    if not webhook_ready():
-        return False
-    kinds = (WEBHOOK or {}).get("kinds") or []
-    return not kinds or not kind or kind in kinds
-
-
-def chat_kinds_on(kind):
-    """هل يُرسل هذا النوع إلى Slack/Teams؟ يتبع نفس قائمة الأنواع."""
-    kinds = (WEBHOOK or {}).get("kinds") or []
-    return not kinds or not kind or kind in kinds
-
-
-def _fill_template(tpl, values):
-    """يستبدل {key} بالقيم المعروفة فقط، ويترك غير المعروف كما هو."""
-    def sub(m):
-        return str(values.get(m.group(1), m.group(0)))
-    return re.sub(r"\{(\w+)\}", sub, tpl)
-
-
-def _escalated_notify(text, kind):
-    """يطبّق سياسة التصعيد بعد تكرار تنبيهات غير مستلمة.
-
-    يعيد (نص, نوع) الواجب إرسالهما، ولا يرفع استثناءاً أبداً: عند أي خطأ
-    يعيد التنبيه الأصلي كما هو حتى لا تتعطل دورة المراقبة.
-    """
-    try:
-        policy = ESCALATION_POLICIES.get(kind) or ESCALATION_POLICIES["default"]
-        interval = max(1, int(policy["interval_minutes"])) * 60
-        now = time.time()
-        with ESC_LOCK:
-            st = ESCALATION_STATE.get(kind)
-            if not st or now - st["first"] > interval * (policy["retries"] + 2):
-                ESCALATION_STATE[kind] = {"first": now, "last": now,
-                                          "count": 1, "fallback": False}
-                return text, kind
-            st["count"] += 1
-            if now - st["last"] < interval:
-                return text, kind
-            st["last"] = now
-            if not st["fallback"] and st["count"] > policy["retries"]:
-                st["fallback"] = True
-                fb = policy["fallback_kind"]
-                short = (NOTIF_TEMPLATES.get(kind) or NOTIF_TEMPLATES["default"])[0]
-                head = _fill_template(short, {
-                    "first": text.splitlines()[0] if text else "",
-                    "kind": kind, "time": now_str()})
-                return ("⬆️ تصعيد: التنبيه التالي لم يُستلم\n" + head + "\n\n" + text,
-                        fb)
-        return text, kind
-    except Exception:
-        return text, kind
-
-
-def notify(text, kind=None, escalate=True):
-    """يرسل التنبيه عبر القنوات مع تطبيق سياسة التصعيد عند الحاجة."""
-    text = str(text)
-    log("إشعار: " + text.replace("\n", " | "))
-    if kind and not notif_on(kind):
-        return
-    final_text, send_kind = text, kind
-    if escalate and kind:
-        final_text, send_kind = _escalated_notify(text, kind)
-    if email_ready():
-        try:
-            while EMAILQ.qsize() >= EMAIL_MAX_QUEUE:
-                EMAILQ.get_nowait()
-        except Exception:
-            pass
-        EMAILQ.put(final_text)
-    if webhook_on(send_kind):
-        try:
-            while HOOKQ.qsize() >= HOOK_MAX_QUEUE:
-                HOOKQ.get_nowait()
-        except Exception:
-            pass
-        HOOKQ.put((final_text, send_kind or "info", "webhook"))
-    if chat_kinds_on(send_kind):
-        for channel in ("slack", "teams"):
-            if not (WEBHOOK or {}).get(channel + "_url"):
-                continue
-            try:
-                while HOOKQ.qsize() >= HOOK_MAX_QUEUE:
-                    HOOKQ.get_nowait()
-            except Exception:
-                pass
-            HOOKQ.put((final_text, send_kind or "info", channel))
-    if not TG_ON:
-        return
-    try:
-        while OUTQ.qsize() >= TG_MAX_QUEUE:
-            OUTQ.get_nowait()
-    except Exception:
-        pass
-    OUTQ.put(final_text)
-
-
-_tg_session = requests.Session()
-
-
-def tg_send(chat, text):
-    """ترجع "ok" عند النجاح، "drop" عند خطأ دائم، و"retry" عند خطأ مؤقت."""
-    try:
-        r = _tg_session.post(
-            f"https://api.telegram.org/bot{TOKEN}/sendMessage",
-            data={
-                "chat_id": chat,
-                "text": text[:3900],
-                "disable_web_page_preview": "true",
-            },
-            timeout=15,
-        )
-    except Exception:
-        return "retry"  # غالباً الإنترنت مقطوع: تبقى الرسالة بالانتظار وتُرسل عند العودة
-    if r.ok:
-        return "ok"
-    if r.status_code in (400, 403):
-        log(f"تيليجرام رفض المحادثة {chat}: {r.status_code} {r.text[:120]}")
-        return "drop"  # خطأ دائم: لا فائدة من إعادة المحاولة
-    log(f"تيليجرام: {r.status_code} {r.text[:120]}")
-    return "retry"
-
-
-def tg_worker():
-    pending = deque()  # عناصرها [نص, مجموعة المحادثات المتبقية]
-    backoff = 5
-    while True:
-        try:
-            while True:
-                pending.append([OUTQ.get_nowait(), set(CHATS)])
-        except queue.Empty:
-            pass
-        while len(pending) > TG_MAX_PENDING:
-            pending.popleft()
-        if not pending:
-            time.sleep(1)
-            continue
-        item = pending[0]
-        for chat in list(item[1]):
-            if tg_send(chat, item[0]) != "retry":
-                item[1].discard(chat)
-        if not item[1]:
-            pending.popleft()
-            backoff = 5
-        else:
-            time.sleep(backoff)
-            backoff = min(300, backoff * 2)
-
-
-# ---------------------------------------------------------------- البريد
-def email_send(subject, text):
-    """يرسل رسالة بريد واحدة. يعيد None عند النجاح أو نص الخطأ."""
-    em = dict(EMAIL or {})
-    host = str(em.get("host") or "").strip()
-    to = list(em.get("to") or [])
-    if not host or not to:
-        return "لم يُضبط خادم البريد أو المستلمون"
-    sender = str(em.get("from") or em.get("user") or "").strip()
-    if not sender:
-        return "لم يُحدد مرسل البريد (from)"
-    password = os.environ.get("NABD_SMTP_PASSWORD", "") or str(em.get("password") or "")
-    msg = EmailMessage()
-    msg["Subject"] = str(subject)[:180]
-    msg["From"] = sender
-    msg["To"] = ", ".join(to)
-    msg.set_content(str(text))
-    port = to_int(em.get("port"), 587) or 587
-    context = ssl.create_default_context()
-    try:
-        if em.get("ssl"):
-            server = smtplib.SMTP_SSL(host, port, timeout=25, context=context)
-        else:
-            server = smtplib.SMTP(host, port, timeout=25)
-        with server:
-            server.ehlo()
-            if em.get("tls") and not em.get("ssl"):
-                server.starttls(context=context)
-                server.ehlo()
-            if em.get("user"):
-                server.login(em["user"], password)
-            server.send_message(msg)
-        return None
-    except Exception as e:
-        return str(e)
-
-
-def email_worker():
-    pending = deque()  # [نص, محاولات]
-    while True:
-        try:
-            while True:
-                pending.append([EMAILQ.get_nowait(), 0])
-        except queue.Empty:
-            pass
-        while len(pending) > EMAIL_MAX_QUEUE:
-            pending.popleft()
-        if not pending:
-            time.sleep(1)
-            continue
-        text, tries = pending[0]
-        first = next((ln for ln in str(text).splitlines() if ln.strip()), "تنبيه نبض")
-        err = email_send("نبض — " + first[:120], text)
-        if err is None:
-            pending.popleft()
-            continue
-        tries += 1
-        pending[0][1] = tries
-        if tries >= 3:
-            log(f"تعذر إرسال البريد بعد 3 محاولات: {err}")
-            pending.popleft()
-        else:
-            time.sleep(min(120, 15 * tries))
-
-
-# ---------------------------------------------------------------- Webhook
-_hook_session = requests.Session()
-
-
-def webhook_send(text, kind="info", url=None, secret=None):
-    """يرسل حدثاً JSON إلى Webhook. يعيد ok/drop/retry أو نص الخطأ للاختبار."""
-    wh = WEBHOOK or {}
-    url = str(url if url is not None else wh.get("url") or "").strip()
-    if not url.startswith(("http://", "https://")) or len(url) > 2000:
-        return "رابط Webhook غير صالح (يجب أن يبدأ بـ http:// أو https://)"
-    secret = str(secret if secret is not None else wh.get("secret") or "")
-    payload = {
-        "source": "nabd",
-        "version": VERSION,
-        "kind": str(kind or "info")[:64],
-        "title": str(text).splitlines()[0][:180] if str(text).splitlines() else "نبض",
-        "text": str(text)[:8000],
-        "timestamp": time.time(),
-        "time": now_str(),
-    }
-    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    headers = {
-        "Content-Type": "application/json; charset=utf-8",
-        "User-Agent": "Nabd/" + str(VERSION),
-        "X-Nabd-Source": "nabd",
-        "X-Nabd-Event": payload["kind"],
-    }
-    if secret:
-        headers["X-Nabd-Signature"] = "sha256=" + hmac.new(
-            secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
-    try:
-        r = _hook_session.post(url, data=body, headers=headers, timeout=12)
-    except Exception as e:
-        return "retry"  # انقطاع شبكة مؤقت: تبقى الرسالة في الانتظار
-    if 200 <= r.status_code < 300:
-        return "ok"
-    if r.status_code in (408, 429) or r.status_code >= 500:
-        return f"retry ({r.status_code})"
-    return f"drop ({r.status_code})"
-
-
-def chat_send(text, channel="slack", url=None):
-    """يرسل نصاً إلى Slack أو Teams Incoming Webhook. يعيد ok/drop/retry."""
-    wh = WEBHOOK or {}
-    if channel == "slack":
-        url = str(url if url is not None else wh.get("slack_url") or "").strip()
-        payload = {"text": str(text)[:3900]}
-    else:
-        url = str(url if url is not None else wh.get("teams_url") or "").strip()
-        first = (str(text).splitlines() or ["نبض"])[0][:120]
-        payload = {"@type": "MessageCard",
-                   "@context": "https://schema.org/extensions",
-                   "summary": first, "themeColor": "D62222",
-                   "text": str(text)[:3900].replace("\n", "\n\n")}
-    if not url.startswith(("http://", "https://")) or len(url) > 2000:
-        return "drop (رابط غير مضبوط)"
-    try:
-        r = _hook_session.post(url, json=payload, timeout=12)
-    except Exception:
-        return "retry"
-    if 200 <= r.status_code < 300:
-        return "ok"
-    if r.status_code in (408, 429) or r.status_code >= 500:
-        return f"retry ({r.status_code})"
-    return f"drop ({r.status_code})"
-
-
-def webhook_worker():
-    pending = deque()  # [نص, نوع, قناة, محاولات]
-    while True:
-        try:
-            while True:
-                item = HOOKQ.get_nowait()
-                text, kind, channel = (item if len(item) == 3 else (item[0], item[1], "webhook"))
-                pending.append([text, kind, channel, 0])
-        except queue.Empty:
-            pass
-        while len(pending) > HOOK_MAX_QUEUE:
-            pending.popleft()
-        if not pending:
-            time.sleep(1)
-            continue
-        text, kind, channel, tries = pending[0]
-        result = (webhook_send(text, kind) if channel == "webhook"
-                  else chat_send(text, channel))
-        if result == "ok" or result.startswith("drop"):
-            pending.popleft()
-            if result.startswith("drop"):
-                log(f"{channel} رفض الإرسال: {result}")
-            continue
-        tries += 1
-        pending[0][3] = tries
-        if tries >= 3:
-            log(f"تعذر إرسال {channel} بعد 3 محاولات: {result}")
-            pending.popleft()
-        else:
-            time.sleep(min(60, 10 * tries))
 
 
 # ---------------------------------------------------------------- دورة الفحص
@@ -4803,6 +4516,13 @@ def main():
 # أسماء الحالة التي تُنتجها bootstrap(). الوصول إليها قبل التهيئة يشغّلها تلقائياً
 # للحفاظ على توافق ``import nabd; nabd.app`` وتحميل الوحدات القديمة.
 _LAZY_NAMES = frozenset(['AUTH_BLOCK_SECONDS', 'AUTH_FAILS', 'AUTH_FAIL_LOCK', 'AUTH_MAX_FAILS', 'AUTH_WINDOW_SECONDS', 'CFG', 'CFG_LOCK', 'CHATS', 'COLLECTOR_PUBLISHER', 'COLLECTOR_SERVICE', 'DASH', 'DASH_HOST', 'DASH_PORT', 'DASH_PW', 'DBM', 'DISC', 'DISCOVER_LOCK', 'DISC_ON', 'EMAIL', 'EMAILQ', 'EMAIL_MAX_QUEUE', 'ESCALATION_POLICIES', 'ESCALATION_STATE', 'ESC_LOCK', 'EVENTS_KEEP_DAYS', 'HB_HOUR', 'HOOKQ', 'HOOK_MAX_QUEUE', 'INTERVAL', 'LAST_SAMPLE', 'LIVE_SECONDS', 'MAINT_LOCK', 'METRICS', 'METRICS_KEEP_DAYS', 'METRICS_ON', 'METRICS_ROLLUP_KEEP_DAYS', 'METRICS_ROLLUP_ON', 'METRICS_STEP', 'MFA_SECRET', 'NOTIF', 'NOTIF_TEMPLATES', 'OPERATOR_PW', 'PING_INTERVAL', 'PING_SAMPLES', 'PING_TIMEOUT', 'PING_TRACKER', 'PROBE_DNS', 'PROBE_HTTP', 'PROBE_PING', 'PROBE_TCP', 'PROBE_TIMEOUT', 'PROMETHEUS_METRICS', 'RETENTION', 'RUNTIME', 'SAMPLE_STORE', 'SCAN', 'SCAN_LOCK', 'SCAN_STATE', 'SESSIONS', 'SNMP', 'SNMP_ALERTS', 'SNMP_HISTORY', 'SNMP_KINDS', 'SNMP_LOCK', 'SNMP_ON', 'SNMP_POLL_LOCK', 'SNMP_POLL_STATE', 'SNMP_PREV', 'SNMP_STATE', 'TG', 'TG_ON', 'THRESH', 'THRESHOLDS_DEFAULTS', 'TLS_CERT', 'TLS_KEY', 'TOKEN', 'TOKEN_OK', 'VIEWER_PW', 'WEBHOOK', 'WEBHOOK_RETRY_BASE_DELAY', 'WEBHOOK_RETRY_MAX', 'WORKERS', '_DR', '_V3', '_env', '_key', 'app'])
+
+
+_LAZY_NAMES = _LAZY_NAMES | frozenset({
+    'NOTIFICATIONS', 'notify', 'tg_send', 'tg_worker', 'email_send',
+    'email_worker', 'webhook_send', 'chat_send', 'webhook_worker',
+    'email_ready', 'webhook_ready', 'webhook_on', 'chat_kinds_on',
+})
 
 
 def __getattr__(name):
