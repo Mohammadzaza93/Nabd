@@ -105,6 +105,16 @@ class AppRuntime:
         self.ping_timeout = 1.0
         self.metrics_rollup_on = True
         self.metrics_rollup_keep_days = 90
+        # Sensitive/private config mirror (batch 15; in-memory only)
+        self.disc_on = False
+        self.auth_max_fails = 6
+        self.auth_block_seconds = 300
+        self.dash_pw = ""
+        self.viewer_pw = ""
+        self.operator_pw = ""
+        self.mfa_secret = ""
+        self.tls_cert = ""
+        self.tls_key = ""
 
         # Sessions / auth
         self.sessions = auth.Sessions()
@@ -220,6 +230,30 @@ class AppRuntime:
 
     def get_metrics_rollup_keep_days(self):
         return self.metrics_rollup_keep_days
+
+    def get_disc_on(self):
+        return self.disc_on
+
+    def get_auth_max_fails(self):
+        return self.auth_max_fails
+
+    def get_auth_block_seconds(self):
+        return self.auth_block_seconds
+
+    def get_dash_pw(self):
+        return self.dash_pw
+
+    def get_viewer_pw(self):
+        return self.viewer_pw
+
+    def get_operator_pw(self):
+        return self.operator_pw
+
+    def get_mfa_secret(self):
+        return self.mfa_secret
+
+    def get_tls_active(self):
+        return bool(self.tls_cert and self.tls_key)
 
     def bind_core_state(self, *, cfg=None, devs=None, escalation_state=None,
                         notif=None, escalation_policies=None, notif_templates=None,

@@ -348,7 +348,11 @@ def _init_state():
                          ping_samples=PING_SAMPLES, ping_interval=PING_INTERVAL,
                          ping_timeout=PING_TIMEOUT,
                          metrics_rollup_on=METRICS_ROLLUP_ON,
-                         metrics_rollup_keep_days=METRICS_ROLLUP_KEEP_DAYS)
+                         metrics_rollup_keep_days=METRICS_ROLLUP_KEEP_DAYS,
+                         disc_on=DISC_ON, auth_max_fails=AUTH_MAX_FAILS,
+                         auth_block_seconds=AUTH_BLOCK_SECONDS,
+                         dash_pw=DASH_PW, viewer_pw=VIEWER_PW, operator_pw=OPERATOR_PW,
+                         mfa_secret=MFA_SECRET, tls_cert=TLS_CERT, tls_key=TLS_KEY)
 
     # خدمة الإشعارات: منطق النقل في backend/services/notifications.py،
     # وتُحقن الإعدادات المتغيّرة كـ getters لتبقى قابلة لإعادة الربط.
@@ -512,7 +516,11 @@ def apply_runtime_config(cfg):
                              ping_samples=PING_SAMPLES, ping_interval=PING_INTERVAL,
                              ping_timeout=PING_TIMEOUT,
                              metrics_rollup_on=METRICS_ROLLUP_ON,
-                             metrics_rollup_keep_days=METRICS_ROLLUP_KEEP_DAYS)
+                             metrics_rollup_keep_days=METRICS_ROLLUP_KEEP_DAYS,
+                             disc_on=DISC_ON, auth_max_fails=AUTH_MAX_FAILS,
+                             auth_block_seconds=AUTH_BLOCK_SECONDS,
+                             dash_pw=DASH_PW, viewer_pw=VIEWER_PW, operator_pw=OPERATOR_PW,
+                             mfa_secret=MFA_SECRET, tls_cert=TLS_CERT, tls_key=TLS_KEY)
 
 
 def config_for_save():
@@ -1883,11 +1891,11 @@ def _register_nabd_blueprints(app, runtime=None):
         collector_payload=collector_payload,
         get_interval=lambda: RUNTIME.get_interval(), get_live_seconds=lambda: RUNTIME.get_live_seconds(),
         get_workers=lambda: RUNTIME.get_workers(), get_snmp_on=lambda: RUNTIME.get_snmp_on(),
-        get_dash_pw=lambda: DASH_PW, get_ping_tracker=lambda: PING_TRACKER,
+        get_dash_pw=lambda: RUNTIME.get_dash_pw(), get_ping_tracker=lambda: PING_TRACKER,
         page=lambda: PAGE, get_publisher=lambda: COLLECTOR_PUBLISHER,
         get_basic_auth_enabled=lambda: RUNTIME.get_basic_auth_enabled(),
-        get_tls_active=lambda: bool(TLS_CERT and TLS_KEY),
-        get_mfa_secret=lambda: MFA_SECRET,
+        get_tls_active=lambda: RUNTIME.get_tls_active(),
+        get_mfa_secret=lambda: RUNTIME.get_mfa_secret(),
         mfa_secret_from_env=lambda: bool(os.environ.get("NABD_MFA_SECRET")))
 
     register_auth_routes(
@@ -1899,8 +1907,8 @@ def _register_nabd_blueprints(app, runtime=None):
         totp_verify=totp_verify, apply_runtime_config=apply_runtime_config,
         save_config_file=save_config_file,
         migrate_password=_migrate_password_hash,
-        get_dash_pw=lambda: DASH_PW, get_viewer_pw=lambda: VIEWER_PW,
-        get_operator_pw=lambda: OPERATOR_PW, get_mfa_secret=lambda: MFA_SECRET,
+        get_dash_pw=lambda: RUNTIME.get_dash_pw(), get_viewer_pw=lambda: RUNTIME.get_viewer_pw(),
+        get_operator_pw=lambda: RUNTIME.get_operator_pw(), get_mfa_secret=lambda: RUNTIME.get_mfa_secret(),
         log=log)
 
     register_events(app, db_exec=db_exec, log=log, _write_guard=_write_guard,
@@ -1925,7 +1933,7 @@ def _register_nabd_blueprints(app, runtime=None):
                   bump_status=bump_status, _discover_missing=_discover_missing,
                   run_discovery=lambda *a, **k: run_discovery(*a, **k),
                   SCAN_LOCK=SCAN_LOCK, SCAN_STATE=SCAN_STATE,
-                  DISCOVER_LOCK=DISCOVER_LOCK, get_disc_on=lambda: DISC_ON)
+                  DISCOVER_LOCK=DISCOVER_LOCK, get_disc_on=lambda: RUNTIME.get_disc_on())
 
     register_snmp(app, DEVS=DEVS, LOCK=LOCK, RUNTIME=RUNTIME, SYS_OIDS=SYS_OIDS,
                   SAMPLE_RANGES=SAMPLE_RANGES, db_exec=db_exec, log=log,
@@ -1949,15 +1957,15 @@ def _register_nabd_blueprints(app, runtime=None):
         _effective_subnets=lambda *a, **k: _effective_subnets(*a, **k),
         subnet_prefix=lambda *a, **k: subnet_prefix(*a, **k),
         _valid_subnet=lambda *a, **k: _valid_subnet(*a, **k),
-        get_auth_block_seconds=lambda: AUTH_BLOCK_SECONDS,
-        get_auth_max_fails=lambda: AUTH_MAX_FAILS,
+        get_auth_block_seconds=lambda: RUNTIME.get_auth_block_seconds(),
+        get_auth_max_fails=lambda: RUNTIME.get_auth_max_fails(),
         get_chats=lambda: RUNTIME.chats, get_dash_host=lambda: RUNTIME.get_dash_host(),
-        get_dash_port=lambda: RUNTIME.get_dash_port(), get_dash_pw=lambda: DASH_PW,
-        get_disc_on=lambda: DISC_ON,
+        get_dash_port=lambda: RUNTIME.get_dash_port(), get_dash_pw=lambda: RUNTIME.get_dash_pw(),
+        get_disc_on=lambda: RUNTIME.get_disc_on(),
         get_events_keep_days=lambda: RUNTIME.get_events_keep_days(),
         get_hb_hour=lambda: RUNTIME.get_hb_hour(), get_interval=lambda: RUNTIME.get_interval(),
         get_live_seconds=lambda: RUNTIME.get_live_seconds(),
-        get_mfa_secret=lambda: MFA_SECRET,
+        get_mfa_secret=lambda: RUNTIME.get_mfa_secret(),
         get_operator_pw=lambda: OPERATOR_PW,
         get_probe_timeout=lambda: RUNTIME.get_probe_timeout(),
         get_tg_on=lambda: RUNTIME.get_tg_on(), get_thresh=lambda: RUNTIME.get_thresh(),
@@ -2900,9 +2908,11 @@ def cmd_check():
     tg_on = RUNTIME.get_tg_on() if RUNTIME is not None else TG_ON
     chats = RUNTIME.chats if RUNTIME is not None else CHATS
     snmp_on = RUNTIME.get_snmp_on() if RUNTIME is not None else SNMP_ON
+    disc_on = RUNTIME.get_disc_on() if RUNTIME is not None else DISC_ON
+    dash_pw_set = bool(RUNTIME.get_dash_pw() if RUNTIME is not None else DASH_PW)
     print(f"  تيليجرام: {'مفعّل (' + str(len(chats)) + ' محادثة)' if tg_on else 'غير مفعّل'}")
-    print(f"  كلمة مرور اللوحة: {'مفعّلة' if DASH_PW else 'غير مفعّلة (تحذير)'}")
-    print(f"  الاكتشاف من الراوتر: {'مفعّل' if DISC_ON else 'غير مفعّل'}")
+    print(f"  كلمة مرور اللوحة: {'مفعّلة' if dash_pw_set else 'غير مفعّلة (تحذير)'}")
+    print(f"  الاكتشاف من الراوتر: {'مفعّل' if disc_on else 'غير مفعّل'}")
     print(f"  SNMP: {'مفعّل' if snmp_on else 'غير مفعّل'} | المجتمع: {SNMP.get('community', 'public')} | "
           f"كل {SNMP.get('poll_seconds', 60)} ثانية")
     print(f"  البريد: {'مفعّل' if email_ready() else 'غير مفعّل'}")

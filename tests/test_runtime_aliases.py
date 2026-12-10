@@ -83,3 +83,12 @@ def test_nabd_core_state_aliases_runtime():
     assert r.get_ping_timeout() == nabd.PING_TIMEOUT
     assert r.get_metrics_rollup_on() == nabd.METRICS_ROLLUP_ON
     assert r.get_metrics_rollup_keep_days() == nabd.METRICS_ROLLUP_KEEP_DAYS
+    # batch 15: sensitive/private mirror (values compared in-memory only)
+    assert r.get_disc_on() == nabd.DISC_ON
+    assert r.get_auth_max_fails() == nabd.AUTH_MAX_FAILS
+    assert r.get_auth_block_seconds() == nabd.AUTH_BLOCK_SECONDS
+    assert r.get_dash_pw() == nabd.DASH_PW
+    assert r.get_viewer_pw() == nabd.VIEWER_PW
+    assert r.get_operator_pw() == nabd.OPERATOR_PW
+    assert r.get_mfa_secret() == nabd.MFA_SECRET
+    assert r.get_tls_active() == bool(nabd.TLS_CERT and nabd.TLS_KEY)
