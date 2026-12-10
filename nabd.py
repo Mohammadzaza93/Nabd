@@ -343,7 +343,12 @@ def _init_state():
                          basic_auth_enabled=BASIC_AUTH_ENABLED,
                          events_keep_days=EVENTS_KEEP_DAYS, hb_hour=HB_HOUR,
                          metrics_on=METRICS_ON, metrics_step=METRICS_STEP,
-                         metrics_keep_days=METRICS_KEEP_DAYS)
+                         metrics_keep_days=METRICS_KEEP_DAYS,
+                         live_seconds=LIVE_SECONDS,
+                         ping_samples=PING_SAMPLES, ping_interval=PING_INTERVAL,
+                         ping_timeout=PING_TIMEOUT,
+                         metrics_rollup_on=METRICS_ROLLUP_ON,
+                         metrics_rollup_keep_days=METRICS_ROLLUP_KEEP_DAYS)
 
     # خدمة الإشعارات: منطق النقل في backend/services/notifications.py،
     # وتُحقن الإعدادات المتغيّرة كـ getters لتبقى قابلة لإعادة الربط.
@@ -502,7 +507,12 @@ def apply_runtime_config(cfg):
                              basic_auth_enabled=BASIC_AUTH_ENABLED,
                              events_keep_days=EVENTS_KEEP_DAYS, hb_hour=HB_HOUR,
                              metrics_on=METRICS_ON, metrics_step=METRICS_STEP,
-                             metrics_keep_days=METRICS_KEEP_DAYS)
+                             metrics_keep_days=METRICS_KEEP_DAYS,
+                             live_seconds=LIVE_SECONDS,
+                             ping_samples=PING_SAMPLES, ping_interval=PING_INTERVAL,
+                             ping_timeout=PING_TIMEOUT,
+                             metrics_rollup_on=METRICS_ROLLUP_ON,
+                             metrics_rollup_keep_days=METRICS_ROLLUP_KEEP_DAYS)
 
 
 def config_for_save():

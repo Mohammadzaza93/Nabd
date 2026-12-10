@@ -185,7 +185,10 @@ def test_sync_scalars_mirrors_selected_values(tmp_path):
                           tg_on=True, token="t", chats=["1"], snmp_on=False,
                           dash_host="0.0.0.0", dash_port=9090, basic_auth_enabled=False,
                           events_keep_days=14, hb_hour=9, metrics_on=False,
-                          metrics_step=30, metrics_keep_days=3)
+                          metrics_step=30, metrics_keep_days=3,
+                          live_seconds=7, ping_samples=5, ping_interval=0.2,
+                          ping_timeout=2.0, metrics_rollup_on=False,
+                          metrics_rollup_keep_days=45)
     assert out is rt
     assert rt.get_interval() == 30
     assert rt.get_thresh() == 5
@@ -203,6 +206,12 @@ def test_sync_scalars_mirrors_selected_values(tmp_path):
     assert rt.get_metrics_on() is False
     assert rt.get_metrics_step() == 30
     assert rt.get_metrics_keep_days() == 3
+    assert rt.get_live_seconds() == 7
+    assert rt.get_ping_samples() == 5
+    assert rt.get_ping_interval() == 0.2
+    assert rt.get_ping_timeout() == 2.0
+    assert rt.get_metrics_rollup_on() is False
+    assert rt.get_metrics_rollup_keep_days() == 45
     # unknown keys ignored by hasattr guard
     rt.sync_scalars(does_not_exist=123)
     assert not hasattr(rt, "does_not_exist") or rt.get_interval() == 30
