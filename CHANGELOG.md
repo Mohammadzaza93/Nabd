@@ -67,6 +67,10 @@
 - توسيع `/metrics` (Prometheus): مقاييس Publisher
   (`nabd_publisher_pending/dropped_total/processed_total`) و
   `nabd_devices_up/down` و`nabd_alert_state_save_errors_total`.
+- صيانة: `Database.upsert()` موحّد لـSQLite/PG مع ترحيل مواقع الكتابة
+  المتكررة؛ وAPI عام لـ`FailureTracker` (`seed/snapshot`) بدل الاعتماد على
+  تفاصيل داخلية في الاختبارات؛ وتسجيل فشل ترحيل كلمة المرور بعد الدخول؛ وفصل
+  `nabd_alerts_unacked` عن `nabd_alerts_active{severity}`.
 - جعل HTTP Basic Auth خياراً (`dashboard.basic_auth_enabled`, افتراضياً
   مفعّل للتوافق الخلفي) مع إبقاء جلسة الدخول ورموز API تعملان؛ وتظهر لوحة
   `/api/status` تحذيراً عندما يكون Basic Auth مفعّلاً بدون TLS.

@@ -138,22 +138,17 @@ def check_load_does_not_override_newer_memory():
 def check_load_fills_only_missing_names():
     db = FlakyDB(rows=[("old", "down", 3, 5.0)])
     tracker = FailureTracker(threshold=2, database=db)
-    tracker._states["live"] = "down"      # حالة حديثة في الذاكرة
-    tracker._failures["live"] = 2
-    tracker._changed["live"] = 99.0
-    # أول قراءة تفشل ثم تنجح
-    assert tracker.failures("live") == 2    # triggers load retry path? no: _loaded false
-    # failures() called _load() which failed once; still not loaded
-    assert tracker._loaded is False
-    # now load succeeds
+    tracker.seed("live", state="down", failures=2, changed_at=99.0)
+    # seed() حاولت التحميل وفشلت (FlakyDB تفشل أول قراءة)؛ ما زالت غير محمّلة.
+    assert tracker.status()["loaded"] is False
+    # القراءة التالية تنجح وتملأ الأسماء المفقودة فقط.
     assert tracker.failures("old") == 3
-    assert tracker._loaded is True
-    # الذاكرة الحديثة لم تُستبدل
-    assert tracker._states["live"] == "down"
-    assert tracker._failures["live"] == 2
-    assert tracker._changed["live"] == 99.0
-    # الاسم المفقود في الذاكرة تم تحميله من القاعدة
-    assert tracker._states["old"] == "down"
+    assert tracker.status()["loaded"] is True
+    live = tracker.snapshot("live")
+    assert live["state"] == "down"
+    assert live["failures"] == 2
+    assert live["changed_at"] == 99.0
+    assert tracker.snapshot("old")["state"] == "down"
 
 
 class CountingDB:

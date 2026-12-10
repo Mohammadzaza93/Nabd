@@ -953,7 +953,7 @@ def set_maintenance(name, minutes):
                     (max(now, row[1]), row[0]))
         return 0
     until = now + min(minutes, 60 * 24 * 60) * 60
-    db_exec("INSERT OR REPLACE INTO maintenance VALUES (?,?)", (name, until))
+    DBM.upsert("maintenance", {"name": name, "until": until}, conflict="name")
     row = latest_maint_row(name) if old_until > now else None
     if row and (row[2] or 0) > now:
         db_exec("UPDATE maintenance_log SET ended=? WHERE id=?", (until, row[0]))
@@ -1007,7 +1007,7 @@ def apply_maintenance_schedules(now=None):
             if end <= maintenance_until(name):
                 continue
             try:
-                db_exec("INSERT OR REPLACE INTO maintenance VALUES (?,?)", (name, end))
+                DBM.upsert("maintenance", {"name": name, "until": end}, conflict="name")
                 db_exec("INSERT INTO maintenance_log(name, started, ended) VALUES (?,?,?)",
                         (name, start, end))
             except Exception as e:
@@ -1068,11 +1068,13 @@ def ack_alert(key, ack=True, status="acknowledged", note="", name=""):
     name = str(name or "").strip()[:200]
     now = time.time()
     try:
-        db_exec("INSERT OR REPLACE INTO alert_acks VALUES (?,?,?,?,?,?)",
-                (key, name, status, note, now, now))
+        DBM.upsert("alert_acks",
+                   {"key": key, "name": name, "status": status, "note": note,
+                    "at": now, "updated_at": now},
+                   conflict="key")
     except Exception:
         # توافق مع قواعد بيانات قديمة جداً
-        db_exec("INSERT OR REPLACE INTO alert_acks(key,name,at) VALUES (?,?,?)", (key, name, now))
+        DBM.upsert("alert_acks", {"key": key, "name": name, "at": now}, conflict="key")
     return True
 
 
@@ -3254,7 +3256,8 @@ def _register_nabd_blueprints(app, runtime=None):
         save_config_file=save_config_file,
         migrate_password=_migrate_password_hash,
         get_dash_pw=lambda: DASH_PW, get_viewer_pw=lambda: VIEWER_PW,
-        get_operator_pw=lambda: OPERATOR_PW, get_mfa_secret=lambda: MFA_SECRET)
+        get_operator_pw=lambda: OPERATOR_PW, get_mfa_secret=lambda: MFA_SECRET,
+        log=log)
 
     register_events(app, db_exec=db_exec, log=log, _write_guard=_write_guard,
                     SAMPLE_RANGES=SAMPLE_RANGES)

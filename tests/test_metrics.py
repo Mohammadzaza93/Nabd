@@ -83,7 +83,7 @@ print("prom metrics:", r.status_code, "bytes", len(r.data))
 assert r.status_code == 200
 for needle in ("nabd_publisher_pending", "nabd_publisher_dropped_total",
                "nabd_publisher_processed_total", "nabd_devices_up",
-               "nabd_devices_down", "nabd_alerts_active"):
+               "nabd_devices_down", "nabd_alerts_active", "nabd_alerts_unacked"):
     assert needle in body, needle
 
 print("OK: metrics / reports / alerts / maintenance")
