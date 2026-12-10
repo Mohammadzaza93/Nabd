@@ -50,6 +50,11 @@
   (`AlertService`) بلقطة أجهزة وحالة SNMP ودالة قاعدة البيانات المحقونة،
   مع بقاء المخرجات وحالات الإقرار والصيانة كما هي واختبار
   `tests/test_alerts_service.py`.
+- استمرارية حالة التتبع في `FailureTracker`: جدول `alert_state`
+  (name/state/failures/changed_at/updated_at) في SQLite وPostgreSQL، تُقرأ
+  عند أول استعمال وتُحفظ بعد كل فحص وتُحذف عند `forget()`. بعد إعادة التشغيل
+  لا تعود الأجهزة إلى `unknown`، ويعطي أول نجاح لجهاز كان `down`
+  `just_recovered=True` (اختبار `tests/test_alert_state.py`).
 
 ### الأمان
 - تجزئة كلمات مرور اللوحة (مدير/مشغّل/مشاهد) عبر PBKDF2-HMAC-SHA256 من

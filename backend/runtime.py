@@ -101,8 +101,8 @@ class AppRuntime:
         return self.db
 
     def init_ping_tracker(self, threshold):
-        """يهيّئ FailureTracker. لا يحتوي logic خارج التهيئة."""
-        self.ping_tracker = FailureTracker(threshold)
+        """يهيّئ FailureTracker مع قاعدة البيانات لحفظ الحالة بين التشغيلات."""
+        self.ping_tracker = FailureTracker(threshold, self.db)
         return self.ping_tracker
 
     def close(self):
