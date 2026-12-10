@@ -69,6 +69,8 @@
 - تقليص ازدواج حالة التشغيل (دفعة AppRuntime 7): تحويل مجموعة مستهلكين محدودة
   في wiring (`TG_ON/SNMP_ON/INTERVAL/THRESH/WORKERS/HB_HOUR/TOKEN/CHATS`) لقراءة
   القيم عبر `RUNTIME` getters/fields بدل globals مباشرة.
+- تقليص ازدواج حالة التشغيل (دفعة AppRuntime 8): توسيع scalar mirror لـ
+  `LIVE_SECONDS` وإعدادات ping المتبقية و`METRICS_ROLLUP_*` مع مزامنة واختبارات.
 - إزالة كل الآثار الجانبية وقت الاستيراد من `nabd.py`: لم يعد `import nabd`
   يقرأ `config.yaml` ولا يفتح قاعدة البيانات ولا ينشئ تطبيق Flask ولا يشغّل
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`

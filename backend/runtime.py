@@ -99,6 +99,12 @@ class AppRuntime:
         self.metrics_on = True
         self.metrics_step = 60
         self.metrics_keep_days = 7
+        self.live_seconds = 5
+        self.ping_samples = 3
+        self.ping_interval = 0.5
+        self.ping_timeout = 1.0
+        self.metrics_rollup_on = True
+        self.metrics_rollup_keep_days = 90
 
         # Sessions / auth
         self.sessions = auth.Sessions()
@@ -196,6 +202,24 @@ class AppRuntime:
 
     def get_metrics_keep_days(self):
         return self.metrics_keep_days
+
+    def get_live_seconds(self):
+        return self.live_seconds
+
+    def get_ping_samples(self):
+        return self.ping_samples
+
+    def get_ping_interval(self):
+        return self.ping_interval
+
+    def get_ping_timeout(self):
+        return self.ping_timeout
+
+    def get_metrics_rollup_on(self):
+        return self.metrics_rollup_on
+
+    def get_metrics_rollup_keep_days(self):
+        return self.metrics_rollup_keep_days
 
     def bind_core_state(self, *, cfg=None, devs=None, escalation_state=None,
                         notif=None, escalation_policies=None, notif_templates=None,

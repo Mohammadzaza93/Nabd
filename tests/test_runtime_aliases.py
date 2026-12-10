@@ -76,3 +76,10 @@ def test_nabd_core_state_aliases_runtime():
     assert r.get_metrics_on() == nabd.METRICS_ON
     assert r.get_metrics_step() == nabd.METRICS_STEP
     assert r.get_metrics_keep_days() == nabd.METRICS_KEEP_DAYS
+    # batch 8: live/ping/rollup scalar mirror
+    assert r.get_live_seconds() == nabd.LIVE_SECONDS
+    assert r.get_ping_samples() == nabd.PING_SAMPLES
+    assert r.get_ping_interval() == nabd.PING_INTERVAL
+    assert r.get_ping_timeout() == nabd.PING_TIMEOUT
+    assert r.get_metrics_rollup_on() == nabd.METRICS_ROLLUP_ON
+    assert r.get_metrics_rollup_keep_days() == nabd.METRICS_ROLLUP_KEEP_DAYS
