@@ -149,6 +149,19 @@ def check_operator():
     assert viewer.post("/api/alerts/ack", json={"key": "device:none", "ack": False}).status_code == 403
 
 
+def check_hashed_config():
+    # بعد أول دخول لكل دور يجب أن تُرحَّل كلماته في config.yaml إلى تجزئة
+    cfg = yaml.safe_load((TMP / "config.yaml").read_text(encoding="utf-8"))
+    dash = cfg["dashboard"]
+    for key in ("password", "viewer_password", "operator_password"):
+        assert str(dash[key]).startswith("pbkdf2_sha256$"), (key, dash[key])
+        assert dash[key] not in (ADMIN, VIEWER, OPERATOR), key
+    # الكلمات الأصلية ما زالت تعمل بعد الترحيل
+    assert login(ADMIN, ip="10.0.0.10")[1].status_code == 200
+    assert login(VIEWER, ip="10.0.0.10")[1].status_code == 200
+    assert login(OPERATOR, ip="10.0.0.10")[1].status_code == 200
+
+
 def check_api_tokens():
     admin, _ = login(ADMIN, ip="10.0.0.7")
     r = admin.post("/api/tokens", json={"name": "t1", "role": "viewer", "days": 1})
@@ -222,6 +235,7 @@ if __name__ == "__main__":
     check_anonymous()
     check_roles()
     check_operator()
+    check_hashed_config()
     check_api_tokens()
     check_mfa()
     check_basic_and_origin()

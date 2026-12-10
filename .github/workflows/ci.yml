@@ -133,6 +133,12 @@ jobs:
       - name: Alerts and SSE routes (blueprint)
         run: python tests/test_alerts_api.py
 
+      - name: Database routes (blueprint)
+        run: python tests/test_db_api.py
+
+      - name: Password hashing
+        run: python tests/test_passwords.py
+
       - name: Login and roles
         run: python tests/test_auth.py
 

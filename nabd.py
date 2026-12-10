@@ -62,7 +62,7 @@ try:
     )
     from backend.core.alerts import FailureTracker
     from backend.core.diagnosis import diagnose, root_cause
-    from backend.core import auth
+    from backend.core import auth, passwords
     from backend.runtime import AppRuntime
     from backend.services.notifications import NotificationService
     from backend.services.alerts import AlertService
@@ -89,7 +89,7 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     )
     from backend.core.alerts import FailureTracker
     from backend.core.diagnosis import diagnose, root_cause
-    from backend.core import auth
+    from backend.core import auth, passwords
     from backend.runtime import AppRuntime
     from backend.services.notifications import NotificationService
     from backend.services.alerts import AlertService
@@ -483,6 +483,49 @@ def save_config_file(cfg):
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         f.write(render_config(_normalize_config(cfg)))
     os.replace(tmp, CONFIG_PATH)
+
+
+_PASSWORD_FIELDS = {"admin": "password", "viewer": "viewer_password",
+                    "operator": "operator_password"}
+_PASSWORD_ENV = {"admin": "NABD_DASH_PASSWORD", "viewer": "NABD_VIEWER_PASSWORD",
+                 "operator": "NABD_OPERATOR_PASSWORD"}
+
+
+def _migrate_password_hash(role, password):
+    """يرحّل كلمة مرور قديمة (نص صريح) إلى تجزئة بعد دخول ناجح.
+
+    يتجاهل الأدوار المعطّلة بمتغيرات البيئة (تبقى كما هي)، ويحدّث الإعدادات
+    الحيّة مباشرة بدل `apply_runtime_config` حتى لا تُلغى الجلسات الأخرى.
+    """
+    global DASH_PW, VIEWER_PW, OPERATOR_PW
+    field = _PASSWORD_FIELDS.get(role)
+    if not field or os.environ.get(_PASSWORD_ENV.get(role, "")):
+        return False
+    with CFG_LOCK:
+        stored = str((CFG.get("dashboard") or {}).get(field) or "")
+    if not stored or not passwords.needs_upgrade(stored):
+        return False
+    if not passwords.verify_password(password, stored):
+        return False
+    hashed = passwords.hash_password(password)
+    with CFG_LOCK:
+        cfg = _normalize_config(CFG)
+        cfg["dashboard"][field] = hashed
+    try:
+        save_config_file(cfg)
+    except Exception as e:
+        log(f"تعذر ترحيل كلمة مرور {role} إلى تجزئة: {e}")
+        return False
+    with CFG_LOCK:
+        CFG.clear()
+        CFG.update(cfg)
+    if role == "admin":
+        DASH_PW = hashed
+    elif role == "viewer":
+        VIEWER_PW = hashed
+    else:
+        OPERATOR_PW = hashed
+    return True
 
 LOCK = threading.Lock()
 DEVS = {}
@@ -3215,6 +3258,7 @@ def _register_nabd_blueprints(app, runtime=None):
         _session_cookie=_session_cookie, _write_guard=_write_guard,
         totp_verify=totp_verify, apply_runtime_config=apply_runtime_config,
         save_config_file=save_config_file,
+        migrate_password=_migrate_password_hash,
         get_dash_pw=lambda: DASH_PW, get_viewer_pw=lambda: VIEWER_PW,
         get_operator_pw=lambda: OPERATOR_PW, get_mfa_secret=lambda: MFA_SECRET)
 

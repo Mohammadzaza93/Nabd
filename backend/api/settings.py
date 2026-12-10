@@ -14,6 +14,7 @@ from flask import Blueprint, jsonify, request
 
 from backend.config import (NOTIF_KEYS, _as_float, _as_int, _as_range,
                             _norm_hour, _normalize_config)
+from backend.core import passwords
 
 
 def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
@@ -221,31 +222,43 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
             cfg["dashboard"]["auth_block_seconds"] = _as_int(
                 dash_in.get("auth_block_seconds", get_auth_block_seconds()), get_auth_block_seconds(), 30)
         password = str(dash_in.get("password") or "")
-        if password:
-            cfg["dashboard"]["password"] = password
-        if dash_in.get("clear_password"):
-            cfg["dashboard"]["password"] = ""
         viewer = str(dash_in.get("viewer_password") or "")
-        if viewer:
-            cfg["dashboard"]["viewer_password"] = viewer
-        if dash_in.get("clear_viewer_password") or dash_in.get("clear_password"):
-            cfg["dashboard"]["viewer_password"] = ""
         operator = str(dash_in.get("operator_password") or "")
-        if operator:
-            cfg["dashboard"]["operator_password"] = operator
-        if dash_in.get("clear_operator_password") or dash_in.get("clear_password"):
-            cfg["dashboard"]["operator_password"] = ""
-        admin_pw = os.environ.get("NABD_DASH_PASSWORD", "") or cfg["dashboard"]["password"]
-        viewer_pw = cfg["dashboard"].get("viewer_password") or ""
-        operator_pw = cfg["dashboard"].get("operator_password") or ""
+        stored_admin = str(cfg["dashboard"].get("password") or "")
+        stored_viewer = str(cfg["dashboard"].get("viewer_password") or "")
+        stored_operator = str(cfg["dashboard"].get("operator_password") or "")
+        # القيم الفعلية قد تكون نصاً صريحاً (إعداد قديم) أو تجزئة pbkdf2،
+        # لذلك تُقارن عبر verify_password لا بالمطابقة الحرفية.
+        admin_pw = os.environ.get("NABD_DASH_PASSWORD", "") or password or stored_admin
+        viewer_pw = viewer or stored_viewer
+        operator_pw = operator or stored_operator
         if viewer and not admin_pw:
             return jsonify({"ok": False, "error": "عيّن كلمة مرور المدير قبل كلمة مرور المشاهد"}), 400
         if operator and not admin_pw:
             return jsonify({"ok": False, "error": "عيّن كلمة مرور المدير قبل كلمة مرور المشغّل"}), 400
-        if viewer_pw and viewer_pw == admin_pw:
+        if viewer and admin_pw and passwords.verify_password(viewer, admin_pw):
             return jsonify({"ok": False, "error": "كلمة مرور المشاهد يجب أن تختلف عن كلمة مرور المدير"}), 400
-        if operator_pw and operator_pw in (admin_pw, viewer_pw):
+        if operator and admin_pw and passwords.verify_password(operator, admin_pw):
             return jsonify({"ok": False, "error": "كلمة مرور المشغّل يجب أن تختلف عن كلمتي المدير والمشاهد"}), 400
+        if operator and viewer_pw and passwords.verify_password(operator, viewer_pw):
+            return jsonify({"ok": False, "error": "كلمة مرور المشغّل يجب أن تختلف عن كلمتي المدير والمشاهد"}), 400
+        if password and not os.environ.get("NABD_DASH_PASSWORD"):
+            if stored_viewer and passwords.verify_password(password, stored_viewer):
+                return jsonify({"ok": False, "error": "كلمة مرور المشاهد يجب أن تختلف عن كلمة مرور المدير"}), 400
+            if stored_operator and passwords.verify_password(password, stored_operator):
+                return jsonify({"ok": False, "error": "كلمة مرور المشغّل يجب أن تختلف عن كلمتي المدير والمشاهد"}), 400
+        if password:
+            cfg["dashboard"]["password"] = passwords.hash_password(password)
+        if dash_in.get("clear_password"):
+            cfg["dashboard"]["password"] = ""
+        if viewer:
+            cfg["dashboard"]["viewer_password"] = passwords.hash_password(viewer)
+        if dash_in.get("clear_viewer_password") or dash_in.get("clear_password"):
+            cfg["dashboard"]["viewer_password"] = ""
+        if operator:
+            cfg["dashboard"]["operator_password"] = passwords.hash_password(operator)
+        if dash_in.get("clear_operator_password") or dash_in.get("clear_password"):
+            cfg["dashboard"]["operator_password"] = ""
 
         snmp_in = data.get("snmp") or {}
         sn = cfg["snmp"]
