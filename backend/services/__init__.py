@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+from .alerts import AlertService
 from .notifications import NotificationService
 
-__all__ = ["NotificationService"]
+__all__ = ["AlertService", "NotificationService"]
