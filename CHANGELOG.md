@@ -46,6 +46,10 @@
   `nabd.py` إلى `NotificationService` بحقن صريح (طوابير، جلسات، وgetters
   للإعدادات المتغيّرة). السلوك والرسائل كما هي، مع اختبارات
   `tests/test_notifications_service.py`.
+- استخراج حساب التنبيهات النشطة إلى `backend/services/alerts.py`
+  (`AlertService`) بلقطة أجهزة وحالة SNMP ودالة قاعدة البيانات المحقونة،
+  مع بقاء المخرجات وحالات الإقرار والصيانة كما هي واختبار
+  `tests/test_alerts_service.py`.
 
 ### أُضيف
 - دعم SNMPv3 اختياري عبر `pysnmp` (مجانية، رخصة BSD) مع إعداد `snmp.v3`
