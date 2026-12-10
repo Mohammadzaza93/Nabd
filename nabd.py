@@ -2866,10 +2866,12 @@ def cmd_chat_id():
 
 
 def cmd_test():
-    if not TG_ON:
+    tg_on = RUNTIME.get_tg_on() if RUNTIME is not None else TG_ON
+    chats = RUNTIME.chats if RUNTIME is not None else CHATS
+    if not tg_on:
         print("أكمل token و chat_ids في config.yaml (أو استخدم NABD_TELEGRAM_TOKEN)")
         return
-    for c in CHATS:
+    for c in chats:
         result = tg_send(c, f"💓 نبض: رسالة تجريبية ناجحة\nالوقت: {now_str()}")
         if result == "ok":
             print(c, "تم")
@@ -2888,10 +2890,13 @@ def cmd_check():
     print(f"  فترة الفحص: {INTERVAL} ثانية | حد الفشل: {THRESH} | العمال: {WORKERS}")
     print(f"  مهلة الفحص: {PROBE_TIMEOUT} ثانية | تفاصيل القياسات: {METRICS_KEEP_DAYS} يوم")
     print(f"  الاحتفاظ بالأحداث: {EVENTS_KEEP_DAYS} يوم")
-    print(f"  تيليجرام: {'مفعّل (' + str(len(CHATS)) + ' محادثة)' if TG_ON else 'غير مفعّل'}")
+    tg_on = RUNTIME.get_tg_on() if RUNTIME is not None else TG_ON
+    chats = RUNTIME.chats if RUNTIME is not None else CHATS
+    snmp_on = RUNTIME.get_snmp_on() if RUNTIME is not None else SNMP_ON
+    print(f"  تيليجرام: {'مفعّل (' + str(len(chats)) + ' محادثة)' if tg_on else 'غير مفعّل'}")
     print(f"  كلمة مرور اللوحة: {'مفعّلة' if DASH_PW else 'غير مفعّلة (تحذير)'}")
     print(f"  الاكتشاف من الراوتر: {'مفعّل' if DISC_ON else 'غير مفعّل'}")
-    print(f"  SNMP: {'مفعّل' if SNMP_ON else 'غير مفعّل'} | المجتمع: {SNMP.get('community', 'public')} | "
+    print(f"  SNMP: {'مفعّل' if snmp_on else 'غير مفعّل'} | المجتمع: {SNMP.get('community', 'public')} | "
           f"كل {SNMP.get('poll_seconds', 60)} ثانية")
     print(f"  البريد: {'مفعّل' if email_ready() else 'غير مفعّل'}")
     snmp_devs = [d for d in devs.values() if (d.get("snmp") or "auto").lower() != "off"]
@@ -3064,7 +3069,8 @@ def main():
             except OSError as e:
                 log(f"تعذر إنشاء devices.csv: {e}")
 
-    if not TG_ON:
+    tg_on = RUNTIME.get_tg_on() if RUNTIME is not None else TG_ON
+    if not tg_on:
         log("تنبيه: تيليجرام غير مفعّل (أكمل config.yaml). الإشعارات ستظهر في هذه النافذة فقط.")
     if not DASH_PW and DASH_HOST in ("0.0.0.0", "::"):
         log("تحذير: لوحة التحكم مفتوحة لكل من يصل للشبكة بدون كلمة مرور. عيّن dashboard.password.")
