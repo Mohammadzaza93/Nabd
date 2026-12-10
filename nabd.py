@@ -719,25 +719,31 @@ def record_samples(force=False):
     """Save one metrics point per device (delegates to backend.services.reports)."""
     global LAST_SAMPLE
     from backend.services.reports import record_samples as _record
+    metrics_on = RUNTIME.get_metrics_on() if RUNTIME is not None else METRICS_ON
+    metrics_step = RUNTIME.get_metrics_step() if RUNTIME is not None else METRICS_STEP
     count, LAST_SAMPLE = _record(
-        force=force, metrics_on=METRICS_ON, last_sample=LAST_SAMPLE,
-        metrics_step=METRICS_STEP, lock=LOCK, devs=DEVS, runtime=RUNTIME,
+        force=force, metrics_on=metrics_on, last_sample=LAST_SAMPLE,
+        metrics_step=metrics_step, lock=LOCK, devs=DEVS, runtime=RUNTIME,
         sample_store=SAMPLE_STORE, log=log)
     return count
 
 
 def metrics_series(name, range_key="24h", max_points=240):
     from backend.services.reports import metrics_series as _ms
+    keep_days = RUNTIME.get_metrics_keep_days() if RUNTIME is not None else METRICS_KEEP_DAYS
+    step = RUNTIME.get_metrics_step() if RUNTIME is not None else METRICS_STEP
     return _ms(name, range_key, max_points, db_exec=db_exec, sample_ranges=SAMPLE_RANGES,
-               sample_source=SAMPLE_SOURCE, metrics_keep_days=METRICS_KEEP_DAYS,
-               metrics_step=METRICS_STEP)
+               sample_source=SAMPLE_SOURCE, metrics_keep_days=keep_days,
+               metrics_step=step)
 
 
 def sla_report(range_key="24h"):
     from backend.services.reports import sla_report as _sr
+    keep_days = RUNTIME.get_metrics_keep_days() if RUNTIME is not None else METRICS_KEEP_DAYS
+    step = RUNTIME.get_metrics_step() if RUNTIME is not None else METRICS_STEP
     return _sr(range_key, db_exec=db_exec, sample_ranges=SAMPLE_RANGES,
-               sample_source=SAMPLE_SOURCE, metrics_keep_days=METRICS_KEEP_DAYS,
-               metrics_step=METRICS_STEP, lock=LOCK, devs=DEVS,
+               sample_source=SAMPLE_SOURCE, metrics_keep_days=keep_days,
+               metrics_step=step, lock=LOCK, devs=DEVS,
                maintenance_seconds=maintenance_seconds)
 
 
@@ -1945,15 +1951,15 @@ def _register_nabd_blueprints(app, runtime=None):
         _valid_subnet=lambda *a, **k: _valid_subnet(*a, **k),
         get_auth_block_seconds=lambda: AUTH_BLOCK_SECONDS,
         get_auth_max_fails=lambda: AUTH_MAX_FAILS,
-        get_chats=lambda: CHATS, get_dash_host=lambda: DASH_HOST,
-        get_dash_port=lambda: DASH_PORT, get_dash_pw=lambda: DASH_PW,
+        get_chats=lambda: RUNTIME.chats, get_dash_host=lambda: RUNTIME.get_dash_host(),
+        get_dash_port=lambda: RUNTIME.get_dash_port(), get_dash_pw=lambda: DASH_PW,
         get_disc_on=lambda: DISC_ON,
-        get_events_keep_days=lambda: EVENTS_KEEP_DAYS,
+        get_events_keep_days=lambda: RUNTIME.get_events_keep_days(),
         get_hb_hour=lambda: RUNTIME.get_hb_hour(), get_interval=lambda: RUNTIME.get_interval(),
         get_live_seconds=lambda: RUNTIME.get_live_seconds(),
         get_mfa_secret=lambda: MFA_SECRET,
         get_operator_pw=lambda: OPERATOR_PW,
-        get_probe_timeout=lambda: PROBE_TIMEOUT,
+        get_probe_timeout=lambda: RUNTIME.get_probe_timeout(),
         get_tg_on=lambda: RUNTIME.get_tg_on(), get_thresh=lambda: RUNTIME.get_thresh(),
         get_token_ok=lambda: TOKEN_OK, get_viewer_pw=lambda: VIEWER_PW,
         get_workers=lambda: WORKERS,

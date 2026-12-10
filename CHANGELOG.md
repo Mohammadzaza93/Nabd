@@ -76,6 +76,9 @@
 - تقليص ازدواج حالة التشغيل (دفعة AppRuntime 10): تحويل قراءتين مباشرتين داخل
   `nabd.py` (`EVENTS_KEEP_DAYS`/`METRICS_KEEP_DAYS` في cleanup) إلى `RUNTIME`
   getters مع fallback آمن.
+- تقليص ازدواج حالة التشغيل (دفعة AppRuntime 11): تحويل مستهلكين محدودين داخل
+  `nabd.py` (metrics wrappers + wiring لـ events/dash/probe/chats) إلى `RUNTIME`
+  getters/fields مع fallback آمن.
 - إزالة كل الآثار الجانبية وقت الاستيراد من `nabd.py`: لم يعد `import nabd`
   يقرأ `config.yaml` ولا يفتح قاعدة البيانات ولا ينشئ تطبيق Flask ولا يشغّل
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`
