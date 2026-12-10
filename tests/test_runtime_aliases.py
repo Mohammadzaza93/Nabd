@@ -42,3 +42,10 @@ def test_nabd_core_state_aliases_runtime():
     assert nabd.ESCALATION_STATE is r.escalation_state
     assert r.get_cfg() is nabd.CFG
     assert r.get_devs() is nabd.DEVS
+    # batch 3: notification state + core locks/cycle unified
+    assert nabd.NOTIF is r.notif
+    assert nabd.ESCALATION_POLICIES is r.escalation_policies
+    assert nabd.NOTIF_TEMPLATES is r.notif_templates
+    assert nabd.LOCK is r.lock
+    assert nabd.CSV_LOCK is r.csv_lock
+    assert nabd.LAST_CYCLE is r.last_cycle
