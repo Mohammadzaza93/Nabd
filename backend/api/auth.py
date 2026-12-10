@@ -21,7 +21,7 @@ from web.pages import LOGIN_PAGE
 def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
              CFG, CFG_LOCK, _audit_login, _blocked_reply, _record_failure,
              _session_cookie, _write_guard, totp_verify,
-             apply_runtime_config, save_config_file,
+             apply_runtime_config, save_config_file, migrate_password,
              get_dash_pw, get_viewer_pw, get_operator_pw, get_mfa_secret):
     """سجّل مسارات المصادقة ويعيد الـ Blueprint."""
     bp = Blueprint("auth", __name__)
@@ -60,6 +60,12 @@ def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
                                                         "error": "رمز التحقق خاطئ"}), 401)
         with AUTH_FAIL_LOCK:
             AUTH_FAILS.pop(ip, None)
+        # ترحيل كلمة المرور القديمة (نص صريح) إلى تجزئة بعد أول دخول ناجح.
+        # لا يوقف الدخول إن فشل الترحيل.
+        try:
+            migrate_password(role, password)
+        except Exception:
+            pass
         resp = jsonify({"ok": True, "role": role})
         resp.set_cookie(_session_cookie(), SESSIONS.create(role), max_age=auth.SESSION_SECONDS,
                         httponly=True, samesite="Strict", secure=request.is_secure)
