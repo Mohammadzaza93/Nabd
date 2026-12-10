@@ -283,7 +283,7 @@ function renderProblems(j){
     title.append(mk("span", "problem-name", d.name), mk("span", "ip-badge", d.ip || "—"));
     const reason = mk("div", "problem-reason", d.reason || "—");
     const meta = mk("div", "problem-meta");
-    const kind = KIND_AR[(d.kind||"").toLowerCase()] || d.kind || "جهاز";
+    const kind = ({router:"راوتر",switch:"سويتش",camera:"كاميرا",server:"سيرفر",printer:"طابعة",pc:"كمبيوتر",ap:"نقطة وصول",wifi:"واي فاي",internet:"إنترنت",ups:"UPS",nvr:"NVR",dvr:"DVR"}[(d.kind||"").toLowerCase()] || d.kind || "جهاز");
     meta.append(mk("span", "meta-chip", kind));
     if (d.group) meta.append(mk("span", "meta-chip", d.group));
     meta.append(mk("span", "meta-chip", "التوقف: " + fmtDur(j.now - d.since)));
