@@ -248,7 +248,9 @@ function useIcon(name){
   return svg;
 }
 function renderHero(j){
-  const c = j.counts, bad = (c.down || 0) + (c.unreachable || 0);
+  const c = j.counts || {}; const bad = (c.down || 0) + (c.unreachable || 0);
+  const inc = $("incnav-n");
+  if (inc){ inc.hidden = bad === 0; inc.textContent = String(bad); inc.className = "nav-badge" + (bad ? " bad":""); }
   let cls = "ok", icon = "check", title = "كل الأجهزة تعمل";
   if (!c.total){ cls = ""; icon = "plus"; title = "أضف أول جهاز لبدء المراقبة"; }
   else if (c.down){ cls = "bad"; icon = "warn"; title = "أجهزة متوقفة: " + c.down; }
@@ -508,13 +510,24 @@ function render(){
   document.title = (j.counts.down ? "(" + j.counts.down + ") " : "") + "نبض — مراقبة الشبكة";
 }
 
+let _refreshMeta = {start:0, ms:5000, remain:5000, raf:null, pausedForUi:false};
+function _setRefreshBar(frac, mode){ const b=$("refresh-bar"), f=$("refresh-bar-fill"); if(!b||!f) return; b.classList.toggle("paused", !!mode); f.style.width=(Math.max(0,Math.min(1,frac))*100)+"%"; }
+function _stopRefreshAnim(){ if(_refreshMeta.raf){ cancelAnimationFrame(_refreshMeta.raf); _refreshMeta.raf=null; } }
+function _startRefreshAnim(ms){ _stopRefreshAnim(); _refreshMeta.start=Date.now(); _refreshMeta.ms=Math.max(1000,ms||5000); _refreshMeta.remain=_refreshMeta.ms;
+  const tick=()=>{ if(state.paused||_refreshMeta.pausedForUi){ _setRefreshBar(_refreshMeta.remain/_refreshMeta.ms,true); _refreshMeta.raf=requestAnimationFrame(tick); return; }
+    const remain=Math.max(0,_refreshMeta.ms-(Date.now()-_refreshMeta.start)); _refreshMeta.remain=remain; _setRefreshBar(remain/_refreshMeta.ms,false); _refreshMeta.raf=requestAnimationFrame(tick); };
+  tick(); }
+function _pauseRefreshForUi(on){ if(_refreshMeta.pausedForUi===!!on) return; _refreshMeta.pausedForUi=!!on; if(on){ _refreshMeta.remain=Math.max(0,_refreshMeta.ms-(Date.now()-_refreshMeta.start)); clearTimeout(state.timer); } else { if(state.paused||state.loading) return; _refreshMeta.start=Date.now()-(_refreshMeta.ms-_refreshMeta.remain); clearTimeout(state.timer); state.timer=setTimeout(load, Math.max(800,_refreshMeta.remain)); } }
 function schedule(){
   clearTimeout(state.timer);
-  if (state.paused) return;
+  if (state.paused) { _setRefreshBar((_refreshMeta.remain/_refreshMeta.ms)||1,true); return; }
   if (!state.streamOn && window.EventSource && !state.es) startStream();
   // مع SSE نكتفي بفحص احتياطي نادر؛ التحديث الفوري يأتي من /api/stream
   const seconds = state.streamOn ? 60 : ((state.data && (state.data.live || state.data.interval)) || 5);
-  state.timer = setTimeout(load, seconds * 1000);
+  const ms = seconds * 1000;
+  _refreshMeta.pausedForUi = false;
+  _startRefreshAnim(ms);
+  state.timer = setTimeout(load, ms);
 }
 
 function startStream(){
@@ -578,7 +591,7 @@ function setPaused(p){
   $("pause").replaceChildren(useIcon(p ? "play" : "pause"));
   $("pause").title = p ? "استئناف التحديث" : "إيقاف التحديث مؤقتاً";
   $("pause").setAttribute("aria-label", $("pause").title);
-  if (p){ setConn("paused", "متوقف مؤقتاً"); clearTimeout(state.timer); }
+  if (p){ setConn("paused", "متوقف مؤقتاً"); clearTimeout(state.timer); _setRefreshBar((_refreshMeta.remain/_refreshMeta.ms)||1,true); }
   else { setConn("live", state.streamOn ? "مباشر (SSE)" : "مباشر"); load(); }
 }
 
@@ -648,6 +661,8 @@ document.querySelectorAll("#summary-cards .card.clickable").forEach(card => {
   card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } });
 });
 $("refresh").addEventListener("click", load);
+if($("soundbtn")) $("soundbtn").addEventListener("click", ()=>{ setSoundEnabled(!soundEnabled()); if(soundEnabled()) playAlertBeep(); });
+updateSoundBtn();
 $("snmpchip").addEventListener("click", async () => {
   const chip = $("snmpchip");
   if (chip.dataset.busy) return;
@@ -3612,7 +3627,13 @@ if ($("tok-create")) $("tok-create").addEventListener("click", async () => {
 // إشعارات النظام (تعمل ما دام التطبيق مفتوحاً في الخلفية)
 let prevCounts = null;
 const NKEY = "nabd.notify.v1";
+const SNDKEY = "nabd.sound.v1";
 function notifEnabled(){ try { return localStorage.getItem(NKEY) === "1"; } catch(e){ return false; } }
+function soundEnabled(){ try { return localStorage.getItem(SNDKEY) === "1"; } catch(e){ return false; } }
+function setSoundEnabled(v){ try { localStorage.setItem(SNDKEY, v?"1":"0"); } catch(e){} updateSoundBtn(); }
+function updateSoundBtn(){ const b=$("soundbtn"); if(!b) return; const on=soundEnabled(); b.classList.toggle("active", on); b.textContent = on ? "🔔" : "🔕"; b.title = on ? "تنبيه صوتي مفعّل (عند سقوط جهاز حرج)" : "تنبيه صوتي مكتوم"; }
+let _audioCtx=null;
+function playAlertBeep(){ if(!soundEnabled()) return; try{ const Ctx=window.AudioContext||window.webkitAudioContext; if(!Ctx) return; _audioCtx=_audioCtx||new Ctx(); if(_audioCtx.state==='suspended') _audioCtx.resume().catch(()=>{}); const o=_audioCtx.createOscillator(); const g=_audioCtx.createGain(); o.type='sine'; o.frequency.value=880; g.gain.value=0.0001; o.connect(g); g.connect(_audioCtx.destination); const t=_audioCtx.currentTime; g.gain.exponentialRampToValueAtTime(0.08,t+0.01); g.gain.exponentialRampToValueAtTime(0.0001,t+0.25); o.start(t); o.stop(t+0.28);}catch(e){} }
 function localNotify(title, body){
   try {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
@@ -3624,11 +3645,18 @@ function localNotify(title, body){
     }
   } catch(e){}
 }
+let _downSeen = new Set();
 function maybeNotifyChanges(j){
   const counts = j.counts || {};
   const cur = {down: counts.down || 0, up: counts.up || 0};
   const prev = prevCounts;
   prevCounts = cur;
+  try {
+    const nowDown = new Set((j.devices||[]).filter(d=>d.eff==="down").map(d=>d.name));
+    let newDown=false; nowDown.forEach(n=>{ if(!_downSeen.has(n)) newDown=true; });
+    _downSeen = nowDown;
+    if (newDown && soundEnabled()) playAlertBeep();
+  } catch(e){}
   if (!prev || !document.hidden || !notifEnabled()) return;
   const d = cur.down - prev.down, u = cur.up - prev.up;
   if (d > 0) localNotify("سقوط " + d + " جهاز", "المتوقفة الآن: " + cur.down);
@@ -3662,6 +3690,10 @@ function renderWidgetList(){
       s[w.id] = cb.checked;
       try { localStorage.setItem(WKEY, JSON.stringify(s)); } catch(e){}
       applyWidgets();
+const NOCKEY="nabd.noc.v1";
+function setNoc(on){ document.body.classList.toggle("noc-mode", !!on); try{localStorage.setItem(NOCKEY,on?"1":"0");}catch(e){} const b=$("nocbtn"); if(b){ b.classList.toggle("active",!!on); b.title=on?"الخروج من وضع شاشة المراقبة":"وضع شاشة المراقبة (NOC)"; } }
+if($("nocbtn")) $("nocbtn").addEventListener("click", ()=> setNoc(!document.body.classList.contains("noc-mode")));
+try{ if(localStorage.getItem(NOCKEY)==="1") setNoc(true); }catch(e){}
     });
     label.appendChild(cb);
     label.appendChild(document.createTextNode(w.label));
@@ -3832,4 +3864,14 @@ window.addEventListener("appinstalled", () => {
 restoreUi();
 state.mapPos = loadMapPos();
 setView(state.view);
+
+function _bindUiPause(){
+  const sel = '#alert-list,#problems-panel,.devices table,.inc-list,#cl-list,#alerts-list,.alert-list,#rep-tbody,#ev-tbody,#au-tbody';
+  let _hoverPause=false;
+  document.addEventListener('focusin', (e)=>{ if(e.target && e.target.closest && e.target.closest(sel)) _pauseRefreshForUi(true); });
+  document.addEventListener('focusout', ()=>{ setTimeout(()=>{ const a=document.activeElement; if(!(a && a.closest && a.closest(sel)) && !_hoverPause) _pauseRefreshForUi(false); }, 0); });
+  document.addEventListener('mouseover', (e)=>{ if(e.target && e.target.closest && e.target.closest('#alert-list,#problems-panel,.devices tbody tr,.inc-list .inc,#cl-list .client,#ev-tbody tr')){ _hoverPause=true; _pauseRefreshForUi(true); } });
+  document.addEventListener('mouseout', (e)=>{ if(e.target && e.target.closest && e.target.closest('#alert-list,#problems-panel,.devices tbody tr,.inc-list .inc,#cl-list .client,#ev-tbody tr')){ const to=e.relatedTarget; const from=e.target.closest('#alert-list,#problems-panel,.devices tbody tr,.inc-list .inc,#cl-list .client,#ev-tbody tr'); if(to && from && from.contains(to)) return; _hoverPause=false; const a=document.activeElement; if(!(a && a.closest && a.closest(sel))) _pauseRefreshForUi(false); } });
+}
+_bindUiPause();
 load();

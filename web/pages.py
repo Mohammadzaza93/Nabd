@@ -37,6 +37,7 @@ button{border:0;background:var(--accent);color:#fff;font-weight:700;cursor:point
 button:disabled{opacity:.6}
 #msg{color:var(--bad);min-height:1.4em}
 </style></head><body>
+<div id="refresh-bar" class="refresh-bar" aria-hidden="true"><i id="refresh-bar-fill"></i></div>
 <form id="f">
   <div><h1>نبض</h1><p>أدخل كلمة مرور المدير أو المشغّل أو المشاهد</p></div>
   <label>كلمة المرور<input id="pw" type="password" autocomplete="current-password" required autofocus></label>
@@ -104,6 +105,8 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div class="head-actions">
       <button id="netbtn" class="btn ghost" type="button" title="فحص الشبكة والاكتشاف" aria-label="الشبكة"><svg class="i" aria-hidden="true"><use href="#i-net"/></svg><span class="btn-label">الشبكة</span></button>
       <button id="settingsbtn" class="btn ghost" type="button" title="الإعدادات والإشعارات" aria-label="الإعدادات"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">الإعدادات</span></button>
+      <button id="soundbtn" class="btn ghost" type="button" title="تنبيه صوتي عند سقوط جهاز حرج" aria-label="تنبيه صوتي">🔔</button>
+      <button id="nocbtn" class="btn ghost" type="button" title="وضع شاشة المراقبة (NOC)" aria-label="وضع NOC">🖥</button>
       <button id="logoutbtn" class="btn ghost" type="button" title="تسجيل الخروج" aria-label="تسجيل الخروج" hidden><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg></button>
       <button id="themebtn" class="btn ghost" type="button" title="الوضع الفاتح / الداكن" aria-label="تبديل المظهر"><svg class="i" aria-hidden="true"><use href="#i-theme"/></svg></button>
       <button id="installbtn" class="btn ghost" type="button" title="تثبيت التطبيق على جهازك" aria-label="تثبيت التطبيق" hidden><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span class="btn-label">تثبيت</span></button>
@@ -123,7 +126,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   <nav class="views" id="views" aria-label="أقسام اللوحة">
     <div class="nav-cap">المراقبة</div>
     <button type="button" data-view="devices" class="active"><svg class="i" aria-hidden="true"><use href="#i-devices"/></svg><span>الأجهزة</span></button>
-    <button type="button" data-view="incidents" class=""><svg class="i" aria-hidden="true"><use href="#i-incidents"/></svg><span>الانقطاعات</span></button>
+    <button type="button" data-view="incidents" class=""><svg class="i" aria-hidden="true"><use href="#i-incidents"/></svg><span>الانقطاعات</span><b id="incnav-n" class="nav-badge" hidden>0</b></button>
     <button type="button" data-view="infra" class=""><svg class="i" aria-hidden="true"><use href="#i-infra"/></svg><span>السويتشات</span></button>
     <button type="button" data-view="clients" class=""><svg class="i" aria-hidden="true"><use href="#i-clients"/></svg><span>المتصلون</span></button>
     <button type="button" data-view="alerts" class=""><svg class="i" aria-hidden="true"><use href="#i-alerts"/></svg><span>التنبيهات</span> <span id="alerts-badge" class="badge zero">0</span></button>

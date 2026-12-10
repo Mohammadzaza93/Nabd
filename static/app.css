@@ -505,3 +505,21 @@ body.hide-w-talkers #talkers-title{display:none !important}
 
 /* map labels hide handled in svg; keep map wrapper usable */
 .mapwrap{min-height:420px}
+
+/* UI/UX round 3 */
+.refresh-bar{position:fixed;top:0;left:0;right:0;height:2px;background:transparent;z-index:9999;pointer-events:none}
+.refresh-bar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,var(--accent),#4dd0a8);transform-origin:left center;transition:width .12s linear}
+.refresh-bar.paused i{background:var(--warn);opacity:.8}
+.nav-badge{margin-inline-start:auto;min-width:20px;height:20px;padding:0 6px;border-radius:999px;font-size:11px;line-height:20px;text-align:center;background:var(--bad-bg);color:var(--bad);border:1px solid rgba(255,90,90,.25)}
+.views button{position:relative}
+body.noc-mode .sidebar, body.noc-mode .topbar, body.noc-mode .foot{display:none !important}
+body.noc-mode .layout{grid-template-columns:1fr}
+body.noc-mode .main{padding:10px 14px}
+body.noc-mode .card b{font-size:34px}
+body.noc-mode .hero-title{font-size:28px}
+#soundbtn.active{color:var(--accent)}
+#nocbtn.active{color:var(--accent)}
+.recent-row td{background:rgba(77,208,168,.04)}
+td.fresh{color:var(--tx);font-weight:600}
+.audit-sensitive td{background:rgba(255,180,80,.05)}
+.audit-login td{color:var(--mut)}
