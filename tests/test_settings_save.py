@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import yaml  # noqa: E402
 
 import nabd  # noqa: E402
+nabd.bootstrap()
 
 
 def main():

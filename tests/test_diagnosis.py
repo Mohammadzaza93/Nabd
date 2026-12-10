@@ -33,6 +33,7 @@ spec = importlib.util.spec_from_file_location("nabd_diag_check", ROOT / "nabd.py
 nabd = importlib.util.module_from_spec(spec)
 sys.modules["nabd_diag_check"] = nabd
 spec.loader.exec_module(nabd)
+nabd.bootstrap()
 
 from backend.core.diagnosis import diagnose  # noqa: E402
 from collector.probes.base import ProbeResult  # noqa: E402

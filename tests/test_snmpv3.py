@@ -30,6 +30,7 @@ spec = importlib.util.spec_from_file_location("nabd_v3_check", ROOT / "nabd.py")
 nabd = importlib.util.module_from_spec(spec)
 sys.modules["nabd_v3_check"] = nabd
 spec.loader.exec_module(nabd)
+nabd.bootstrap()
 
 
 def check_v2c_default():

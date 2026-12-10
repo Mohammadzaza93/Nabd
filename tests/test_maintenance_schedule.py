@@ -31,6 +31,7 @@ spec = importlib.util.spec_from_file_location("nabd_sched_check", ROOT / "nabd.p
 nabd = importlib.util.module_from_spec(spec)
 sys.modules["nabd_sched_check"] = nabd
 spec.loader.exec_module(nabd)
+nabd.bootstrap()
 nabd.init_db()
 nabd.DEVS.update(nabd.load_devices())
 
