@@ -182,7 +182,10 @@ def test_bind_core_state_and_accessors(tmp_path):
 def test_sync_scalars_mirrors_selected_values(tmp_path):
     rt = AppRuntime(tmp_path, {})
     out = rt.sync_scalars(interval=30, thresh=5, workers=10, probe_timeout=2.5,
-                          tg_on=True, token="t", chats=["1"], snmp_on=False)
+                          tg_on=True, token="t", chats=["1"], snmp_on=False,
+                          dash_host="0.0.0.0", dash_port=9090, basic_auth_enabled=False,
+                          events_keep_days=14, hb_hour=9, metrics_on=False,
+                          metrics_step=30, metrics_keep_days=3)
     assert out is rt
     assert rt.get_interval() == 30
     assert rt.get_thresh() == 5
@@ -192,6 +195,14 @@ def test_sync_scalars_mirrors_selected_values(tmp_path):
     assert rt.token == "t"
     assert rt.chats == ["1"]
     assert rt.get_snmp_on() is False
+    assert rt.get_dash_host() == "0.0.0.0"
+    assert rt.get_dash_port() == 9090
+    assert rt.get_basic_auth_enabled() is False
+    assert rt.get_events_keep_days() == 14
+    assert rt.get_hb_hour() == 9
+    assert rt.get_metrics_on() is False
+    assert rt.get_metrics_step() == 30
+    assert rt.get_metrics_keep_days() == 3
     # unknown keys ignored by hasattr guard
     rt.sync_scalars(does_not_exist=123)
     assert not hasattr(rt, "does_not_exist") or rt.get_interval() == 30

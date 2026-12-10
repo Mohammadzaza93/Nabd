@@ -82,7 +82,7 @@ class AppRuntime:
         self.token_roles = {}
         self.last_ros_wifi = {"at": 0.0}
 
-        # Rebound scalar config state (batch 5 mirror; globals remain for compat)
+        # Rebound scalar config state (batch 5/6 mirror; globals remain for compat)
         self.interval = 10
         self.thresh = 3
         self.workers = 100
@@ -91,6 +91,14 @@ class AppRuntime:
         self.token = ""
         self.chats = []
         self.snmp_on = True
+        self.dash_host = "127.0.0.1"
+        self.dash_port = 8080
+        self.basic_auth_enabled = True
+        self.events_keep_days = 30
+        self.hb_hour = 8
+        self.metrics_on = True
+        self.metrics_step = 60
+        self.metrics_keep_days = 7
 
         # Sessions / auth
         self.sessions = auth.Sessions()
@@ -164,6 +172,30 @@ class AppRuntime:
 
     def get_snmp_on(self):
         return self.snmp_on
+
+    def get_dash_host(self):
+        return self.dash_host
+
+    def get_dash_port(self):
+        return self.dash_port
+
+    def get_basic_auth_enabled(self):
+        return self.basic_auth_enabled
+
+    def get_events_keep_days(self):
+        return self.events_keep_days
+
+    def get_hb_hour(self):
+        return self.hb_hour
+
+    def get_metrics_on(self):
+        return self.metrics_on
+
+    def get_metrics_step(self):
+        return self.metrics_step
+
+    def get_metrics_keep_days(self):
+        return self.metrics_keep_days
 
     def bind_core_state(self, *, cfg=None, devs=None, escalation_state=None,
                         notif=None, escalation_policies=None, notif_templates=None,
