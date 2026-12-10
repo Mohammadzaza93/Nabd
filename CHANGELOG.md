@@ -91,6 +91,8 @@
 - تقليص ازدواج حالة التشغيل (دفعة AppRuntime 15): مرآة/Accessors آمنة (in-memory)
   لـ `DISC_ON/AUTH_*` وإعدادات لوحة حساسة + تحويل wiring محدود إلى `RUNTIME`
   بدون كشف أسرار.
+- تنظيف داخلي (Micro-batch B): توحيد مزامنة scalars إلى helper واحد
+  `_sync_runtime_scalars()` يُستدعى من init/apply_runtime_config فقط.
 - إزالة كل الآثار الجانبية وقت الاستيراد من `nabd.py`: لم يعد `import nabd`
   يقرأ `config.yaml` ولا يفتح قاعدة البيانات ولا ينشئ تطبيق Flask ولا يشغّل
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`
