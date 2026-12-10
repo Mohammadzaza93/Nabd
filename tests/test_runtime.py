@@ -163,6 +163,21 @@ def test_bind_core_state_and_accessors(tmp_path):
     assert rt.get_devs() == {"y": {}}
     assert rt.notif is notif
 
+    outq = object(); status_cond = object(); incident_lock = object()
+    net = {"state": "up"}; maint_sched_done = {"a": 1}; mfa_pending = {"t": 1}
+    token_roles = {"tok": "admin"}; last_ros_wifi = {"at": 2.0}
+    rt.bind_core_state(outq=outq, status_cond=status_cond, incident_lock=incident_lock,
+                       net=net, maint_sched_done=maint_sched_done, mfa_pending=mfa_pending,
+                       token_roles=token_roles, last_ros_wifi=last_ros_wifi)
+    assert rt.outq is outq
+    assert rt.status_cond is status_cond
+    assert rt.incident_lock is incident_lock
+    assert rt.net is net
+    assert rt.maint_sched_done is maint_sched_done
+    assert rt.mfa_pending is mfa_pending
+    assert rt.token_roles is token_roles
+    assert rt.last_ros_wifi is last_ros_wifi
+
 
 if __name__ == "__main__":
     print("Run with: python -m pytest tests/test_runtime.py")

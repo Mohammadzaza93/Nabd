@@ -72,6 +72,16 @@ class AppRuntime:
         self.escalation_policies = {}
         self.notif_templates = {}
 
+        # Core shared mutable state (batch 4)
+        self.outq = queue.Queue()
+        self.status_cond = threading.Condition()
+        self.incident_lock = threading.RLock()
+        self.net = {"state": "unknown", "since": 0.0, "down_at": None, "probes": 0, "probes_up": 0, "ready": False}
+        self.maint_sched_done = {}
+        self.mfa_pending = {}
+        self.token_roles = {}
+        self.last_ros_wifi = {"at": 0.0}
+
         # Sessions / auth
         self.sessions = auth.Sessions()
         self.auth_fails = {}
@@ -122,8 +132,11 @@ class AppRuntime:
 
     def bind_core_state(self, *, cfg=None, devs=None, escalation_state=None,
                         notif=None, escalation_policies=None, notif_templates=None,
-                        lock=None, csv_lock=None, last_cycle=None):
-        """Bind core mutable state objects (batch 2/3 coupling reduction)."""
+                        lock=None, csv_lock=None, last_cycle=None,
+                        outq=None, status_cond=None, incident_lock=None, net=None,
+                        maint_sched_done=None, mfa_pending=None, token_roles=None,
+                        last_ros_wifi=None):
+        """Bind core mutable state objects (batch 2/3/4 coupling reduction)."""
         if cfg is not None:
             self.cfg = cfg
         if devs is not None:
@@ -142,6 +155,22 @@ class AppRuntime:
             self.csv_lock = csv_lock
         if last_cycle is not None:
             self.last_cycle = last_cycle
+        if outq is not None:
+            self.outq = outq
+        if status_cond is not None:
+            self.status_cond = status_cond
+        if incident_lock is not None:
+            self.incident_lock = incident_lock
+        if net is not None:
+            self.net = net
+        if maint_sched_done is not None:
+            self.maint_sched_done = maint_sched_done
+        if mfa_pending is not None:
+            self.mfa_pending = mfa_pending
+        if token_roles is not None:
+            self.token_roles = token_roles
+        if last_ros_wifi is not None:
+            self.last_ros_wifi = last_ros_wifi
         return self
 
     def close(self):
