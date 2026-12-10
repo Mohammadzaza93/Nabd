@@ -118,6 +118,11 @@ jobs:
       - name: Alert state persistence
         run: python tests/test_alert_state.py
 
+      - name: Alert state persistence PostgreSQL
+        env:
+          NABD_TEST_DB_DRIVER: postgres
+        run: python tests/test_alert_state.py
+
       - name: Settings save and host check test
         run: python tests/test_settings_save.py
 

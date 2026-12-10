@@ -73,7 +73,7 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
                     "has_operator_password": bool(get_operator_pw()),
                     "mfa_enabled": bool(get_mfa_secret()),
                     "basic_auth_enabled": bool(get_basic_auth_enabled()) if callable(get_basic_auth_enabled) else True,
-                    "password_from_env": bool(os.environ.get("NABD_DASH_PASSWORD", "")),
+                    "password_from_env": bool(os.environ.get("NABD_DASH_PASSWORD", "") or os.environ.get("NABD_DASH_PASSWORD_HASH", "")),
                     "live_seconds": get_live_seconds(),
                     "auth_max_fails": get_auth_max_fails(),
                     "auth_block_seconds": get_auth_block_seconds(),
@@ -232,7 +232,9 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
         stored_operator = str(cfg["dashboard"].get("operator_password") or "")
         # القيم الفعلية قد تكون نصاً صريحاً (إعداد قديم) أو تجزئة pbkdf2،
         # لذلك تُقارن عبر verify_password لا بالمطابقة الحرفية.
-        admin_pw = os.environ.get("NABD_DASH_PASSWORD", "") or password or stored_admin
+        admin_pw = (os.environ.get("NABD_DASH_PASSWORD_HASH", "")
+                    or os.environ.get("NABD_DASH_PASSWORD", "")
+                    or password or stored_admin)
         viewer_pw = viewer or stored_viewer
         if viewer and not admin_pw:
             return jsonify({"ok": False, "error": "عيّن كلمة مرور المدير قبل كلمة مرور المشاهد"}), 400
@@ -244,12 +246,12 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
             return jsonify({"ok": False, "error": "كلمة مرور المشغّل يجب أن تختلف عن كلمتي المدير والمشاهد"}), 400
         if operator and viewer_pw and passwords.verify_password(operator, viewer_pw):
             return jsonify({"ok": False, "error": "كلمة مرور المشغّل يجب أن تختلف عن كلمتي المدير والمشاهد"}), 400
-        if password and not os.environ.get("NABD_DASH_PASSWORD"):
+        if password and not (os.environ.get("NABD_DASH_PASSWORD") or os.environ.get("NABD_DASH_PASSWORD_HASH")):
             if stored_viewer and passwords.verify_password(password, stored_viewer):
                 return jsonify({"ok": False, "error": "كلمة مرور المشاهد يجب أن تختلف عن كلمة مرور المدير"}), 400
             if stored_operator and passwords.verify_password(password, stored_operator):
                 return jsonify({"ok": False, "error": "كلمة مرور المشغّل يجب أن تختلف عن كلمتي المدير والمشاهد"}), 400
-        if password:
+        if password and not (os.environ.get("NABD_DASH_PASSWORD") or os.environ.get("NABD_DASH_PASSWORD_HASH")):
             cfg["dashboard"]["password"] = passwords.hash_password(password)
         if dash_in.get("clear_password"):
             cfg["dashboard"]["password"] = ""

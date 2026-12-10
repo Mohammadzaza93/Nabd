@@ -5,6 +5,7 @@
 يستخدم قاعدة SQLite حقيقية ويتحقق من أن جهازاً سقط ثم عاد يعطي
 ``just_recovered=True`` حتى لو أُنشئ FailureTracker جديد بعد السقوط.
 """
+import os
 import pathlib
 import sys
 import tempfile
@@ -19,18 +20,33 @@ UPSERT = ("INSERT OR REPLACE INTO alert_state"
           "(name,state,failures,changed_at,updated_at) VALUES(?,?,?,?,?)")
 
 
+def db_driver():
+    return os.environ.get("NABD_TEST_DB_DRIVER", "sqlite").strip().lower() or "sqlite"
+
+
 def make_db(base):
-    db = Database(str(base), {"driver": "sqlite", "sqlite_path": "alert.db"})
+    driver = db_driver()
+    cfg = {"driver": driver, "sqlite_path": str(base / "alert.db")}
+    db = Database(str(base), cfg)
     db.init_schema()
     return db
 
 
 def check_schema(base):
     db = make_db(base)
-    cols = {r[1]: r[2] for r in db.query("PRAGMA table_info(alert_state)")}
-    assert set(cols) == {"name", "state", "failures", "changed_at", "updated_at"}, cols
-    assert cols["name"].upper() == "TEXT"
-    assert cols["failures"].upper() == "INTEGER"
+    if db_driver() == "sqlite":
+        cols = {r[1]: r[2] for r in db.query("PRAGMA table_info(alert_state)")}
+        assert set(cols) == {"name", "state", "failures", "changed_at", "updated_at"}, cols
+        assert cols["name"].upper() == "TEXT"
+        assert cols["failures"].upper() == "INTEGER"
+    else:
+        rows = db.query(
+            "SELECT column_name, data_type FROM information_schema.columns "
+            "WHERE table_name='alert_state'")
+        cols = {r[0]: str(r[1]).lower() for r in rows}
+        assert set(cols) == {"name", "state", "failures", "changed_at", "updated_at"}, cols
+        assert "text" in cols["name"] or "char" in cols["name"]
+        assert "int" in cols["failures"]
 
 
 def check_restart_recovery(base):
@@ -140,6 +156,50 @@ def check_load_fills_only_missing_names():
     assert tracker._states["old"] == "down"
 
 
+class CountingDB:
+    def __init__(self):
+        self.rows = []
+        self.executes = []
+
+    def query(self, _sql, _args=()):
+        return list(self.rows)
+
+    def execute(self, sql, args=()):
+        self.executes.append((sql, args))
+        return 1
+
+
+def check_no_write_when_unchanged():
+    db = CountingDB()
+    tracker = FailureTracker(threshold=3, database=db)
+    for _ in range(5):
+        tracker.record("Rup", True)
+    # أول فحص فقط يكتب (انتقال unknown->up)، والباقي بلا تغيير.
+    assert len(db.executes) == 1
+    tracker.record("Rup", False)   # failure 1
+    tracker.record("Rup", False)   # failure 2
+    tracker.record("Rup", False)   # failure 3 -> down
+    assert len(db.executes) == 4    # +3 تغييرات في العداد/الحالة
+    for _ in range(5):
+        tracker.record("Rup", False)  # لا يزال down، والعداد ثابت عند 3
+    assert len(db.executes) == 4
+
+
+def check_save_error_status():
+    class BadDB:
+        def query(self, _sql, _args=()):
+            return []
+
+        def execute(self, _sql, _args=()):
+            raise RuntimeError("disk full")
+
+    tracker = FailureTracker(threshold=2, database=BadDB())
+    tracker.record("Rx", False)
+    st = tracker.status()
+    assert st["save_errors"] == 1
+    assert "disk full" in st["last_save_error"]
+
+
 def check_postgres_translation(base):
     db = Database(str(base), {"driver": "postgres"})
     sql, args = db._translate(UPSERT, ("R1", "down", 2, 1.0, 2.0))
@@ -183,6 +243,14 @@ def test_load_fills_only_missing_names():
     check_load_fills_only_missing_names()
 
 
+def test_no_write_when_unchanged():
+    check_no_write_when_unchanged()
+
+
+def test_save_error_status():
+    check_save_error_status()
+
+
 def test_postgres_upsert_translation(tmp_path):
     check_postgres_translation(tmp_path)
 
@@ -198,6 +266,8 @@ def main():
         check_migration_columns()
         check_load_does_not_override_newer_memory()
         check_load_fills_only_missing_names()
+        check_no_write_when_unchanged()
+        check_save_error_status()
         check_postgres_translation(base)
     print("OK")
 

@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """كاشف تغيّر الحالة مع عتبة فشل متتالي لمنع Alert Flapping.
 
 الحالة تُحفظ في جدول ``alert_state`` إن مُرّرت قاعدة بيانات، حتى لا يعود كل
@@ -30,7 +30,7 @@ class FailureTracker:
     متتالية. أي نجاح يُعيد العدّاد إلى الصفر فوراً.
 
     إن مُرّرت ``database`` (كائن فيه ``query``/``execute``) تُقرأ الحالة منها
-    عند أول استعمال وتُحفظ بعد كل فحص، وتُحذف عند ``forget``. تعذّر قاعدة
+    عند أول استعمال وتُحفظ بعد كل تغيير، وتُحذف عند ``forget``. تعذّر قاعدة
     البيانات لا يوقف المراقبة: يعمل الكاشف في الذاكرة ويُعيد المحاولة لاحقاً.
     """
 
@@ -42,6 +42,10 @@ class FailureTracker:
         self._states: Dict[str, str] = {}
         self._failures: Dict[str, int] = {}
         self._changed: Dict[str, float] = {}
+        self._persisted: Dict[str, tuple[str, int]] = {}
+        self.save_errors = 0
+        self.last_save_error = ""
+        self.last_save_error_at = 0.0
 
     # ------------------------------------------------------------ الحفظ
     def _load(self) -> None:
@@ -61,24 +65,34 @@ class FailureTracker:
             if not name:
                 continue
             name = str(name)
+            state = str(state or "unknown")
+            failures = max(0, int(failures or 0))
+            changed_at = float(changed_at or 0.0)
             # الذاكرة أحدث من القاعدة: لا نكتب فوق حالة سُجّلت أثناء تعذّر DB.
-            self._states.setdefault(name, str(state or "unknown"))
-            self._failures.setdefault(name, max(0, int(failures or 0)))
-            self._changed.setdefault(name, float(changed_at or 0.0))
+            if name not in self._states:
+                self._states[name] = state
+                self._failures[name] = failures
+                self._changed[name] = changed_at
+                self._persisted[name] = (state, failures)
+            # else: الذاكرة أحدث؛ ستُحفظ عند التغيير التالي/محاولة الحفظ.
         self._loaded = True
 
     def _save(self, name: str, state: str, failures: int,
-              changed_at: float, updated_at: float) -> None:
+              changed_at: float, updated_at: float) -> bool:
         if self._database is None:
-            return
+            return True
         try:
             self._database.execute(
                 "INSERT OR REPLACE INTO alert_state"
                 "(name,state,failures,changed_at,updated_at) VALUES(?,?,?,?,?)",
                 (name, state, int(failures), float(changed_at), float(updated_at)))
-        except Exception:
+            return True
+        except Exception as exc:
             # لا نُسقط دورة المراقبة بسبب تعذّر الحفظ المؤقت.
-            pass
+            self.save_errors += 1
+            self.last_save_error = str(exc)[:300]
+            self.last_save_error_at = time.time()
+            return False
 
     # ------------------------------------------------------------ الواجهة
     def record(self, name: str, ok: bool) -> Transition:
@@ -92,7 +106,8 @@ class FailureTracker:
                 failures = 0
                 state = "up"
             else:
-                failures += 1
+                # نثبّت العداد عند الحد لتجنب كتابة DB مع كل فحص أثناء السقوط.
+                failures = min(failures + 1, self.threshold)
                 state = "down" if failures >= self.threshold else previous or "unknown"
 
             now = time.time()
@@ -102,7 +117,11 @@ class FailureTracker:
             self._failures[name] = failures
             self._states[name] = state
             self._changed[name] = changed_at
-            self._save(name, state, failures, changed_at, now)
+
+            # اكتب فقط عند تغيّر الحالة/العداد أو عندما لم تُحفظ الحالة بعد.
+            if self._persisted.get(name) != (state, failures):
+                if self._save(name, state, failures, changed_at, now):
+                    self._persisted[name] = (state, failures)
 
             return Transition(
                 state=state,
@@ -124,9 +143,20 @@ class FailureTracker:
             self._failures.pop(name, None)
             self._states.pop(name, None)
             self._changed.pop(name, None)
+            self._persisted.pop(name, None)
             if self._database is not None:
                 try:
                     self._database.execute(
                         "DELETE FROM alert_state WHERE name=?", (name,))
                 except Exception:
                     pass
+
+    def status(self) -> dict:
+        with self._lock:
+            return {
+                "loaded": self._loaded,
+                "tracked": len(self._states),
+                "save_errors": self.save_errors,
+                "last_save_error": self.last_save_error,
+                "last_save_error_at": self.last_save_error_at,
+            }

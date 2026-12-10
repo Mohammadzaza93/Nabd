@@ -125,6 +125,16 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
                 "code": "basic_auth_without_tls",
                 "message": "Basic Auth مفعّل بدون TLS؛ كلمة المرور قد تُرسل مع كل طلب. عطّله أو فعّل HTTPS.",
             })
+        tracker = get_ping_tracker() if callable(get_ping_tracker) else None
+        if tracker and hasattr(tracker, "status"):
+            ts = tracker.status()
+            if ts.get("save_errors"):
+                warnings.append({
+                    "code": "alert_state_save_error",
+                    "message": "تعذر حفظ حالة التنبيهات في قاعدة البيانات.",
+                    "save_errors": ts.get("save_errors"),
+                    "last_save_error": ts.get("last_save_error", ""),
+                })
         return jsonify({
             "now": time.time(),
             "started": STARTED_AT,
@@ -370,10 +380,13 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
         """حالة محرك الفحص المستقل (للوحة والمراقبة الخارجية)."""
         publisher = get_publisher() if callable(get_publisher) else None
         payload = collector_payload(COLLECTOR_SERVICE, publisher)
-        if get_ping_tracker() is not None:
+        tracker = get_ping_tracker()
+        if tracker is not None:
             with LOCK:
                 names = list(DEVS)
-            payload["failures"] = {name: get_ping_tracker().failures(name) for name in names}
+            payload["failures"] = {name: tracker.failures(name) for name in names}
+            if hasattr(tracker, "status"):
+                payload["tracker"] = tracker.status()
         return jsonify(payload)
 
     @bp.route("/favicon.svg")

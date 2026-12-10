@@ -3,7 +3,7 @@
 
 الصيغة المحفوظة::
 
-    pbkdf2_sha256$260000$<salt-hex>$<hash-hex>
+    pbkdf2_sha256$600000$<salt-hex>$<hash-hex>
 
 - لا تعتمد على أي مكتبة خارجية.
 - ``verify_password`` تقبل أيضاً النص الصريح القديم مؤقتاً حتى تُرحَّل كلمات
@@ -17,7 +17,9 @@ import hmac
 import secrets
 
 ALGORITHM = "pbkdf2_sha256"
-ITERATIONS = 260000
+# توصية OWASP (2023+) لـ PBKDF2-HMAC-SHA256. كلمات المرور القديمة تُرحَّل
+# تلقائياً عند أول دخول ناجح لأن needs_upgrade() تقارن عدد التكرارات.
+ITERATIONS = 600000
 SALT_BYTES = 16
 _SEP = "$"
 _HEX = set("0123456789abcdef")
