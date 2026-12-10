@@ -1427,6 +1427,7 @@ track_wifi = _snmp_svc.track_wifi
 
 def _configure_snmp_service():
     _snmp_svc.configure(
+        _host=sys.modules[__name__],
         log=log, log_event=log_event, notify=notify, now_str=now_str,
         db_exec=db_exec, db_execmany=db_execmany, LOCK=LOCK, DEVS=DEVS, RUNTIME=RUNTIME, SNMP=SNMP,
         CFG=CFG, DBM=DBM, suppressed=suppressed,

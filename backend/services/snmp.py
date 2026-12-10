@@ -48,6 +48,14 @@ _get_disc = None
 def configure(**deps):
     g = globals()
     g.update(deps)
+    host = deps.get("_host")
+    if host is not None:
+        # Resolve mutable names from host so tests/monkeypatches on nabd see through.
+        for name in ("notify", "log", "log_event", "db_exec", "db_execmany", "now_str",
+                     "bump_status", "suppressed", "parse_sensors", "fmt_dur",
+                     "track_snmp_changes"):
+            if hasattr(host, name):
+                g[name] = (lambda _n=name, _h=host: lambda *a, **k: getattr(_h, _n)(*a, **k))()
 
 
 # ---------------------------------------------------------------- SNMP والمراقبة الاحترافية
