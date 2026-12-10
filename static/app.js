@@ -103,8 +103,9 @@ function restoreUi(){
     if (VIEWS.includes(v.view)) state.view = v.view;
   } catch (e) {}
   $("q").value = state.q;
+  const gq = $("global-q"); if (gq) gq.value = state.q;
   $("kindFilter").value = state.kindFilter;
-  $("filter").value = state.filter;
+  $("filter").value = state.filter === "slow" ? "all" : state.filter;
   $("sort").value = state.sort;
 }
 function applyView(){
@@ -132,6 +133,7 @@ function setView(v){
 function renderNet(j){
   const net = $("net"), n = j.net || {};
   net.className = "net " + (n.state || "unknown");
+  net.classList.toggle("compact", !!(n.ready && !n.probes));
   if (n.state === "up"){
     $("net-ico").textContent = "🌐";
     $("net-title").textContent = "الإنترنت يعمل";
@@ -144,8 +146,18 @@ function renderNet(j){
   } else {
     $("net-ico").textContent = "🌐";
     if (n.ready && !n.probes){
-      $("net-title").textContent = "لا توجد أجهزة إنترنت مضبوطة";
-      $("net-sub").textContent = "أضف جهازاً بنوع internet في devices.csv لمراقبة الإنترنت";
+      const total = (j.counts && j.counts.total) || 0;
+      const up = (j.counts && j.counts.up) || 0;
+      const pct = total ? Math.round((up/total)*100) : 0;
+      $("net-title").textContent = "صحة الشبكة " + pct + "%";
+      $("net-sub").innerHTML = "";
+      $("net-sub").append(
+        document.createTextNode("لا يوجد جهاز إنترنت مضبوط للمراقبة الخارجية. "),
+      );
+      const a = document.createElement("button");
+      a.type = "button"; a.className = "link-btn"; a.textContent = "إعداد فحص الإنترنت";
+      a.addEventListener("click", ()=>{ setView("settings"); showToast("أضف جهازاً بنوع internet أو اضبط internet_targets من الإعدادات/الأجهزة.", "warn"); });
+      $("net-sub").appendChild(a);
     } else {
       $("net-title").textContent = "حالة الإنترنت قيد الفحص";
       $("net-sub").textContent = "بانتظار أول دورة فحص…";
@@ -212,7 +224,10 @@ function renderFilterMeta(){
   if (state.q.trim()) active.push("بحث: " + state.q.trim());
   if (state.group) active.push("مجموعة: " + state.group);
   if (state.kindFilter) active.push("النوع: " + ($("kindFilter").selectedOptions[0]?.textContent || state.kindFilter));
-  if (state.filter && state.filter !== "all") active.push("الحالة: " + ($("filter").selectedOptions[0]?.textContent || state.filter));
+  if (state.filter && state.filter !== "all") {
+    const label = state.filter === "slow" ? "بطيئة" : ($("filter").selectedOptions[0]?.textContent || state.filter);
+    active.push("الحالة: " + label);
+  }
   const box = $("active-filters");
   const clear = $("clear-filters");
   const has = active.length > 0;
@@ -258,23 +273,42 @@ function renderProblems(j){
   head.append(mk("h3", "", "يحتاج انتباهك الآن"),
     mk("span", "count", "مشاكل أساسية: " + roots.length + " · أجهزة متأثرة: " + probs.length));
   const items = roots.slice(0, 6).map(d => {
-    const item = mk("button", "problem-item " + d.eff);
-    item.type = "button";
-    const body = mk("span", "problem-body");
-    body.append(mk("span", "problem-name", d.name), mk("span", "sub", " " + d.ip),
-      mk("span", "problem-reason", d.reason || "—"));
+    const item = mk("div", "problem-item " + d.eff);
+    item.tabIndex = 0;
+    item.setAttribute("role", "button");
+    const body = mk("div", "problem-body");
+    const title = mk("div", "problem-title");
+    title.append(mk("span", "problem-name", d.name), mk("span", "ip-badge", d.ip || "—"));
+    const reason = mk("div", "problem-reason", d.reason || "—");
+    const meta = mk("div", "problem-meta");
+    const kind = KIND_AR[(d.kind||"").toLowerCase()] || d.kind || "جهاز";
+    meta.append(mk("span", "meta-chip", kind));
+    if (d.group) meta.append(mk("span", "meta-chip", d.group));
+    meta.append(mk("span", "meta-chip", "التوقف: " + fmtDur(j.now - d.since)));
+    const seen = d.last_ok == null ? "لم يُرَ بعد" : ((j.now - d.last_ok < 15) ? "آخر استجابة: الآن" : "آخر استجابة: منذ " + fmtDur(j.now - d.last_ok));
+    meta.append(mk("span", "meta-chip muted", seen));
+    body.append(title, reason, meta);
     const behind = probs.filter(x => x !== d && x.eff === "unreachable" && x.blocked_by === d.name);
-    if (behind.length) body.appendChild(mk("span", "problem-affected",
+    if (behind.length) body.appendChild(mk("div", "problem-affected",
       "متأثر بسببه: " + behind.map(x => x.name).join("، ")));
-    item.append(mk("span", "problem-mark"), body,
-      mk("span", "problem-time", "منذ " + fmtDur(j.now - d.since)));
+    const side = mk("div", "problem-side");
+    side.appendChild(mk("span", "problem-time", "منذ " + fmtDur(j.now - d.since)));
+    const acts = mk("div", "problem-acts");
+    const b1 = mk("button", "btn mini ghost", "نسخ IP"); b1.type="button";
+    b1.addEventListener("click", async (e)=>{ e.stopPropagation(); try{ await navigator.clipboard.writeText(d.ip||""); showToast("تم نسخ IP", "ok"); }catch(_){ showToast("تعذر النسخ", "bad"); } });
+    const b2 = mk("button", "btn mini ghost", "تفاصيل"); b2.type="button";
+    b2.addEventListener("click", (e)=>{ e.stopPropagation(); openDetail(d.name); });
+    acts.append(b1,b2);
+    side.appendChild(acts);
+    item.append(mk("span", "problem-mark"), body, side);
     item.addEventListener("click", () => openDetail(d.name));
+    item.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(d.name); } });
     return item;
   });
   panel.replaceChildren(head, ...items);
   if (roots.length > items.length)
     panel.appendChild(mk("div", "problems-more", "وهناك " + (roots.length - items.length) +
-      " أخرى — استخدم فلتر «المشاكل فقط»."));
+      " أخرى — استخدم فلتر «المشاكل فقط» أو بطاقة «متوقفة»."));
 }
 
 function renderTable(j){
@@ -291,6 +325,7 @@ function renderTable(j){
       if (!ok) return false;
     }
     if (state.filter === "problems"){ if (d.eff === "up") return false; }
+    else if (state.filter === "slow"){ if (!(d.rtt != null && d.rtt >= 200)) return false; }
     else if (state.filter !== "all" && d.eff !== state.filter) return false;
     if (q){
       const hay = (d.name + " " + d.ip + " " + (d.group || "") + " " +
@@ -349,7 +384,12 @@ function renderTable(j){
     }
     if (d.reason && d.eff !== "up") nameTd.appendChild(mk("span", "why", d.reason));
     tr.appendChild(nameTd);
-    tr.appendChild(td(d.ip));
+    const ipTd = document.createElement("td");
+    const ipBtn = mk("button", "ip-badge", d.ip || "—");
+    ipBtn.type = "button"; ipBtn.title = "نسخ IP";
+    ipBtn.addEventListener("click", async (e)=>{ e.stopPropagation(); try{ await navigator.clipboard.writeText(d.ip||""); showToast("تم نسخ IP: " + (d.ip||""), "ok"); }catch(_){ showToast("تعذر النسخ", "bad"); } });
+    ipTd.appendChild(ipBtn);
+    tr.appendChild(ipTd);
     tr.appendChild(td(d.kind, "col-kind"));
     tr.appendChild(td(d.group, "col-group"));
     tr.appendChild(td(d.parent || "—", "col-parent sub"));
@@ -445,6 +485,7 @@ function render(){
   renderGroups(j);
   renderSnmpChip(j);
   renderFilterMeta();
+  renderQuickFilters();
   renderProblems(j);
   renderTable(j);
   renderEvents(j);
@@ -541,7 +582,44 @@ function setPaused(p){
   else { setConn("live", state.streamOn ? "مباشر (SSE)" : "مباشر"); load(); }
 }
 
-$("q").addEventListener("input", () => { state.q = $("q").value; saveUi(); render(); });
+function syncSearchInputs(v){
+  if ($("q") && $("q").value !== v) $("q").value = v;
+  const gq = $("global-q"); if (gq && gq.value !== v) gq.value = v;
+}
+function setQuickFilter(kind){
+  // reset quick-filter state then apply
+  state.group = ""; state.kindFilter = ""; $("group").value = ""; $("kindFilter").value = "";
+  if (kind === "all"){
+    state.filter = "all";
+  } else if (kind === "down"){
+    state.filter = "down";
+  } else if (kind === "slow"){
+    state.filter = "slow";
+  } else if (kind === "camera" || kind === "router"){
+    state.filter = "all";
+    state.kindFilter = kind;
+    $("kindFilter").value = kind;
+  }
+  $("filter").value = state.filter === "slow" ? "all" : state.filter;
+  saveUi(); render(); renderQuickFilters();
+}
+function renderQuickFilters(){
+  const box = $("quick-filters"); if(!box) return;
+  box.querySelectorAll(".qf").forEach(btn => {
+    const k = btn.dataset.qf;
+    const on = (k === "all" && state.filter === "all" && !state.kindFilter && !state.q && !state.group)
+      || (k === "down" && state.filter === "down")
+      || (k === "slow" && state.filter === "slow")
+      || ((k === "camera" || k === "router") && state.kindFilter === k && (state.filter === "all" || !state.filter));
+    btn.classList.toggle("active", !!on);
+  });
+}
+$("q").addEventListener("input", () => { state.q = $("q").value; syncSearchInputs(state.q); saveUi(); render(); });
+const gq = $("global-q");
+if (gq) gq.addEventListener("input", () => { state.q = gq.value; syncSearchInputs(state.q); saveUi(); render(); if(state.view!=="devices") setView("devices"); });
+document.querySelectorAll("#quick-filters .qf").forEach(btn => {
+  btn.addEventListener("click", () => { setQuickFilter(btn.dataset.qf || "all"); if(state.view!=="devices") setView("devices"); });
+});
 $("group").addEventListener("change", () => { state.group = $("group").value; saveUi(); render(); });
 $("filter").addEventListener("change", () => { state.filter = $("filter").value; saveUi(); render(); });
 $("kindFilter").addEventListener("change", () => { state.kindFilter = $("kindFilter").value; saveUi(); render(); });
@@ -552,8 +630,9 @@ for (const id of ["if-q","if-type","if-state"])
 $("sort").addEventListener("change", () => { state.sort = $("sort").value; saveUi(); render(); });
 $("clear-filters").addEventListener("click", () => {
   state.q = ""; state.group = ""; state.kindFilter = ""; state.filter = "all";
-  $("q").value = ""; $("group").value = ""; $("kindFilter").value = ""; $("filter").value = "all";
-  saveUi(); render(); renderSavedFilters();
+  syncSearchInputs("");
+  $("group").value = ""; $("kindFilter").value = ""; $("filter").value = "all";
+  saveUi(); render(); renderSavedFilters(); renderQuickFilters();
 });
 $("save-filter").addEventListener("click", saveCurrentFilter);
 document.querySelectorAll("#summary-cards .card.clickable").forEach(card => {
@@ -2146,6 +2225,14 @@ let auditSearchTimer = null;
 $("au-q").addEventListener("input", () => {
   clearTimeout(auditSearchTimer);
   auditSearchTimer = setTimeout(loadAudit, 400);
+});
+
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
+    e.preventDefault();
+    const gq = $("global-q") || $("q");
+    if (gq) { gq.focus(); gq.select(); }
+  }
 });
 $("au-ranges").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-range]");
