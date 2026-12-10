@@ -142,7 +142,7 @@ def _init_state():
     global EVENTS_KEEP_DAYS, HB_HOUR, HOOKQ, HOOK_MAX_QUEUE, INTERVAL, LAST_SAMPLE, LIVE_SECONDS, MAINT_LOCK
     global METRICS, METRICS_KEEP_DAYS, METRICS_ON, METRICS_ROLLUP_KEEP_DAYS, METRICS_ROLLUP_ON, METRICS_STEP, MFA_SECRET, NOTIF
     global NOTIF_TEMPLATES, OPERATOR_PW, PING_INTERVAL, PING_SAMPLES, PING_TIMEOUT, PING_TRACKER, PROBE_DNS, PROBE_HTTP
-    global PROBE_PING, PROBE_TCP, PROBE_TIMEOUT, PROMETHEUS_METRICS, RETENTION, RUNTIME, SAMPLE_STORE, SCAN
+    global PROBE_PING, PROBE_TCP, PROBE_TIMEOUT, RETENTION, RUNTIME, SAMPLE_STORE, SCAN
     global SCAN_LOCK, SCAN_STATE, SESSIONS, SNMP, SNMP_ALERTS, SNMP_HISTORY, SNMP_KINDS, SNMP_LOCK
     global SNMP_ON, SNMP_POLL_LOCK, SNMP_POLL_STATE, SNMP_PREV, SNMP_STATE, TG, TG_ON, THRESH
     global THRESHOLDS_DEFAULTS, TLS_CERT, TLS_KEY, TOKEN, TOKEN_OK, VIEWER_PW, WEBHOOK, WEBHOOK_RETRY_BASE_DELAY
@@ -258,24 +258,6 @@ def _init_state():
     # Escalation state trackers: {kind: {"first": ts, "last": ts, "count": n, "fallback": bool}}
     ESCALATION_STATE = {}
     ESC_LOCK = threading.Lock()
-
-    # Prometheus metrics placeholder (ملؤه server.py أو collector)
-    PROMETHEUS_METRICS = """# HELP nabd_device_up Device status (1=up, 0=down)
-    # TYPE nabd_device_up gauge
-    nabd_device_up{{name="{name}", kind="{kind}"}} {up}
-    # HELP nabd_device_rtt Device RTT in milliseconds
-    # TYPE nabd_device_rtt gauge
-    nabd_device_rtt{{name="{name}"}} {rtt}
-    # HELP nabd_device_cpu Device CPU percentage
-    # TYPE nabd_device_cpu gauge
-    nabd_device_cpu{{name="{name}"}} {cpu}
-    # HELP nabd_device_mem Device memory percentage
-    # TYPE nabd_device_mem gauge
-    nabd_device_mem{{name="{name}"}} {mem}
-    # HELP nabd_device_rtt_warn Device RTT warning threshold
-    # TYPE nabd_device_rtt_warn gauge
-    nabd_device_rtt_warn{{name="{name}"}} {rtt_warn}
-    """
 
     # Webhook retry queue configuration
     WEBHOOK_RETRY_MAX = 3
@@ -3886,7 +3868,11 @@ def _yaml_str(value):
 
 
 def render_config(cfg):
-    """يكتب config.yaml مع الشرح، بدل الاعتماد على عناوين افتراضية جاهزة."""
+    """يكتب config.yaml مع الشرح.
+
+    ملاحظة: هذه الدالة مُسلسِل (serializer) فقط؛ تكتب القيم كما هي. تجزئة
+    كلمات المرور تتم قبل الحفظ (مثلاً في /api/settings أو ترحيل تسجيل الدخول).
+    """
     cfg = _normalize_config(cfg)
     tg, d, disc, dr, scan = (cfg["telegram"], cfg["dashboard"], cfg["discover"],
                              cfg["discover"]["router"], cfg["scan"])
@@ -4461,7 +4447,7 @@ def main():
 
 # أسماء الحالة التي تُنتجها bootstrap(). الوصول إليها قبل التهيئة يشغّلها تلقائياً
 # للحفاظ على توافق ``import nabd; nabd.app`` وتحميل الوحدات القديمة.
-_LAZY_NAMES = frozenset(['AUTH_BLOCK_SECONDS', 'AUTH_FAILS', 'AUTH_FAIL_LOCK', 'AUTH_MAX_FAILS', 'AUTH_WINDOW_SECONDS', 'BASIC_AUTH_ENABLED', 'CFG', 'CFG_LOCK', 'CHATS', 'COLLECTOR_PUBLISHER', 'COLLECTOR_SERVICE', 'DASH', 'DASH_HOST', 'DASH_PORT', 'DASH_PW', 'DBM', 'DISC', 'DISCOVER_LOCK', 'DISC_ON', 'EMAIL', 'EMAILQ', 'EMAIL_MAX_QUEUE', 'ESCALATION_POLICIES', 'ESCALATION_STATE', 'ESC_LOCK', 'EVENTS_KEEP_DAYS', 'HB_HOUR', 'HOOKQ', 'HOOK_MAX_QUEUE', 'INTERVAL', 'LAST_SAMPLE', 'LIVE_SECONDS', 'MAINT_LOCK', 'METRICS', 'METRICS_KEEP_DAYS', 'METRICS_ON', 'METRICS_ROLLUP_KEEP_DAYS', 'METRICS_ROLLUP_ON', 'METRICS_STEP', 'MFA_SECRET', 'NOTIF', 'NOTIF_TEMPLATES', 'OPERATOR_PW', 'PING_INTERVAL', 'PING_SAMPLES', 'PING_TIMEOUT', 'PING_TRACKER', 'PROBE_DNS', 'PROBE_HTTP', 'PROBE_PING', 'PROBE_TCP', 'PROBE_TIMEOUT', 'PROMETHEUS_METRICS', 'RETENTION', 'RUNTIME', 'SAMPLE_STORE', 'SCAN', 'SCAN_LOCK', 'SCAN_STATE', 'SESSIONS', 'SNMP', 'SNMP_ALERTS', 'SNMP_HISTORY', 'SNMP_KINDS', 'SNMP_LOCK', 'SNMP_ON', 'SNMP_POLL_LOCK', 'SNMP_POLL_STATE', 'SNMP_PREV', 'SNMP_STATE', 'TG', 'TG_ON', 'THRESH', 'THRESHOLDS_DEFAULTS', 'TLS_CERT', 'TLS_KEY', 'TOKEN', 'TOKEN_OK', 'VIEWER_PW', 'WEBHOOK', 'WEBHOOK_RETRY_BASE_DELAY', 'WEBHOOK_RETRY_MAX', 'WORKERS', '_DR', '_V3', '_env', '_key', 'app'])
+_LAZY_NAMES = frozenset(['AUTH_BLOCK_SECONDS', 'AUTH_FAILS', 'AUTH_FAIL_LOCK', 'AUTH_MAX_FAILS', 'AUTH_WINDOW_SECONDS', 'BASIC_AUTH_ENABLED', 'CFG', 'CFG_LOCK', 'CHATS', 'COLLECTOR_PUBLISHER', 'COLLECTOR_SERVICE', 'DASH', 'DASH_HOST', 'DASH_PORT', 'DASH_PW', 'DBM', 'DISC', 'DISCOVER_LOCK', 'DISC_ON', 'EMAIL', 'EMAILQ', 'EMAIL_MAX_QUEUE', 'ESCALATION_POLICIES', 'ESCALATION_STATE', 'ESC_LOCK', 'EVENTS_KEEP_DAYS', 'HB_HOUR', 'HOOKQ', 'HOOK_MAX_QUEUE', 'INTERVAL', 'LAST_SAMPLE', 'LIVE_SECONDS', 'MAINT_LOCK', 'METRICS', 'METRICS_KEEP_DAYS', 'METRICS_ON', 'METRICS_ROLLUP_KEEP_DAYS', 'METRICS_ROLLUP_ON', 'METRICS_STEP', 'MFA_SECRET', 'NOTIF', 'NOTIF_TEMPLATES', 'OPERATOR_PW', 'PING_INTERVAL', 'PING_SAMPLES', 'PING_TIMEOUT', 'PING_TRACKER', 'PROBE_DNS', 'PROBE_HTTP', 'PROBE_PING', 'PROBE_TCP', 'PROBE_TIMEOUT', 'RETENTION', 'RUNTIME', 'SAMPLE_STORE', 'SCAN', 'SCAN_LOCK', 'SCAN_STATE', 'SESSIONS', 'SNMP', 'SNMP_ALERTS', 'SNMP_HISTORY', 'SNMP_KINDS', 'SNMP_LOCK', 'SNMP_ON', 'SNMP_POLL_LOCK', 'SNMP_POLL_STATE', 'SNMP_PREV', 'SNMP_STATE', 'TG', 'TG_ON', 'THRESH', 'THRESHOLDS_DEFAULTS', 'TLS_CERT', 'TLS_KEY', 'TOKEN', 'TOKEN_OK', 'VIEWER_PW', 'WEBHOOK', 'WEBHOOK_RETRY_BASE_DELAY', 'WEBHOOK_RETRY_MAX', 'WORKERS', '_DR', '_V3', '_env', '_key', 'app'])
 
 
 _LAZY_NAMES = _LAZY_NAMES | frozenset({
