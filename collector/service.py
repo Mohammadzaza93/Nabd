@@ -40,6 +40,9 @@ class CollectorService:
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
             return
+        starter = getattr(self.publisher, "start", None)
+        if callable(starter):
+            starter()
         self._stop.clear()
         self._thread = threading.Thread(
             target=self._run_loop, daemon=True, name="collector-service")
@@ -49,6 +52,9 @@ class CollectorService:
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=timeout)
+        stopper = getattr(self.publisher, "stop", None)
+        if callable(stopper):
+            stopper(timeout=timeout)
 
     def status(self) -> dict:
         publisher_status = {}
@@ -60,6 +66,7 @@ class CollectorService:
             "cycles": self.cycles,
             "interval": self.interval,
             "pending": self.publisher.pending(),
+            "oldest_queue_age": publisher_status.get("oldest_queue_age", 0.0),
             "dropped": self.publisher.dropped,
             "publisher": publisher_status,
             "last_error": self.last_error,
@@ -74,8 +81,9 @@ class CollectorService:
                 try:
                     targets = self.targets()
                     results = loop.run_until_complete(self.scheduler.run_async(targets))
+                    # النشر غير متزامن: worker الـ publisher يعالج النتائج
+                    # (تخزين/تنبيهات/webhook) دون تأخير الدورة التالية.
                     self.publisher.publish_many(results)
-                    self.publisher.drain()
                     self.cycles += 1
                     self.last_error = ""
                 except Exception as exc:

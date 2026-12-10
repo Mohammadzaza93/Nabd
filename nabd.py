@@ -160,6 +160,7 @@ def _init_state():
     DBM = Database(BASE, CFG.get("database") or {})
     SAMPLE_STORE = SampleStore(DBM)
     COLLECTOR_PUBLISHER = ResultPublisher()
+    COLLECTOR_PUBLISHER.start()
     COLLECTOR_SERVICE = None
     PING_TRACKER = None
 
@@ -1783,8 +1784,9 @@ def cycle():
     scheduler = ProbeScheduler(PingProbe(timeout=PROBE_TIMEOUT),
                                max_workers=WORKERS, timeout=PROBE_TIMEOUT)
     raw_results = scheduler.run(targets)
+    # worker الـ publisher يعالج النتائج في خيط مستقل، فلا ينتظر الفحص
+    # اكتمال التخزين أو التنبيهات أو webhook.
     COLLECTOR_PUBLISHER.publish_many(raw_results)
-    COLLECTOR_PUBLISHER.drain()
     results = [(name, result.ok, result.latency_ms) for name, result in raw_results]
     transitions = {}
     for name, result in raw_results:
@@ -3248,7 +3250,7 @@ def _register_nabd_blueprints(app, runtime=None):
         get_interval=lambda: INTERVAL, get_live_seconds=lambda: LIVE_SECONDS,
         get_workers=lambda: WORKERS, get_snmp_on=lambda: SNMP_ON,
         get_dash_pw=lambda: DASH_PW, get_ping_tracker=lambda: PING_TRACKER,
-        page=lambda: PAGE)
+        page=lambda: PAGE, get_publisher=lambda: COLLECTOR_PUBLISHER)
 
     register_auth_routes(
         app, AUTH_FAILS=AUTH_FAILS, AUTH_FAIL_LOCK=AUTH_FAIL_LOCK,

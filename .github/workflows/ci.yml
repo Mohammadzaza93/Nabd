@@ -103,6 +103,9 @@ jobs:
       - name: Architecture test
         run: python tests/test_architecture.py
 
+      - name: Publisher async worker test
+        run: python tests/test_publisher_async.py
+
       - name: Reports and metrics test SQLite
         run: |
           cp config.example.yaml config.yaml
