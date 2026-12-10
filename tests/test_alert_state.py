@@ -85,6 +85,61 @@ def check_migration_columns():
         "name", "state", "failures", "changed_at", "updated_at"]
 
 
+class FlakyDB:
+    """DB تفشل أول قراءة ثم تعيد صفاً قديماً (محاكاة تعافي القاعدة)."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.fail_reads = 1
+        self.saved = []
+
+    def query(self, _sql, _args=()):
+        if self.fail_reads > 0:
+            self.fail_reads -= 1
+            raise RuntimeError("db down")
+        return list(self.rows)
+
+    def execute(self, sql, args=()):
+        self.saved.append((sql, args))
+        return 1
+
+
+def check_load_does_not_override_newer_memory():
+    # القاعدة كانت متوقفة: سُجّل سقوط في الذاكرة.
+    db = FlakyDB(rows=[("R9", "up", 0, 1.0)])
+    tracker = FailureTracker(threshold=2, database=db)
+    assert tracker.record("R9", False).state == "unknown"
+    down = tracker.record("R9", False)
+    assert down.state == "down" and down.just_failed
+
+    # تعافت القاعدة وأعادت حالة قديمة "up"؛ يجب ألا تمحو السقوط الحالي.
+    recovered = tracker.record("R9", True)
+    assert recovered.state == "up"
+    assert recovered.just_recovered is True
+    assert tracker.failures("R9") == 0
+
+
+def check_load_fills_only_missing_names():
+    db = FlakyDB(rows=[("old", "down", 3, 5.0)])
+    tracker = FailureTracker(threshold=2, database=db)
+    tracker._states["live"] = "down"      # حالة حديثة في الذاكرة
+    tracker._failures["live"] = 2
+    tracker._changed["live"] = 99.0
+    # أول قراءة تفشل ثم تنجح
+    assert tracker.failures("live") == 2    # triggers load retry path? no: _loaded false
+    # failures() called _load() which failed once; still not loaded
+    assert tracker._loaded is False
+    # now load succeeds
+    assert tracker.failures("old") == 3
+    assert tracker._loaded is True
+    # الذاكرة الحديثة لم تُستبدل
+    assert tracker._states["live"] == "down"
+    assert tracker._failures["live"] == 2
+    assert tracker._changed["live"] == 99.0
+    # الاسم المفقود في الذاكرة تم تحميله من القاعدة
+    assert tracker._states["old"] == "down"
+
+
 def check_postgres_translation(base):
     db = Database(str(base), {"driver": "postgres"})
     sql, args = db._translate(UPSERT, ("R1", "down", 2, 1.0, 2.0))
@@ -120,6 +175,14 @@ def test_migration_columns():
     check_migration_columns()
 
 
+def test_load_does_not_override_newer_memory():
+    check_load_does_not_override_newer_memory()
+
+
+def test_load_fills_only_missing_names():
+    check_load_fills_only_missing_names()
+
+
 def test_postgres_upsert_translation(tmp_path):
     check_postgres_translation(tmp_path)
 
@@ -133,6 +196,8 @@ def main():
         check_forget(base)
         check_without_database()
         check_migration_columns()
+        check_load_does_not_override_newer_memory()
+        check_load_fills_only_missing_names()
         check_postgres_translation(base)
     print("OK")
 

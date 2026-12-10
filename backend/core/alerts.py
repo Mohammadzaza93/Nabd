@@ -61,9 +61,10 @@ class FailureTracker:
             if not name:
                 continue
             name = str(name)
-            self._states[name] = str(state or "unknown")
-            self._failures[name] = max(0, int(failures or 0))
-            self._changed[name] = float(changed_at or 0.0)
+            # الذاكرة أحدث من القاعدة: لا نكتب فوق حالة سُجّلت أثناء تعذّر DB.
+            self._states.setdefault(name, str(state or "unknown"))
+            self._failures.setdefault(name, max(0, int(failures or 0)))
+            self._changed.setdefault(name, float(changed_at or 0.0))
         self._loaded = True
 
     def _save(self, name: str, state: str, failures: int,
