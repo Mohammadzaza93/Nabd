@@ -67,3 +67,12 @@ def test_nabd_core_state_aliases_runtime():
     assert r.token == nabd.TOKEN
     assert r.chats == nabd.CHATS
     assert r.get_snmp_on() == nabd.SNMP_ON
+    # batch 6: expanded scalar mirror
+    assert r.get_dash_host() == nabd.DASH_HOST
+    assert r.get_dash_port() == nabd.DASH_PORT
+    assert r.get_basic_auth_enabled() == nabd.BASIC_AUTH_ENABLED
+    assert r.get_events_keep_days() == nabd.EVENTS_KEEP_DAYS
+    assert r.get_hb_hour() == nabd.HB_HOUR
+    assert r.get_metrics_on() == nabd.METRICS_ON
+    assert r.get_metrics_step() == nabd.METRICS_STEP
+    assert r.get_metrics_keep_days() == nabd.METRICS_KEEP_DAYS

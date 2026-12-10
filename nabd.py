@@ -319,9 +319,6 @@ def _init_state():
     NOTIF = RUNTIME.notif
     ESCALATION_POLICIES = RUNTIME.escalation_policies
     NOTIF_TEMPLATES = RUNTIME.notif_templates
-    RUNTIME.sync_scalars(interval=INTERVAL, thresh=THRESH, workers=WORKERS,
-                         probe_timeout=PROBE_TIMEOUT, tg_on=TG_ON, token=TOKEN,
-                         chats=list(CHATS), snmp_on=SNMP_ON)
     EMAIL_MAX_QUEUE = 200
     WEBHOOK = dict(CFG.get("webhook") or {})
     HOOK_MAX_QUEUE = 200
@@ -339,6 +336,14 @@ def _init_state():
                                 enabled=METRICS_ROLLUP_ON)
     LAST_SAMPLE = 0.0
     MAINT_LOCK = RUNTIME.maintenance_lock
+    RUNTIME.sync_scalars(interval=INTERVAL, thresh=THRESH, workers=WORKERS,
+                         probe_timeout=PROBE_TIMEOUT, tg_on=TG_ON, token=TOKEN,
+                         chats=list(CHATS), snmp_on=SNMP_ON,
+                         dash_host=DASH_HOST, dash_port=DASH_PORT,
+                         basic_auth_enabled=BASIC_AUTH_ENABLED,
+                         events_keep_days=EVENTS_KEEP_DAYS, hb_hour=HB_HOUR,
+                         metrics_on=METRICS_ON, metrics_step=METRICS_STEP,
+                         metrics_keep_days=METRICS_KEEP_DAYS)
 
     # خدمة الإشعارات: منطق النقل في backend/services/notifications.py،
     # وتُحقن الإعدادات المتغيّرة كـ getters لتبقى قابلة لإعادة الربط.
@@ -492,7 +497,12 @@ def apply_runtime_config(cfg):
         RUNTIME.notif = NOTIF
         RUNTIME.sync_scalars(interval=INTERVAL, thresh=THRESH, workers=WORKERS,
                              probe_timeout=PROBE_TIMEOUT, tg_on=TG_ON, token=TOKEN,
-                             chats=list(CHATS), snmp_on=SNMP_ON)
+                             chats=list(CHATS), snmp_on=SNMP_ON,
+                             dash_host=DASH_HOST, dash_port=DASH_PORT,
+                             basic_auth_enabled=BASIC_AUTH_ENABLED,
+                             events_keep_days=EVENTS_KEEP_DAYS, hb_hour=HB_HOUR,
+                             metrics_on=METRICS_ON, metrics_step=METRICS_STEP,
+                             metrics_keep_days=METRICS_KEEP_DAYS)
 
 
 def config_for_save():
