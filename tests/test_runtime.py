@@ -212,6 +212,17 @@ def test_sync_scalars_mirrors_selected_values(tmp_path):
     assert rt.get_ping_timeout() == 2.0
     assert rt.get_metrics_rollup_on() is False
     assert rt.get_metrics_rollup_keep_days() == 45
+    rt.sync_scalars(disc_on=True, auth_max_fails=9, auth_block_seconds=120,
+                    dash_pw="x", viewer_pw="y", operator_pw="z",
+                    mfa_secret="m", tls_cert="c", tls_key="k")
+    assert rt.get_disc_on() is True
+    assert rt.get_auth_max_fails() == 9
+    assert rt.get_auth_block_seconds() == 120
+    assert rt.get_dash_pw() == "x"
+    assert rt.get_viewer_pw() == "y"
+    assert rt.get_operator_pw() == "z"
+    assert rt.get_mfa_secret() == "m"
+    assert rt.get_tls_active() is True
     # unknown keys ignored by hasattr guard
     rt.sync_scalars(does_not_exist=123)
     assert not hasattr(rt, "does_not_exist") or rt.get_interval() == 30

@@ -88,6 +88,9 @@
   داخل `nabd.py` لمسار CLI/config builder (`INTERVAL/THRESH/WORKERS/
   PROBE_TIMEOUT/METRICS_KEEP_DAYS/EVENTS_KEEP_DAYS/LIVE_SECONDS`) إلى `RUNTIME`
   مع fallback.
+- تقليص ازدواج حالة التشغيل (دفعة AppRuntime 15): مرآة/Accessors آمنة (in-memory)
+  لـ `DISC_ON/AUTH_*` وإعدادات لوحة حساسة + تحويل wiring محدود إلى `RUNTIME`
+  بدون كشف أسرار.
 - إزالة كل الآثار الجانبية وقت الاستيراد من `nabd.py`: لم يعد `import nabd`
   يقرأ `config.yaml` ولا يفتح قاعدة البيانات ولا ينشئ تطبيق Flask ولا يشغّل
   خيوطاً. صار كل ذلك يتم عند الطلب عبر `bootstrap()` الذي يستدعيه `main()`
