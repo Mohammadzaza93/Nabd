@@ -53,6 +53,9 @@ def post_json(url, token, payload, insecure=False):
         return json.loads(r.read().decode('utf-8', errors='replace'))
 
 
+VERSION = "1.0.0"
+
+
 def main():
     cfg_path = sys.argv[1] if len(sys.argv) > 1 else os.environ.get('NABD_AGENT_CONFIG', 'agent.json')
     cfg = load_config(cfg_path)
@@ -67,7 +70,7 @@ def main():
         print('server/token required', file=sys.stderr)
         sys.exit(2)
     endpoint = server + '/api/agent/ingest'
-    print(f'Nabd agent "{agent}" -> {endpoint} ({len(devices)} devices)')
+    print(f'Nabd agent "{agent}" v{VERSION} -> {endpoint} ({len(devices)} devices)')
     while True:
         results = []
         for d in devices:
@@ -77,7 +80,7 @@ def main():
                 continue
             up, rtt = ping_tcp(ip, timeout=timeout, port=int((d or {}).get('port') or 80))
             results.append({'name': name, 'ip': ip, 'up': up, 'rtt_ms': round(rtt, 1) if rtt is not None else None})
-        payload = {'agent': agent, 'ts': time.time(), 'devices': results}
+        payload = {'agent': agent, 'version': VERSION, 'ts': time.time(), 'devices': results}
         try:
             res = post_json(endpoint, token, payload, insecure=insecure)
             print(time.strftime('%H:%M:%S'), 'sent', len(results), 'ok=', res.get('ok'), 'updated=', res.get('updated'))

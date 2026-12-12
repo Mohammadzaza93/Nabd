@@ -2009,7 +2009,64 @@ def _agent_token_ok(req):
 
 def agents_status():
     cfg = (CFG.get('agents') or {}) if isinstance(CFG, dict) else {}
-    return {"ok": True, "enabled": bool(cfg.get('enabled')), "agents": AGENT_STATE.get('agents', {}), "last": AGENT_STATE.get('last')}
+    now = time.time()
+    agents = {}
+    for name, a in (AGENT_STATE.get('agents') or {}).items():
+        row = dict(a or {})
+        last = float(row.get('last_seen') or 0)
+        age = max(0, now - last) if last else None
+        row['age_seconds'] = age
+        row['online'] = bool(last and age <= 120)
+        row['stale'] = bool(last and age > 120)
+        agents[name] = row
+    return {"ok": True, "enabled": bool(cfg.get('enabled')), "agents": agents, "last": AGENT_STATE.get('last'), "now": now}
+
+
+def agent_make_config(data, host_url=''):
+    name = str((data or {}).get('name') or 'branch-1').strip()[:80] or 'branch-1'
+    token = str((data or {}).get('token') or '').strip() or secrets.token_urlsafe(24)
+    server = str((data or {}).get('server') or host_url or '').strip().rstrip('/')
+    config = {
+        'server': server or 'http://YOUR-NABD-SERVER:5000',
+        'token': token,
+        'agent': name,
+        'interval': int((data or {}).get('interval') or 30),
+        'timeout': int((data or {}).get('timeout') or 2),
+        'insecure_tls': False,
+        'devices': [
+            {'name': 'Router', 'ip': '192.168.1.1'},
+            {'name': 'Switch', 'ip': '192.168.1.2'}
+        ]
+    }
+    cmd = f"python nabd_agent.py agent-{name}.json"
+    note = 'أضف هذا token إلى agents.tokens في config.yaml على الخادم المركزي ثم طبّق الإعدادات.'
+    return {'ok': True, 'agent': name, 'token': token, 'config': config, 'command': cmd, 'note': note}
+
+
+def check_agents_offline():
+    cfg = (CFG.get('agents') or {}) if isinstance(CFG, dict) else {}
+    if not cfg.get('enabled'):
+        return
+    now = time.time()
+    notified = AGENT_STATE.setdefault('offline_notified', {})
+    for name, a in (AGENT_STATE.get('agents') or {}).items():
+        last = float((a or {}).get('last_seen') or 0)
+        if not last:
+            continue
+        age = now - last
+        key = f"agent_offline:{name}"
+        if age > 180:
+            a['offline'] = True
+            if now - float(notified.get(key) or 0) >= 1800:
+                try:
+                    notify(f"⚠️ انقطع اتصال الوكيل {name} عن الخادم المركزي منذ {int(age/60)} دقيقة. قد تكون أجهزة الفرع سليمة والمشكلة في اتصال الوكيل فقط.", 'agent_offline')
+                    log_event(now, name, str((a or {}).get('remote_addr') or '-'), 'agent_offline')
+                    notified[key] = now
+                except Exception:
+                    pass
+        else:
+            a['offline'] = False
+            notified.pop(key, None)
 
 
 def agent_ingest(req, data):
@@ -2025,6 +2082,7 @@ def agent_ingest(req, data):
     now = time.time()
     updated = 0
     unknown = []
+    version = str(data.get('version') or req.headers.get('X-Nabd-Agent-Version') or '').strip()[:40]
     with LOCK:
         by_ip = {str(d.get('ip') or '').strip(): d for d in DEVS.values()}
         for it in items[:2000]:
@@ -2052,11 +2110,16 @@ def agent_ingest(req, data):
             else:
                 dev['last_fail'] = now
             updated += 1
+    prev = (AGENT_STATE.get('agents') or {}).get(agent_name) or {}
     AGENT_STATE.setdefault('agents', {})[agent_name] = {
         'last_seen': now,
         'updated': updated,
+        'reported': len(items),
         'unknown': len(unknown),
         'remote_addr': req.remote_addr,
+        'version': version or prev.get('version') or '',
+        'name': agent_name,
+        'first_seen': prev.get('first_seen') or now,
     }
     AGENT_STATE['last'] = now
     try:
@@ -2300,6 +2363,10 @@ def monitor_loop():
             check_auto_remediation()
         except Exception as e:
             log(f"خطأ في الاستجابة التلقائية: {e}")
+        try:
+            check_agents_offline()
+        except Exception as e:
+            log(f"خطأ في فحص الوكلاء: {e}")
         try:
             run_config_backups(force=False)
         except Exception as e:
@@ -2827,7 +2894,7 @@ def _register_nabd_blueprints(app, runtime=None):
     register_topology(app, guard=_write_guard, discover=topology_discover, apply_links=topology_apply_links, status_get=topology_status)
 
     from backend.api.agents import register as register_agents
-    register_agents(app, ingest=agent_ingest, status_get=agents_status)
+    register_agents(app, ingest=agent_ingest, status_get=agents_status, make_config=agent_make_config, guard=_write_guard)
 
     from backend.api.devices import register as register_devices
     register_devices(app, db_exec=db_exec, add_device=add_device,

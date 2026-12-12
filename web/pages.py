@@ -493,6 +493,16 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div id="cfgbk-list" class="alerts"></div>
 
     <div class="viewhead" style="margin-top:12px">
+      <h3 style="margin:0">الوكلاء الموزعون (Agents)</h3>
+      <span class="hint">مراقبة وكلاء الفروع وحالة الاتصال وآخر نبضة</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn mini" id="agent-add">＋ إضافة وكيل</button>
+      <button type="button" class="btn ghost mini" id="agent-refresh">تحديث</button>
+    </div>
+    <div id="agent-msg" class="msg" hidden></div>
+    <div id="agent-list" class="alerts"></div>
+
+    <div class="viewhead" style="margin-top:12px">
       <h3 style="margin:0">انتهاء SSL/النطاقات</h3>
       <span class="hint">يفحص شهادات HTTPS وتواريخ انتهاء النطاقات ويُنذر قبل الانتهاء</span>
       <span class="spacer"></span>

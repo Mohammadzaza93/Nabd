@@ -124,7 +124,7 @@ function setView(v){
   else if (v === "events"){ if (!state.history) loadHistory(); else renderHistory(); }
   else if (v === "audit"){ if (!state.audit) loadAudit(); else renderAudit(); }
   else if (v === "health"){ loadHealth(); }
-  else if (v === "db"){ if (!state.db) loadDb(); else { renderDb(); loadConfigBackups(); loadExpiryStatus(); } }
+  else if (v === "db"){ if (!state.db) loadDb(); else { renderDb(); loadConfigBackups(); loadExpiryStatus(); loadAgents(); } }
   else if (v === "map") renderMap();
   else if (v === "incidents") loadIncidents();
   else if (v === "clients") loadClients();
@@ -953,6 +953,7 @@ async function loadDb(){
     renderDb();
     loadConfigBackups();
     loadExpiryStatus();
+    loadAgents();
   } catch(e){ msg("db-msg", "تعذر جلب معلومات قاعدة البيانات: " + e.message, "err"); }
 }
 function renderDb(){
@@ -2588,7 +2589,53 @@ async function loadExpiryStatus(){
     }
   }catch(e){ box.replaceChildren(mk('div','msg bad','تعذر تحميل حالة SSL/النطاقات')); }
 }
-$("db-refresh").addEventListener("click", ()=>{ loadDb(); loadConfigBackups(); loadExpiryStatus(); });
+
+async function loadAgents(){
+  const box=$("agent-list"); if(!box) return;
+  try{
+    const j=await fetch('/api/agents/status',{cache:'no-store'}).then(r=>r.json());
+    box.replaceChildren();
+    const agents = j.agents || {};
+    const names = Object.keys(agents).sort();
+    if(!j.enabled){ box.appendChild(mk('div','hint','الوكلاء غير مفعّلين. فعّل agents في config.yaml وأضف tokens.')); }
+    if(!names.length){ box.appendChild(mk('div','hint','لا يوجد وكلاء بعد. اضغط "＋ إضافة وكيل" لتوليد agent.json.')); return; }
+    for(const name of names){
+      const a = agents[name] || {};
+      const online = !!a.online;
+      const card=mk('div','alert ' + (online ? 'info' : 'danger'));
+      card.appendChild(mk('span','sev ' + (online ? 'info' : 'danger'), online ? 'متصل' : 'Offline'));
+      const body=mk('div','msg');
+      body.appendChild(mk('b','', name));
+      const last = a.last_seen ? new Date(a.last_seen*1000).toLocaleString('ar-SY') : '—';
+      const parts = [
+        'آخر نبضة: ' + last,
+        'إصدار: ' + (a.version || '—'),
+        'أجهزة مبلّغ عنها: ' + (a.reported ?? a.updated ?? 0),
+        'IP: ' + (a.remote_addr || '—')
+      ];
+      if(a.offline) parts.push('تنبيه: انقطاع الوكيل (قد لا تكون أجهزة الفرع ساقطة)');
+      body.appendChild(mk('div','meta', parts.join(' · ')));
+      card.appendChild(body); box.appendChild(card);
+    }
+  }catch(e){ box.replaceChildren(mk('div','msg bad','تعذر تحميل حالة الوكلاء')); }
+}
+
+async function addAgentConfig(){
+  const name = prompt('اسم الوكيل/الفرع (مثال: branch-1):', 'branch-1');
+  if(name===null) return;
+  try{
+    const j = await postJSON('/api/agents/config-template', {name: name.trim() || 'branch-1', server: location.origin});
+    if(!j.ok) throw new Error(j.error || 'فشل');
+    const txt = JSON.stringify(j.config, null, 2);
+    msg('agent-msg', j.note || 'تم توليد الإعداد.', 'ok');
+    let pre=document.getElementById('agent-config');
+    if(!pre){ pre=document.createElement('pre'); pre.id='agent-config'; pre.className='health-report'; const box=$('agent-list'); box.parentNode.insertBefore(pre, box.nextSibling); }
+    pre.hidden=false;
+    pre.textContent = '# agent.json\n' + txt + '\n\n# تشغيل:\n' + (j.command || '') + '\n';
+    try{ await navigator.clipboard.writeText(txt); showToast('تم نسخ agent.json','ok'); }catch(e){}
+  }catch(e){ msg('agent-msg', e.message, 'err'); }
+}
+$("db-refresh").addEventListener("click", ()=>{ loadDb(); loadConfigBackups(); loadExpiryStatus(); loadAgents(); });
 $("db-backup-now").addEventListener("click", dbBackupNow);
 if ($("cfgbk-run")) $("cfgbk-run").addEventListener("click", async()=>{
   msg("cfgbk-msg","جارٍ نسخ إعدادات الأجهزة...","");
@@ -2606,6 +2653,8 @@ if ($("expiry-run")) $("expiry-run").addEventListener("click", async()=>{
   catch(e){ msg("expiry-msg", e.message, "err"); }
 });
 if ($("expiry-refresh")) $("expiry-refresh").addEventListener("click", loadExpiryStatus);
+if ($("agent-refresh")) $("agent-refresh").addEventListener("click", loadAgents);
+if ($("agent-add")) $("agent-add").addEventListener("click", addAgentConfig);
 $("db-restore-test").addEventListener("click", async () => {
   msg("db-msg", "جارٍ اختبار الاستعادة…", "");
   try {
