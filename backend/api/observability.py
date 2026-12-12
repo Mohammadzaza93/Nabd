@@ -283,10 +283,37 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
 
     @bp.route("/api/summary")
     def api_summary():
+        compact = str(request.args.get('compact') or request.args.get('view') or '').lower() in ('1','true','compact','widget')
         rng = request.args.get("range", "24h")
+        if compact:
+            with LOCK:
+                devs = [dict(d) for d in DEVS.values()]
+            up = sum(1 for d in devs if str(d.get('eff')).lower() == 'up')
+            down = sum(1 for d in devs if str(d.get('eff')).lower() in ('down','unreachable'))
+            maint = sum(1 for d in devs if str(d.get('eff')).lower() == 'maintenance')
+            total = len(devs)
+            return jsonify({
+                'ok': True,
+                'total': total,
+                'up': up,
+                'down': down,
+                'maintenance': maint,
+                'unknown': max(0, total - up - down - maint),
+                'updated_at': time.time(),
+            })
         if rng not in SAMPLE_RANGES:
             return jsonify({"ok": False, "error": "مدة غير صالحة"}), 400
         return jsonify(smart_summary(rng))
+
+    @bp.route("/api/widget/summary")
+    def api_widget_summary():
+        with LOCK:
+            devs = [dict(d) for d in DEVS.values()]
+        up = sum(1 for d in devs if str(d.get('eff')).lower() == 'up')
+        down = sum(1 for d in devs if str(d.get('eff')).lower() in ('down','unreachable'))
+        maint = sum(1 for d in devs if str(d.get('eff')).lower() == 'maintenance')
+        total = len(devs)
+        return jsonify({'ok': True, 'total': total, 'up': up, 'down': down, 'maintenance': maint, 'unknown': max(0, total-up-down-maint), 'updated_at': time.time()})
 
     @bp.route("/api/reports/export")
     def api_reports_export():
@@ -513,6 +540,10 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
 
     @bp.route("/noc")
     def noc():
+        return Response(page(), mimetype="text/html")
+
+    @bp.route("/kiosk")
+    def kiosk():
         return Response(page(), mimetype="text/html")
 
     app.register_blueprint(bp)

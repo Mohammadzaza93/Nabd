@@ -4517,8 +4517,21 @@ function renderNoc(){
 if($("nocbtn")) $("nocbtn").addEventListener("click", ()=> setNoc(!document.body.classList.contains("noc-mode")));
 if($("noc-exit")) $("noc-exit").addEventListener("click", ()=> setNoc(false));
 if($("noc-sound")) $("noc-sound").addEventListener("click", ()=>{ setSoundEnabled(!soundEnabled()); renderNoc(); if(soundEnabled()) playAlertBeep(); });
+let KIOSK_TIMER = null;
+function startKiosk(){
+  if (KIOSK_TIMER) return;
+  const views = ["devices","map","incidents","alerts"];
+  let i = 0;
+  KIOSK_TIMER = setInterval(() => {
+    i = (i + 1) % views.length;
+    try { if (typeof setView === 'function') setView(views[i]); } catch(e) {}
+  }, 15000);
+}
 try{
-  const qnoc = new URLSearchParams(location.search).get("noc");
-  if (location.pathname === "/noc" || qnoc === "1") setNoc(true);
+  const params = new URLSearchParams(location.search);
+  const qnoc = params.get("noc");
+  const qkiosk = params.get("kiosk");
+  if (location.pathname === "/kiosk" || qkiosk === "1") { setNoc(true); startKiosk(); }
+  else if (location.pathname === "/noc" || qnoc === "1") setNoc(true);
   else if (localStorage.getItem(NOCKEY)==="1") setNoc(true);
 }catch(e){}
