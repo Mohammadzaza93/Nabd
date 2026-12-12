@@ -516,6 +516,31 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   </section>
 
   <div class="foot">نبض نسخة <span id="ver">2.6</span> · تحديث تلقائي كل <span id="intv">5</span> ثوانٍ</div>
+  <section id="view-noc" class="view" hidden>
+    <div class="noc-head">
+      <div>
+        <div class="noc-kicker">NABD NOC</div>
+        <h2 class="noc-title">شاشة غرفة العمليات</h2>
+        <div class="hint" id="noc-updated">—</div>
+      </div>
+      <div class="noc-actions">
+        <button type="button" class="btn ghost mini" id="noc-sound">🔔 الصوت</button>
+        <button type="button" class="btn ghost mini" id="noc-exit">خروج من وضع NOC</button>
+      </div>
+    </div>
+    <div class="noc-grid" id="noc-cards"></div>
+    <div class="noc-layout">
+      <div class="panel noc-panel">
+        <div class="panel-head"><h3>الأجهزة المتأثرة الآن (انقطاع / بطء)</h3><span class="hint" id="noc-problems-count"></span></div>
+        <div id="noc-problems" class="alerts"></div>
+      </div>
+      <div class="panel noc-panel">
+        <div class="panel-head"><h3>خريطة الأعطال الحية</h3><span class="hint">الأجهزة ذات مشكلة حسب المجموعة</span></div>
+        <div id="noc-map" class="noc-map"></div>
+      </div>
+    </div>
+  </section>
+
   </main>
   </div>
 </div>
