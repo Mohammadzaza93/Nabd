@@ -153,6 +153,9 @@ jobs:
       - name: Alerts and SSE routes (blueprint)
         run: python tests/test_alerts_api.py
 
+      - name: Root cause alert suppression
+        run: python -m pytest tests/test_root_cause.py -q
+
       - name: Database routes (blueprint)
         run: python tests/test_db_api.py
 
