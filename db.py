@@ -411,6 +411,9 @@ class Database:
                     created_by TEXT)""",
                 """CREATE TABLE IF NOT EXISTS diagnosis_feedback(
                     uid TEXT PRIMARY KEY, name TEXT, verdict TEXT, at REAL)""",
+                """CREATE TABLE IF NOT EXISTS device_notes(
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts REAL, name TEXT, ip TEXT, kind TEXT, note TEXT, author TEXT)""",
                 "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
             ]
             for sql in stmts:
@@ -510,6 +513,9 @@ class Database:
                 created_at DOUBLE PRECISION, created_by TEXT)""",
             """CREATE TABLE IF NOT EXISTS diagnosis_feedback(
                 uid TEXT PRIMARY KEY, name TEXT, verdict TEXT, at DOUBLE PRECISION)""",
+            """CREATE TABLE IF NOT EXISTS device_notes(
+                id BIGSERIAL PRIMARY KEY,
+                ts DOUBLE PRECISION, name TEXT, ip TEXT, kind TEXT, note TEXT, author TEXT)""",
             "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
         ]
         for sql in stmts:
