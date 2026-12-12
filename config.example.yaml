@@ -236,11 +236,17 @@ auto_remediation:
   rules: []
   # مثال:
   # rules:
-  #   - name: reboot-camera
+  #   - name: reboot-camera-port
   #     when_type: device_down
   #     kind: camera
-  #     action: webhook   # webhook | reboot
-  #     url: "http://127.0.0.1:9000/hook/reboot-camera"
+  #     action: poe_cycle   # webhook | reboot | poe_cycle
+  #     cooldown_minutes: 60
+  #     max_per_hour: 1
+  #   - name: webhook-fix
+  #     when_type: device_down
+  #     name_contains: "NVR"
+  #     action: webhook
+  #     url: "http://127.0.0.1:9000/hook/restart-service"
   #     cooldown_minutes: 60
   #     max_per_hour: 1
 

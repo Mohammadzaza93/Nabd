@@ -1885,6 +1885,52 @@ def check_auto_remediation():
                         detail = 'reboot action unavailable'
                 except Exception as e:
                     detail = f'reboot error: {e}'
+            elif action == 'poe_cycle':
+                try:
+                    dev = next((d for d in DEVS.values() if d.get('name') == name or d.get('ip') == ip), None)
+                    if not dev:
+                        detail = 'device not found'
+                    else:
+                        parent_name = str(dev.get('parent') or '').strip()
+                        port = str(dev.get('parent_port') or '').strip()
+                        parent = DEVS.get(parent_name) if parent_name else None
+                        if not parent or not port:
+                            detail = 'parent/parent_port required for poe_cycle'
+                        else:
+                            cmd = f"/interface/ethernet/poe set [find where name=\"{port}\"] poe-out=off; :delay 5s; /interface/ethernet/poe set [find where name=\"{port}\"] poe-out=auto-on"
+                            cb = (CFG.get('config_backup') or {})
+                            ssh = (cb.get('ssh') or {})
+                            user = str(ssh.get('user') or '').strip()
+                            password = str(ssh.get('password') or '')
+                            ssh_port = _as_int(ssh.get('port', 22), 22, 1)
+                            timeout = _as_int(ssh.get('timeout', 15), 15, 3)
+                            host = str(parent.get('ip') or '').strip()
+                            # try paramiko
+                            try:
+                                import paramiko  # type: ignore
+                                client = paramiko.SSHClient()
+                                client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+                                client.connect(host, port=ssh_port, username=user, password=password,
+                                               timeout=timeout, auth_timeout=timeout, banner_timeout=timeout,
+                                               allow_agent=False, look_for_keys=True)
+                                try:
+                                    _stdin, stdout, stderr = client.exec_command(cmd, timeout=timeout+10)
+                                    out = stdout.read().decode('utf-8', errors='replace')
+                                    err = stderr.read().decode('utf-8', errors='replace')
+                                finally:
+                                    client.close()
+                                ok = True
+                                detail = (out or err or 'poe cycle sent').strip()[:300]
+                            except Exception as e:
+                                ssh_bin = shutil.which('ssh')
+                                if ssh_bin and host:
+                                    proc = subprocess.run([ssh_bin, '-p', str(ssh_port), '-o', 'BatchMode=yes', '-o', f'ConnectTimeout={timeout}', '-o', 'StrictHostKeyChecking=no', f'{user}@{host}' if user else host, cmd], capture_output=True, text=True, timeout=timeout+15)
+                                    ok = proc.returncode == 0
+                                    detail = ((proc.stdout or '') + (proc.stderr or '')).strip()[:300] or f'exit {proc.returncode}'
+                                else:
+                                    detail = f'poe_cycle failed: {e}'
+                except Exception as e:
+                    detail = f'poe_cycle error: {e}'
             else:
                 continue
             bucket.append(now)

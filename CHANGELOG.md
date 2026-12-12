@@ -246,6 +246,7 @@
 - صفحة حالة عامة `/status` (قراءة فقط) بدون تسجيل دخول تعرض حالة الخدمات الرئيسية دون كشف IP/تفاصيل حساسة.
 - لوحة إدارة الوكلاء الموزعين: حالة الاتصال/آخر نبضة/إصدار/عدد الأجهزة، تنبيه انقطاع الوكيل، وزر توليد agent.json مع token.
 - فحوص متقدمة للخدمات: DNS Resolve probe و RTSP OPTIONS probe (إضافة إلى SSL expiry الموجود)، مع دعم أهداف DNS/RTSP في service_monitor.
+- استجابة تلقائية محسّنة: إجراء `poe_cycle` (إعادة تشغيل PoE على منفذ السويتش الأب عبر SSH/MikroTik) مع قيود cooldown/audit.
 - وضع Kiosk/NOC Display: مسار `/kiosk` مع تدوير تلقائي بين العروض للشاشات.
 - ملخص JSON مختصر للويدجت: `/api/widget/summary` (و`/api/summary?compact=1`).
 
