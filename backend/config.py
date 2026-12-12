@@ -241,6 +241,27 @@ def _normalize_config(cfg):
     svc["jitter_warn_ms"] = _as_range(svc.get("jitter_warn_ms", 30), 30, 1, 10000)
     svc["http_timeout"] = _as_range(svc.get("http_timeout", 5), 5, 1, 30)
 
+    cb = cfg.get("config_backup") or {}
+    cfg["config_backup"] = cb
+    cb["enabled"] = bool(cb.get("enabled", False))
+    cb["interval_hours"] = _as_int(cb.get("interval_hours", 24), 24, 1)
+    cb["keep"] = _as_int(cb.get("keep", 30), 30, 1)
+    cb["dir"] = str(cb.get("dir") or "backups/configs").strip() or "backups/configs"
+    ssh = cb.get("ssh") or {}
+    cb["ssh"] = ssh
+    ssh["user"] = str(ssh.get("user") or "").strip()
+    ssh["password"] = str(ssh.get("password") or "")
+    ssh["port"] = _as_int(ssh.get("port", 22), 22, 1)
+    ssh["timeout"] = _as_int(ssh.get("timeout", 15), 15, 3)
+    cmds = cb.get("commands") or {}
+    cb["commands"] = {
+        "mikrotik": str(cmds.get("mikrotik") or "/export show-sensitive"),
+        "routeros": str(cmds.get("routeros") or "/export show-sensitive"),
+        "cisco": str(cmds.get("cisco") or "show running-config"),
+        "ubiquiti": str(cmds.get("ubiquiti") or "cat /tmp/system.cfg"),
+        "default": str(cmds.get("default") or ""),
+    }
+
     met = cfg.get("metrics") or {}
     cfg["metrics"] = met
     met["enabled"] = bool(met.get("enabled", True))

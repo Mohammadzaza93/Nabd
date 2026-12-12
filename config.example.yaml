@@ -162,6 +162,24 @@ service_monitor:
   jitter_warn_ms: 30
   http_timeout: 5
 
+# نسخ احتياطي لإعدادات أجهزة الشبكة (Config Backup & Diff) - اختياري
+config_backup:
+  enabled: false           # فعّلها بعد ضبط SSH
+  interval_hours: 24
+  keep: 30                 # عدد النسخ المحتفظ بها لكل جهاز
+  dir: "backups/configs"   # محلي فقط (لا يُرفع)
+  ssh:
+    user: ""               # مستخدم SSH
+    password: ""           # يفضّل استخدام مفاتيح SSH بدل كلمة المرور
+    port: 22
+    timeout: 15
+  commands:
+    mikrotik: "/export show-sensitive"
+    routeros: "/export show-sensitive"
+    cisco: "show running-config"
+    ubiquiti: "cat /tmp/system.cfg"
+    default: ""
+
 # قاعدة البيانات والنسخ الاحتياطي المحلي (مجاني بالكامل)
 database:
   driver: sqlite   # sqlite (بلا تثبيت) أو postgres (مجاني مفتوح المصدر)
