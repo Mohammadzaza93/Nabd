@@ -1006,6 +1006,10 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
           <span class="tool-ic" aria-hidden="true">🛣️</span>
           <span class="tool-tx"><b>Traceroute بصري</b><small>أين توقف الاتصال وفي أي قفزة</small></span>
         </button>
+        <button type="button" class="tool-card" id="tool-pathdiag">
+          <span class="tool-ic" aria-hidden="true">📡</span>
+          <span class="tool-tx"><b>فحص المسار الحي (MTR)</b><small>10 حزم لكل قفزة: فقدان% و Min/Avg/Max</small></span>
+        </button>
         <button type="button" class="tool-card" id="tool-ports">
           <span class="tool-ic" aria-hidden="true">🔌</span>
           <span class="tool-tx"><b>فحص المنافذ</b><small>مفتوح/مغلق للخدمات الحساسة</small></span>
@@ -1016,6 +1020,22 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
         </button>
       </div>
       <div class="hint" id="tools-hint"></div>
+      <div id="pathdiag-box" class="pathdiag-box" hidden>
+        <div class="pathdiag-head">
+          <div>
+            <b id="pathdiag-title">فحص المسار الحي</b>
+            <div class="hint" id="pathdiag-sub">—</div>
+          </div>
+          <button type="button" class="btn mini ghost" id="pathdiag-stop" hidden>إيقاف العرض</button>
+        </div>
+        <div id="pathdiag-msg" class="msg" hidden></div>
+        <div class="tw pathdiag-wrap">
+          <table class="tbl compact pathdiag-tbl">
+            <thead><tr><th>#</th><th>Hop / IP</th><th>Loss%</th><th>Sent</th><th>Last</th><th>Min</th><th>Avg</th><th>Max</th><th>الحالة</th></tr></thead>
+            <tbody id="pathdiag-body"><tr><td colspan="9" class="hint">لم يبدأ الفحص بعد.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
     <div class="sect">

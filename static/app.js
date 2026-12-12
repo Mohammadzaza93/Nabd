@@ -18,6 +18,7 @@ const state = {q:"", group:"", kindFilter:"", filter:"all", sort:"status", pause
                detailName:null, scanTimer:null, scanResults:[], settings:null,
                detailSnmp:null, detailTab:"system", detailSnmpAt:0, detailSnmpBusy:false,
                toolsInfo:null, toolsBusy:false,
+               pathDiagJob:null, pathDiagTimer:null,
                view:"devices", reportRange:"24h", report:null, reportBusy:false,
                detailRange:"24h", detailMetrics:null, detailMetricsRange:"",
                sensorDetail:null, sensorRange:"24h", sensorBusy:false,
@@ -2047,8 +2048,14 @@ function renderPorts(el, ports, at){
 function openDetail(name){
   const d = ((state.data && state.data.devices) || []).find(x => x.name === name);
   if (!d) return;
+  stopPathDiagPoll();
+  state.pathDiagJob = null;
   state.detailName = name;
   msg("det-msg", "");
+  const pb=$("pathdiag-box"); if(pb) pb.hidden=true;
+  const pbody=$("pathdiag-body"); if(pbody){ pbody.replaceChildren(); const tr=document.createElement('tr'); const td=document.createElement('td'); td.colSpan=9; td.className='hint'; td.textContent='لم يبدأ الفحص بعد.'; tr.appendChild(td); pbody.appendChild(tr);} 
+  const pmsg=$("pathdiag-msg"); if(pmsg){ pmsg.hidden=true; pmsg.textContent=''; pmsg.className='msg'; }
+  const psub=$("pathdiag-sub"); if(psub) psub.textContent='—';
   $("dettitle").textContent = "تفاصيل: " + d.name;
   const dl = $("det-body");
   dl.replaceChildren();
@@ -2222,6 +2229,120 @@ function renderTraceroute(j){
   });
   body.appendChild(list);
 }
+function stopPathDiagPoll(){
+  if (state.pathDiagTimer){ clearTimeout(state.pathDiagTimer); state.pathDiagTimer = null; }
+}
+function pathDiagLossClass(pct){
+  const n = Number(pct);
+  if (!Number.isFinite(n)) return "";
+  if (n <= 0) return "pathdiag-loss-ok";
+  if (n < 30) return "pathdiag-loss-warn";
+  return "pathdiag-loss-bad";
+}
+function renderPathDiag(job){
+  const box = $("pathdiag-box");
+  const body = $("pathdiag-body");
+  const msg = $("pathdiag-msg");
+  const sub = $("pathdiag-sub");
+  const stopBtn = $("pathdiag-stop");
+  if (!box || !body) return;
+  box.hidden = false;
+  if (stopBtn) stopBtn.hidden = !(job && job.status === "running");
+  if (sub){
+    const target = job && job.target ? job.target : (state.detailName || "—");
+    const st = job ? (job.status === "running" ? "جارٍ الفحص المباشر..." : (job.status === "error" ? "خطأ" : "اكتمل")) : "—";
+    sub.textContent = `الهدف: ${target} — ${st} — 10 حزم لكل قفزة`;
+  }
+  if (msg){
+    if (job && job.error){ msg.hidden = false; msg.className = "msg bad"; msg.textContent = job.error; }
+    else if (job && job.status === "done"){
+      msg.hidden = false; msg.className = "msg " + (job.reached ? "ok" : "bad");
+      msg.textContent = job.reached ? "وصل الفحص إلى الهدف. راقب القفزات ذات الفقدان/التأخير العالي." : "لم يصل المسار إلى الهدف بشكل كامل. راجع آخر قفزة مستجيبة.";
+    } else { msg.hidden = true; msg.textContent = ""; msg.className = "msg"; }
+  }
+  body.replaceChildren();
+  const hops = (job && job.hops) || [];
+  if (!hops.length){
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 9; td.className = "hint";
+    td.textContent = (job && job.status === "running") ? "جارٍ اكتشاف المسار (traceroute)..." : "لا توجد قفزات.";
+    tr.appendChild(td); body.appendChild(tr); return;
+  }
+  for (const h of hops){
+    const tr = document.createElement("tr");
+    const loss = (h.sent > 0) ? Number(h.lost_pct || 0) : null;
+    const lossCls = pathDiagLossClass(loss);
+    const ipTxt = h.ip || (h.timeout_hop ? "*" : "—");
+    const status = h.done ? (h.ip ? "مكتمل" : "لا استجابة") : (h.ip ? "مباشر" : "انتظار");
+    const cells = [
+      String(h.hop ?? ""),
+      ipTxt,
+      (loss == null ? "—" : loss.toFixed(1) + "%"),
+      String(h.sent ?? 0),
+      (h.last_ms == null ? "—" : h.last_ms + " ms"),
+      (h.min_ms == null ? "—" : h.min_ms + " ms"),
+      (h.avg_ms == null ? "—" : h.avg_ms + " ms"),
+      (h.max_ms == null ? "—" : h.max_ms + " ms"),
+      status
+    ];
+    cells.forEach((v, i) => {
+      const td = document.createElement("td");
+      td.textContent = v;
+      if (i === 2 && lossCls) td.className = lossCls;
+      if (i === 8 && !h.done && h.ip){
+        const dot = document.createElement("span"); dot.className = "pathdiag-live"; td.appendChild(dot);
+      }
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  }
+}
+async function pollPathDiag(){
+  const job = state.pathDiagJob;
+  const name = state.detailName;
+  if (!job || !job.id || !name) return;
+  try {
+    const j = await apiJSON(`/api/tools/pathdiag/status?job_id=${encodeURIComponent(job.id)}`);
+    if (!state.detailName || state.detailName !== name) return;
+    state.pathDiagJob = j.job || job;
+    renderPathDiag(state.pathDiagJob);
+    if (state.pathDiagJob && state.pathDiagJob.status === "running"){
+      stopPathDiagPoll();
+      state.pathDiagTimer = setTimeout(pollPathDiag, 1000);
+    } else {
+      stopPathDiagPoll();
+      const btn = $("tool-pathdiag"); if (btn) btn.disabled = false;
+    }
+  } catch (e){
+    stopPathDiagPoll();
+    const btn = $("tool-pathdiag"); if (btn) btn.disabled = false;
+    const msg = $("pathdiag-msg");
+    if (msg){ msg.hidden = false; msg.className = "msg bad"; msg.textContent = e.message || "تعذر قراءة حالة فحص المسار"; }
+  }
+}
+async function runPathDiag(){
+  const name = state.detailName;
+  if (!name) return;
+  stopPathDiagPoll();
+  const btn = $("tool-pathdiag");
+  if (btn) btn.disabled = true;
+  const box = $("pathdiag-box");
+  if (box) box.hidden = false;
+  renderPathDiag({status:"running", target:name, hops:[], count:10});
+  try {
+    const j = await postJSON("/api/tools/pathdiag/start", {name, count:10});
+    state.pathDiagJob = j.job;
+    renderPathDiag(state.pathDiagJob);
+    stopPathDiagPoll();
+    state.pathDiagTimer = setTimeout(pollPathDiag, 1000);
+  } catch (e){
+    if (btn) btn.disabled = false;
+    const msg = $("pathdiag-msg");
+    if (msg){ msg.hidden = false; msg.className = "msg bad"; msg.textContent = e.message || "تعذر بدء فحص المسار"; }
+  }
+}
+
 async function runPortScan(){
   const name = state.detailName;
   if (!name || state.toolsBusy) return;
@@ -2418,6 +2539,8 @@ $("scan-all").addEventListener("change", (e) => {
 });
 $("det-check").addEventListener("click", checkPorts);
 if ($("tool-trace")) $("tool-trace").addEventListener("click", runTraceroute);
+if ($("tool-pathdiag")) $("tool-pathdiag").addEventListener("click", runPathDiag);
+if ($("pathdiag-stop")) $("pathdiag-stop").addEventListener("click", () => { stopPathDiagPoll(); const b=$("tool-pathdiag"); if(b) b.disabled=false; const sub=$("pathdiag-sub"); if(sub) sub.textContent += " (تم إيقاف العرض)"; });
 if ($("tool-ports")) $("tool-ports").addEventListener("click", runPortScan);
 if ($("tool-reboot")) $("tool-reboot").addEventListener("click", openRebootDialog);
 if ($("tools-close")) $("tools-close").addEventListener("click", () => $("tools-dlg").close());
@@ -2430,6 +2553,10 @@ $("detail").addEventListener("click", (e) => {
 });
 $("det-close").addEventListener("click", () => $("detail").close());
 $("detail").addEventListener("close", () => {
+  stopPathDiagPoll();
+  state.pathDiagJob = null;
+  const pb = $("pathdiag-box"); if (pb) pb.hidden = true;
+  const pm = $("pathdiag-msg"); if (pm){ pm.hidden = true; pm.textContent=''; pm.className='msg'; }
   state.detailName = null;
   state.detailSnmp = null;
   state.detailSnmpAt = 0;
