@@ -364,3 +364,215 @@ def mark_reboot(name, now=None):
 def reset_reboot_state():
     with _REBOOT_LOCK:
         _REBOOT_AT.clear()
+
+
+# ---------------------------------------------------------------- Live path diagnostics (MTR/pathping-like)
+_PATH_JOBS: dict[str, dict] = {}
+_PATH_LOCK = threading.Lock()
+_PATH_JOB_TTL = 300.0
+
+
+def _cleanup_path_jobs(now=None):
+    now = time.time() if now is None else now
+    with _PATH_LOCK:
+        stale = [k for k, v in _PATH_JOBS.items() if now - float(v.get('updated_at') or v.get('started_at') or now) > _PATH_JOB_TTL]
+        for k in stale:
+            _PATH_JOBS.pop(k, None)
+
+
+def start_pathdiag(ip, *, count=10, max_hops=MAX_TRACE_HOPS):
+    # Start async live path diagnostics job. Returns job id.
+    target = valid_target_ip(ip)
+    if not target:
+        raise ToolError("عنوان IP غير صالح لهذا الجهاز")
+    count = max(1, min(int(count or 10), 20))
+    max_hops = max(1, min(int(max_hops or MAX_TRACE_HOPS), 30))
+    _cleanup_path_jobs()
+    job_id = f"pd_{int(time.time()*1000)}_{os.getpid()}_{len(_PATH_JOBS)+1}"
+    job = {
+        'id': job_id,
+        'target': target,
+        'status': 'running',
+        'started_at': time.time(),
+        'updated_at': time.time(),
+        'count': count,
+        'max_hops': max_hops,
+        'hops': [],
+        'error': '',
+        'reached': False,
+    }
+    with _PATH_LOCK:
+        _PATH_JOBS[job_id] = job
+    t = threading.Thread(target=_run_pathdiag_job, args=(job_id,), daemon=True, name=f"nabd-pathdiag-{job_id[-6:]}")
+    t.start()
+    return job_id
+
+
+def get_pathdiag(job_id):
+    _cleanup_path_jobs()
+    with _PATH_LOCK:
+        job = _PATH_JOBS.get(str(job_id or '').strip())
+        if not job:
+            return None
+        return {
+            'id': job['id'], 'target': job['target'], 'status': job['status'],
+            'started_at': job['started_at'], 'updated_at': job['updated_at'],
+            'count': job['count'], 'max_hops': job['max_hops'],
+            'reached': job.get('reached', False), 'error': job.get('error', ''),
+            'hops': [dict(h) for h in (job.get('hops') or [])],
+        }
+
+
+def _path_job_update(job_id, **fields):
+    with _PATH_LOCK:
+        job = _PATH_JOBS.get(job_id)
+        if not job:
+            return None
+        job.update(fields)
+        job['updated_at'] = time.time()
+        return job
+
+
+def _ping_once_ms(ip, timeout_ms=900):
+    ip = valid_target_ip(ip)
+    if not ip:
+        return None
+    if os.name == 'nt':
+        cmd = ['ping', '-n', '1', '-w', str(int(timeout_ms)), ip]
+    else:
+        w = max(1, int((timeout_ms + 999) / 1000))
+        cmd = ['ping', '-n', '-c', '1', '-W', str(w), ip]
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, errors='replace',
+                              timeout=max(2.0, timeout_ms / 1000.0 + 1.5), check=False,
+                              creationflags=flags)
+    except Exception:
+        return None
+    out = ((proc.stdout or '') + '\n' + (proc.stderr or ''))
+    m = _RTT_RE.search(out)
+    if proc.returncode == 0 and m:
+        return round(float(m.group(1).replace(',', '.')), 1)
+    low = out.lower().replace(' ', '')
+    if proc.returncode == 0 and ('<1ms' in low):
+        return 0.5
+    return None
+
+
+def _probe_hop_packets(job_id, hop_index, ip, count):
+    for _ in range(count):
+        with _PATH_LOCK:
+            job = _PATH_JOBS.get(job_id)
+            if not job or job.get('status') != 'running':
+                return
+            hops = job.get('hops') or []
+            if hop_index >= len(hops):
+                return
+            h = dict(hops[hop_index])
+        rtt = _ping_once_ms(ip, timeout_ms=900)
+        h['sent'] = int(h.get('sent') or 0) + 1
+        hist = list(h.get('history') or [])
+        if rtt is None:
+            h['last_ms'] = None
+            hist.append(None)
+        else:
+            h['received'] = int(h.get('received') or 0) + 1
+            h['last_ms'] = rtt
+            vals = [v for v in hist if isinstance(v, (int, float))] + [rtt]
+            h['min_ms'] = round(min(vals), 1)
+            h['max_ms'] = round(max(vals), 1)
+            h['avg_ms'] = round(sum(vals) / len(vals), 1)
+            hist.append(rtt)
+        h['history'] = hist[-50:]
+        sent = h['sent']
+        lost = sent - int(h.get('received') or 0)
+        h['lost_pct'] = round((lost / sent) * 100, 1) if sent else 0.0
+        with _PATH_LOCK:
+            job = _PATH_JOBS.get(job_id)
+            if not job or job.get('status') != 'running':
+                return
+            hops = job.get('hops') or []
+            if hop_index < len(hops):
+                hops[hop_index] = h
+                job['hops'] = hops
+                job['updated_at'] = time.time()
+        time.sleep(0.15)
+
+
+def _run_pathdiag_job(job_id):
+    try:
+        with _PATH_LOCK:
+            job = _PATH_JOBS.get(job_id)
+            if not job:
+                return
+            target = job['target']
+            count = int(job.get('count') or 10)
+            max_hops = int(job.get('max_hops') or MAX_TRACE_HOPS)
+
+        trace = traceroute(target, timeout=45.0, max_hops=max_hops)
+        hops_raw = trace.get('hops') or []
+        display = []
+        for h in hops_raw:
+            ip = h.get('ip')
+            display.append({
+                'hop': h.get('hop'),
+                'ip': ip,
+                'sent': 0, 'received': 0, 'lost_pct': 0.0,
+                'last_ms': None, 'min_ms': None, 'avg_ms': None, 'max_ms': None,
+                'history': [], 'done': False, 'timeout_hop': bool(h.get('timeout')),
+            })
+        with _PATH_LOCK:
+            job = _PATH_JOBS.get(job_id)
+            if not job:
+                return
+            job['hops'] = display
+            job['reached'] = bool(trace.get('reached'))
+            job['updated_at'] = time.time()
+
+        threads = []
+        for idx, h in enumerate(display):
+            ip = h.get('ip')
+            if not ip:
+                with _PATH_LOCK:
+                    job = _PATH_JOBS.get(job_id)
+                    if job and idx < len(job.get('hops') or []):
+                        hh = dict(job['hops'][idx])
+                        hh['sent'] = count
+                        hh['received'] = 0
+                        hh['lost_pct'] = 100.0
+                        hh['done'] = True
+                        job['hops'][idx] = hh
+                        job['updated_at'] = time.time()
+                continue
+            th = threading.Thread(target=_probe_hop_packets, args=(job_id, idx, ip, count), daemon=True)
+            th.start()
+            threads.append((idx, th))
+
+        for idx, th in threads:
+            th.join(timeout=max(30, count * 3))
+            with _PATH_LOCK:
+                job = _PATH_JOBS.get(job_id)
+                if job and idx < len(job.get('hops') or []):
+                    hh = dict(job['hops'][idx])
+                    hh['done'] = True
+                    if hh.get('sent', 0) > 0 and hh.get('received', 0) == 0:
+                        hh['lost_pct'] = 100.0
+                    job['hops'][idx] = hh
+                    job['updated_at'] = time.time()
+
+        with _PATH_LOCK:
+            job = _PATH_JOBS.get(job_id)
+            if not job:
+                return
+            for i, hh in enumerate(job.get('hops') or []):
+                if not hh.get('done'):
+                    hh = dict(hh)
+                    hh['done'] = True
+                    if hh.get('sent', 0) == 0 and hh.get('timeout_hop'):
+                        hh['sent'] = count
+                        hh['lost_pct'] = 100.0
+                    job['hops'][i] = hh
+            job['status'] = 'done'
+            job['updated_at'] = time.time()
+    except Exception as e:
+        _path_job_update(job_id, status='error', error=str(e)[:300])

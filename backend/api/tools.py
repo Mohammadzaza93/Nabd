@@ -94,6 +94,44 @@ def register(app, *, devices, lock, write_guard, config_snapshot,
         payload.update(result)
         return jsonify(payload)
 
+    @bp.route("/api/tools/pathdiag/start", methods=["POST"])
+    def api_tools_pathdiag_start():
+        guard = write_guard()
+        if guard:
+            return guard
+        data = request.get_json(silent=True) or {}
+        name = str(data.get("name") or "").strip()
+        device = _device_by_name(devices, lock, name)
+        if not device:
+            return _error("لم أجد الجهاز في الجرد", 404)
+        count = data.get("count", 10)
+        try:
+            count = int(count)
+        except Exception:
+            count = 10
+        count = max(1, min(count, 20))
+        try:
+            job_id = tools_service.start_pathdiag(device.get("ip"), count=count)
+            job = tools_service.get_pathdiag(job_id) or {"id": job_id}
+        except tools_service.ToolError as e:
+            return _error(str(e), 400)
+        except Exception as e:  # noqa: BLE001
+            return _error("تعذر بدء فحص المسار: " + str(e)[:180], 502)
+        return jsonify({"ok": True, "name": name, "ip": device.get("ip"), "job": job})
+
+    @bp.route("/api/tools/pathdiag/status")
+    def api_tools_pathdiag_status():
+        guard = write_guard()
+        if guard:
+            return guard
+        job_id = str(request.args.get("job_id") or request.args.get("id") or "").strip()
+        if not job_id:
+            return _error("job_id مطلوب", 400)
+        job = tools_service.get_pathdiag(job_id)
+        if not job:
+            return _error("لم أجد جلسة الفحص (انتهت أو غير موجودة)", 404)
+        return jsonify({"ok": True, "job": job})
+
     @bp.route("/api/tools/reboot", methods=["POST"])
     def api_tools_reboot():
         guard = write_guard()
