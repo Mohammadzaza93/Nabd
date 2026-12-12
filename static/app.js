@@ -4517,4 +4517,8 @@ function renderNoc(){
 if($("nocbtn")) $("nocbtn").addEventListener("click", ()=> setNoc(!document.body.classList.contains("noc-mode")));
 if($("noc-exit")) $("noc-exit").addEventListener("click", ()=> setNoc(false));
 if($("noc-sound")) $("noc-sound").addEventListener("click", ()=>{ setSoundEnabled(!soundEnabled()); renderNoc(); if(soundEnabled()) playAlertBeep(); });
-try{ if(localStorage.getItem(NOCKEY)==="1") setNoc(true); }catch(e){}
+try{
+  const qnoc = new URLSearchParams(location.search).get("noc");
+  if (location.pathname === "/noc" || qnoc === "1") setNoc(true);
+  else if (localStorage.getItem(NOCKEY)==="1") setNoc(true);
+}catch(e){}
