@@ -17,6 +17,7 @@ const state = {q:"", group:"", kindFilter:"", filter:"all", sort:"status", pause
                data:null, timer:null, loading:false, groups:[], failed:false, editing:null,
                detailName:null, scanTimer:null, scanResults:[], settings:null,
                detailSnmp:null, detailTab:"system", detailSnmpAt:0, detailSnmpBusy:false,
+               toolsInfo:null, toolsBusy:false,
                view:"devices", reportRange:"24h", report:null, reportBusy:false,
                detailRange:"24h", detailMetrics:null, detailMetricsRange:"",
                sensorDetail:null, sensorRange:"24h", sensorBusy:false,
@@ -2065,6 +2066,7 @@ function openDetail(name){
   setDetailTab("system");
   $("detail").showModal();
   updateMaintHint();
+  loadToolsInfo();
   loadSnmpDetail(name, false);
 }
 async function checkPorts(){
@@ -2083,6 +2085,223 @@ async function checkPorts(){
     btn.disabled = false;
   }
 }
+
+/* ---------------- الأدوات السريعة: Traceroute / منافذ / إعادة تشغيل ---------------- */
+function toolEl(tag, cls, text){
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+}
+function openToolsDialog(title){
+  const dlg = $("tools-dlg");
+  if (!dlg) return;
+  $("tools-title").textContent = title;
+  if (!dlg.open) dlg.showModal();
+}
+function toolsLoading(text){
+  const body = $("tools-body");
+  if (!body) return;
+  body.replaceChildren(toolEl("div", "hint", text || "جارٍ التنفيذ…"));
+}
+function toolsError(text){
+  const body = $("tools-body");
+  if (!body) return;
+  body.replaceChildren(toolEl("div", "msg bad", text || "تعذر تنفيذ الأداة"));
+}
+async function loadToolsInfo(){
+  try {
+    const r = await fetch("/api/tools/info", {cache:"no-store"});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+    state.toolsInfo = j;
+  } catch (e){
+    state.toolsInfo = null;
+  }
+  renderToolsInfo();
+  return state.toolsInfo;
+}
+function renderToolsInfo(){
+  const info = state.toolsInfo;
+  const role = (document.body.dataset.role || "admin");
+  const btn = $("tool-reboot");
+  const hint = $("tools-hint");
+  if (btn){
+    const isAdmin = role === "admin";
+    btn.hidden = !isAdmin;
+    const conf = (info && info.reboot) || {};
+    const available = conf.available || [];
+    btn.disabled = !conf.enabled || !available.length;
+    btn.title = !conf.enabled
+      ? "إعادة التشغيل غير مفعّلة في الإعدادات"
+      : (!available.length ? "لم تُضبط بيانات SNMP أو SSH" : "");
+  }
+  if (!hint) return;
+  if (!info){
+    hint.textContent = "تعذر تحميل حالة الأدوات — سيعمل الفحص عند المحاولة.";
+    return;
+  }
+  const conf = info.reboot || {};
+  if (role !== "admin"){
+    hint.textContent = "Traceroute وفحص المنافذ متاحان. إعادة التشغيل تتطلب حساب مدير.";
+  } else if (!conf.enabled){
+    hint.textContent = "إعادة التشغيل معطّلة — فعّلها من remote_reboot في الإعدادات عند الحاجة.";
+  } else if (!(conf.available || []).length){
+    const notes = Object.values(conf.notes || {}).filter(Boolean);
+    hint.textContent = notes.length ? notes[0] : "لم تُضبط بيانات إعادة التشغيل بعد.";
+  } else {
+    hint.textContent = "إعادة التشغيل متاحة عبر: " + conf.available.map(m => m === "snmp" ? "SNMP" : "SSH").join(" · ");
+  }
+}
+async function runTraceroute(){
+  const name = state.detailName;
+  if (!name || state.toolsBusy) return;
+  state.toolsBusy = true;
+  const btn = $("tool-trace");
+  if (btn) btn.disabled = true;
+  openToolsDialog("Traceroute — " + name);
+  toolsLoading("جارٍ تتبع المسار… قد يستغرق حتى 30 ثانية.");
+  try {
+    const j = await postJSON("/api/tools/traceroute", {name});
+    renderTraceroute(j);
+  } catch (e){
+    toolsError(e.message || "تعذر تنفيذ Traceroute");
+  } finally {
+    state.toolsBusy = false;
+    if (btn) btn.disabled = false;
+  }
+}
+function renderTraceroute(j){
+  const body = $("tools-body");
+  if (!body) return;
+  body.replaceChildren();
+  const hops = j.hops || [];
+  let summary;
+  let kind = "ok";
+  if (j.reached){
+    summary = "وصل إلى الهدف " + j.target + " عبر " + hops.length + " قفزة.";
+  } else if (j.stopped_at){
+    kind = "bad";
+    summary = "لم يصل إلى " + j.target + " — أول انقطاع عند القفزة " + j.stopped_at + ".";
+  } else {
+    kind = "bad";
+    summary = "لم يصل إلى " + j.target + " خلال " + hops.length + " قفزة.";
+  }
+  body.appendChild(toolEl("div", "msg " + kind, summary));
+  if (!hops.length){
+    body.appendChild(toolEl("div", "hint", "لم تُرجع الأداة أي قفزات."));
+    return;
+  }
+  const lastOk = hops.reduce((acc, h, i) => (!h.timeout ? i : acc), -1);
+  const list = toolEl("ol", "hops");
+  hops.forEach((h, i) => {
+    let cls = "hop";
+    if (h.timeout) cls += " timeout";
+    else cls += " ok";
+    if (h.ip === j.target) cls += " target";
+    else if (i === lastOk) cls += " last-ok";
+    const row = toolEl("li", cls);
+    row.appendChild(toolEl("span", "hop-n", String(h.hop)));
+    row.appendChild(toolEl("span", "hop-ip", h.ip || "لا استجابة"));
+    row.appendChild(toolEl("span", "hop-rtt", h.timeout ? "—" : (h.rtt_ms == null ? "—" : h.rtt_ms + " ms")));
+    list.appendChild(row);
+  });
+  body.appendChild(list);
+}
+async function runPortScan(){
+  const name = state.detailName;
+  if (!name || state.toolsBusy) return;
+  state.toolsBusy = true;
+  const btn = $("tool-ports");
+  if (btn) btn.disabled = true;
+  openToolsDialog("فحص المنافذ — " + name);
+  toolsLoading("جارٍ فحص المنافذ…");
+  try {
+    const j = await postJSON("/api/tools/ports", {name});
+    renderPortScan(j);
+  } catch (e){
+    toolsError(e.message || "تعذر فحص المنافذ");
+  } finally {
+    state.toolsBusy = false;
+    if (btn) btn.disabled = false;
+  }
+}
+function renderPortScan(j){
+  const body = $("tools-body");
+  if (!body) return;
+  body.replaceChildren();
+  const rows = (j.ports || []).slice().sort((a, b) => (b.open - a.open) || (a.port - b.port));
+  const opened = rows.filter(p => p.open).map(p => p.port);
+  const openText = opened.length ? ("مفتوح: " + opened.join("، ")) : "لا منافذ مفتوحة من القائمة المفحوصة.";
+  body.appendChild(toolEl("div", "msg " + (opened.length ? "ok" : ""), openText));
+  if (!rows.length){
+    body.appendChild(toolEl("div", "hint", "لم تُرجع الأداة أي منافذ."));
+    return;
+  }
+  const grid = toolEl("div", "ports-grid");
+  for (const p of rows){
+    const pill = toolEl("span", "port-pill " + (p.open ? "up" : "down"));
+    pill.appendChild(toolEl("b", null, String(p.port)));
+    if (p.service) pill.appendChild(toolEl("span", "svc", p.service));
+    pill.title = (p.service ? p.service + " — " : "") + (p.open ? "مفتوح" : "مغلق") +
+      (p.ms == null ? "" : " · " + p.ms + " ms");
+    grid.appendChild(pill);
+  }
+  body.appendChild(grid);
+}
+async function openRebootDialog(){
+  if ((document.body.dataset.role || "admin") !== "admin") return;
+  const info = state.toolsInfo || await loadToolsInfo();
+  const conf = (info && info.reboot) || {};
+  const available = conf.available || [];
+  if (!conf.enabled){
+    if (typeof showToast === "function") showToast("إعادة التشغيل غير مفعّلة في الإعدادات", "bad");
+    return;
+  }
+  if (!available.length){
+    const notes = Object.values(conf.notes || {}).filter(Boolean);
+    if (typeof showToast === "function") showToast(notes[0] || "لم تُضبط بيانات إعادة التشغيل", "bad");
+    return;
+  }
+  $("rb-device").textContent = state.detailName || "—";
+  const box = $("rb-methods");
+  box.replaceChildren();
+  available.forEach((method, index) => {
+    const label = toolEl("label", "check");
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "rb-method";
+    input.value = method;
+    input.checked = index === 0;
+    label.append(input, document.createTextNode(method === "snmp" ? "SNMP SET" : "SSH"));
+    box.appendChild(label);
+  });
+  $("rb-pass").value = "";
+  msg("rb-msg", "");
+  $("reboot-dlg").showModal();
+}
+async function submitReboot(){
+  const name = state.detailName;
+  const methodEl = document.querySelector('input[name="rb-method"]:checked');
+  if (!name || !methodEl) return;
+  const password = $("rb-pass").value;
+  if (!password){ msg("rb-msg", "أدخل كلمة مرور المدير للتأكيد", "bad"); return; }
+  const btn = $("rb-go");
+  btn.disabled = true;
+  msg("rb-msg", "جارٍ إرسال أمر إعادة التشغيل…");
+  try {
+    const j = await postJSON("/api/tools/reboot", {name, method: methodEl.value, password});
+    msg("rb-msg", j.message || "أُرسل أمر إعادة التشغيل.", "ok");
+    $("reboot-dlg").close();
+    if (typeof showToast === "function") showToast("أُرسل أمر إعادة التشغيل ✓", "ok");
+    setTimeout(() => { if (typeof load === "function") load(); }, 3000);
+  } catch (e){
+    msg("rb-msg", e.message || "تعذر إرسال أمر إعادة التشغيل", "bad");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 
 async function snmpTest(){
   msg("snmp-msg", "جارٍ اختبار SNMP…");
@@ -2183,6 +2402,12 @@ $("scan-all").addEventListener("change", (e) => {
   for (const cb of document.querySelectorAll(".scan-check")) cb.checked = e.target.checked;
 });
 $("det-check").addEventListener("click", checkPorts);
+if ($("tool-trace")) $("tool-trace").addEventListener("click", runTraceroute);
+if ($("tool-ports")) $("tool-ports").addEventListener("click", runPortScan);
+if ($("tool-reboot")) $("tool-reboot").addEventListener("click", openRebootDialog);
+if ($("tools-close")) $("tools-close").addEventListener("click", () => $("tools-dlg").close());
+if ($("rb-go")) $("rb-go").addEventListener("click", submitReboot);
+if ($("rb-cancel")) $("rb-cancel").addEventListener("click", () => $("reboot-dlg").close());
 $("detail").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-maint]");
   if (!b || !state.detailName) return;

@@ -173,6 +173,34 @@ def _normalize_config(cfg):
     level = str(v3.get("security_level") or "authPriv").strip()
     v3["security_level"] = level if level in ("noAuthNoPriv", "authNoPriv", "authPriv") else "authPriv"
 
+    # إعادة التشغيل عن بُعد (معطّلة افتراضياً؛ تتطلب ضبطاً صريحاً)
+    rb = cfg.get("remote_reboot") or {}
+    cfg["remote_reboot"] = rb
+    rb["enabled"] = bool(rb.get("enabled", False))
+    methods = [str(m).strip().lower() for m in (rb.get("methods") or ["snmp", "ssh"])]
+    rb["methods"] = [m for m in ("snmp", "ssh") if m in methods]
+    rb["cooldown_seconds"] = _as_int(rb.get("cooldown_seconds", 120), 120, 0)
+    rb_snmp = rb.get("snmp") or {}
+    rb["snmp"] = rb_snmp
+    rb_snmp["community"] = str(rb_snmp.get("community") or "").strip()
+    rb_snmp["oid"] = str(rb_snmp.get("oid") or "").strip().strip(".")
+    rb_snmp["value"] = _as_int(rb_snmp.get("value", 1), 1, 0)
+    rb_snmp["port"] = _as_int(rb_snmp.get("port", 161), 161, 1)
+    rb_snmp["timeout"] = _as_range(rb_snmp.get("timeout", 2.0), 2.0, 0.2, 15)
+    rb_snmp["retries"] = _as_int(rb_snmp.get("retries", 1), 1, 0)
+    rb_snmp["kind_oids"] = {
+        str(k).strip().lower(): str(v).strip().strip(".")
+        for k, v in (rb_snmp.get("kind_oids") or {}).items() if str(v).strip()
+    }
+    rb_ssh = rb.get("ssh") or {}
+    rb["ssh"] = rb_ssh
+    rb_ssh["port"] = _as_int(rb_ssh.get("port", 22), 22, 1)
+    rb_ssh["user"] = str(rb_ssh.get("user") or "").strip()
+    rb_ssh["password"] = str(rb_ssh.get("password") or "")
+    rb_ssh["command"] = str(rb_ssh.get("command") or "reboot").strip() or "reboot"
+    rb_ssh["timeout"] = _as_range(rb_ssh.get("timeout", 6.0), 6.0, 1, 60)
+    rb_ssh["strict_host_key"] = bool(rb_ssh.get("strict_host_key", False))
+
     met = cfg.get("metrics") or {}
     cfg["metrics"] = met
     met["enabled"] = bool(met.get("enabled", True))

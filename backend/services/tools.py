@@ -1,0 +1,366 @@
+# -*- coding: utf-8 -*-
+"""أدوات تشخيص سريعة لكل جهاز: Traceroute، فحص المنافذ، وإعادة التشغيل عن بُعد.
+
+هذه الطبقة لا تعرف Flask: تستقبل جهازاً (dict) وإعدادات، وتعيد نتائج جاهزة
+للعرض. كل الأوامر تُبنى كقوائم معاملات (بلا shell) والعنوان يُتحقق منه أولاً،
+حتى لا يمكن تمرير أي أمر عشوائي من الواجهة.
+"""
+from __future__ import annotations
+
+import importlib.util
+import ipaddress
+import os
+import re
+import socket
+import subprocess
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+DEFAULT_PORTS = (
+    21, 22, 23, 25, 53, 80, 139, 443, 445, 554, 631,
+    3389, 8000, 8080, 8291, 8728, 9100,
+)
+
+PORT_SERVICES = {
+    21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS",
+    80: "HTTP", 139: "NetBIOS", 443: "HTTPS", 445: "SMB", 554: "RTSP",
+    631: "IPP", 3389: "RDP", 8000: "Hikvision", 8080: "HTTP-Alt",
+    8291: "Winbox", 8728: "RouterOS API", 9100: "Printer",
+}
+
+MAX_TRACE_HOPS = 20
+MAX_PORT_TARGETS = 64
+MAX_OUTPUT = 20000
+
+_IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+_RTT_RE = re.compile(r"(?:<\s*)?(\d+(?:[.,]\d+)?)\s*ms", re.I)
+_HOP_RE = re.compile(r"^(\d{1,2})\b")
+
+_REBOOT_AT: dict[str, float] = {}
+_REBOOT_LOCK = threading.Lock()
+
+
+class ToolError(Exception):
+    """خطأ متوقع في أداة تشخيص (يُعرض للمستخدم كما هو)."""
+
+
+def valid_target_ip(value):
+    """يعيد عنوان IPv4 قانوني أو None. يمنع تمرير أي نص للأوامر."""
+    try:
+        ip = ipaddress.ip_address(str(value or "").strip())
+    except ValueError:
+        return None
+    if ip.version != 4 or ip.is_unspecified or ip.is_multicast:
+        return None
+    return str(ip)
+
+
+def parse_traceroute(text):
+    """يحلّل خرج tracert (Windows) أو traceroute (Unix) إلى قفزات."""
+    hops = {}
+    for raw in str(text or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        match = _HOP_RE.match(line)
+        if not match:
+            continue
+        number = int(match.group(1))
+        if number < 1 or number > MAX_TRACE_HOPS:
+            continue
+        ip_match = _IP_RE.search(line)
+        rtts = [float(x.replace(",", ".")) for x in _RTT_RE.findall(line)]
+        ip = ip_match.group(0) if ip_match else None
+        if ip and not valid_target_ip(ip):
+            ip = None
+        hops[number] = {
+            "hop": number,
+            "ip": ip,
+            "rtt_ms": round(min(rtts), 1) if rtts else None,
+            "timeout": ip is None,
+        }
+    return [hops[n] for n in sorted(hops)]
+
+
+def traceroute(ip, timeout=30.0, max_hops=MAX_TRACE_HOPS):
+    """يشغّل traceroute على الخادم ويعيد قائمة القفزات ونقطة التوقف."""
+    target = valid_target_ip(ip)
+    if not target:
+        raise ToolError("عنوان IP غير صالح لهذا الجهاز")
+    if os.name == "nt":
+        cmd = ["tracert", "-d", "-h", str(max_hops), "-w", "900", target]
+    else:
+        cmd = ["traceroute", "-n", "-m", str(max_hops), "-q", "1",
+               "-w", "2", target]
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    started = time.perf_counter()
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, errors="replace",
+            timeout=timeout, check=False, creationflags=flags,
+        )
+    except FileNotFoundError as e:
+        raise ToolError("أداة traceroute غير مثبتة على الخادم") from e
+    except subprocess.TimeoutExpired as e:
+        raise ToolError("انتهت مهلة تتبع المسار (30 ثانية)") from e
+    output = ((proc.stdout or "") + "\n" + (proc.stderr or ""))[:MAX_OUTPUT]
+    hops = parse_traceroute(output)
+    reached = bool(hops and hops[-1]["ip"] == target)
+    stopped_at = None
+    if not reached:
+        for hop in hops:
+            if hop["timeout"]:
+                stopped_at = hop["hop"]
+                break
+        if stopped_at is None and hops:
+            stopped_at = min(hops[-1]["hop"] + 1, max_hops)
+    return {
+        "target": target,
+        "hops": hops,
+        "reached": reached,
+        "stopped_at": stopped_at,
+        "exit_code": proc.returncode,
+        "elapsed_ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+def probe_ports(ip, ports=None, timeout=0.7):
+    """يفحص منافذ TCP سريعة ويعيد حالة كل منفذ (مفتوح/مغلق) لا المفتوحة فقط."""
+    target = valid_target_ip(ip)
+    if not target:
+        raise ToolError("عنوان IP غير صالح لهذا الجهاز")
+    wanted = []
+    for value in (ports or DEFAULT_PORTS):
+        try:
+            port = int(value)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= port <= 65535 and port not in wanted:
+            wanted.append(port)
+    if not wanted:
+        raise ToolError("لا توجد منافذ صالحة للفحص")
+    wanted = wanted[:MAX_PORT_TARGETS]
+
+    def one(port):
+        started = time.perf_counter()
+        opened = False
+        try:
+            with socket.create_connection((target, port), timeout=timeout):
+                opened = True
+        except OSError:
+            opened = False
+        return {
+            "port": port,
+            "service": PORT_SERVICES.get(port, ""),
+            "open": opened,
+            "ms": round((time.perf_counter() - started) * 1000, 1),
+        }
+
+    with ThreadPoolExecutor(max_workers=min(24, len(wanted))) as pool:
+        rows = list(pool.map(one, wanted))
+    return {
+        "target": target,
+        "ports": rows,
+        "open": [row["port"] for row in rows if row["open"]],
+    }
+
+
+# ---------------------------------------------------------------- إعادة التشغيل
+def _truthy(value, default=False):
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("1", "true", "yes", "on", "enabled")
+
+
+def _to_int(value, default, minimum=0):
+    try:
+        return max(minimum, int(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def _to_float(value, default, minimum=0.1):
+    try:
+        return max(minimum, float(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def reboot_options(cfg):
+    """يقرأ إعدادات إعادة التشغيل مع السماح بتجاوزها عبر متغيرات البيئة."""
+    raw = dict((cfg or {}).get("remote_reboot") or {})
+    env = os.environ
+    methods = [str(m).strip().lower() for m in (raw.get("methods") or ["snmp", "ssh"])]
+    methods = [m for m in ("snmp", "ssh") if m in methods]
+
+    snmp = dict(raw.get("snmp") or {})
+    snmp["community"] = (env.get("NABD_REBOOT_SNMP_COMMUNITY")
+                         or str(snmp.get("community") or "")).strip()
+    snmp["oid"] = (env.get("NABD_REBOOT_SNMP_OID")
+                   or str(snmp.get("oid") or "")).strip().strip(".")
+    snmp["value"] = _to_int(snmp.get("value", 1), 1)
+    snmp["port"] = _to_int(snmp.get("port", 161), 161, 1)
+    snmp["timeout"] = _to_float(snmp.get("timeout", 2.0), 2.0, 0.2)
+    snmp["retries"] = _to_int(snmp.get("retries", 1), 1, 0)
+    kind_oids = snmp.get("kind_oids") or {}
+    snmp["kind_oids"] = {
+        str(k).strip().lower(): str(v).strip().strip(".")
+        for k, v in kind_oids.items() if str(v).strip()
+    }
+
+    ssh = dict(raw.get("ssh") or {})
+    ssh["port"] = _to_int(env.get("NABD_REBOOT_SSH_PORT") or ssh.get("port", 22), 22, 1)
+    ssh["user"] = (env.get("NABD_REBOOT_SSH_USER")
+                   or str(ssh.get("user") or "")).strip()
+    ssh["password"] = env.get("NABD_REBOOT_SSH_PASSWORD") or str(ssh.get("password") or "")
+    ssh["command"] = (env.get("NABD_REBOOT_SSH_COMMAND")
+                      or str(ssh.get("command") or "reboot")).strip()
+    ssh["timeout"] = _to_float(ssh.get("timeout", 6.0), 6.0, 1.0)
+    ssh["strict_host_key"] = _truthy(ssh.get("strict_host_key"), False)
+
+    return {
+        "enabled": _truthy(env.get("NABD_REBOOT_ENABLED"), _truthy(raw.get("enabled"))),
+        "methods": methods,
+        "cooldown_seconds": _to_int(raw.get("cooldown_seconds", 120), 120, 0),
+        "snmp": snmp,
+        "ssh": ssh,
+    }
+
+
+def _paramiko_available():
+    return importlib.util.find_spec("paramiko") is not None
+
+
+def method_status(opts):
+    """يعيد {method: سبب عدم الإتاحة}؛ الطريقة المتاحة سببها نص فارغ."""
+    status = {}
+    if "snmp" in opts["methods"]:
+        snmp = opts["snmp"]
+        if not snmp.get("community"):
+            status["snmp"] = "لم تُضبط كلمة مجتمع الكتابة (SNMP write community)"
+        elif not (snmp.get("oid") or snmp.get("kind_oids")):
+            status["snmp"] = "لم يُضبط OID إعادة التشغيل"
+        else:
+            status["snmp"] = ""
+    if "ssh" in opts["methods"]:
+        ssh = opts["ssh"]
+        if not _paramiko_available():
+            status["ssh"] = "مكتبة paramiko غير مثبتة على الخادم"
+        elif not ssh.get("user") or not ssh.get("password"):
+            status["ssh"] = "لم تُضبط بيانات مستخدم SSH"
+        elif not ssh.get("command"):
+            status["ssh"] = "لم يُضبط أمر إعادة التشغيل"
+        else:
+            status["ssh"] = ""
+    return status
+
+
+def available_methods(opts):
+    if not opts.get("enabled"):
+        return []
+    return [m for m, reason in method_status(opts).items() if not reason]
+
+
+def _reboot_oid(device, opts):
+    snmp = opts["snmp"]
+    kind = str((device or {}).get("kind") or "").strip().lower()
+    per_device = str((device or {}).get("reboot_oid") or "").strip().strip(".")
+    return per_device or snmp["kind_oids"].get(kind) or snmp.get("oid") or ""
+
+
+def perform_reboot(device, method, opts, snmp_client_cls=None):
+    """ينفّذ إعادة تشغيل واحدة. يرفع ToolError برسالة عربية واضحة عند الفشل."""
+    if not opts.get("enabled"):
+        raise ToolError("إعادة التشغيل عن بُعد غير مفعّلة في الإعدادات")
+    method = str(method or "").strip().lower()
+    if method not in opts.get("methods", []):
+        raise ToolError("طريقة إعادة التشغيل غير مسموحة")
+    target = valid_target_ip((device or {}).get("ip"))
+    if not target:
+        raise ToolError("عنوان IP غير صالح لهذا الجهاز")
+    status = method_status(opts).get(method, "")
+    if status:
+        raise ToolError(status)
+
+    if method == "snmp":
+        oid = _reboot_oid(device, opts)
+        if not oid:
+            raise ToolError("لم يُضبط OID إعادة التشغيل لهذا النوع من الأجهزة")
+        client_cls = snmp_client_cls
+        if client_cls is None:
+            from snmp import SNMPClient as client_cls  # lazy import
+        snmp = opts["snmp"]
+        client = client_cls(
+            target, snmp["community"], port=snmp["port"],
+            timeout=snmp["timeout"], retries=snmp["retries"],
+        )
+        try:
+            client.set(oid, int(snmp["value"]))
+        except Exception as e:
+            raise ToolError("فشل SNMP SET: " + str(e)[:180]) from e
+        finally:
+            try:
+                client.close()
+            except Exception:
+                pass
+        return {"method": "snmp", "target": target, "oid": oid,
+                "message": "أُرسل أمر إعادة التشغيل عبر SNMP."}
+
+    ssh = opts["ssh"]
+    try:
+        import paramiko
+    except ImportError:
+        raise ToolError("مكتبة paramiko غير مثبتة على الخادم") from None
+    client = paramiko.SSHClient()
+    try:
+        client.load_system_host_keys()
+        policy = (paramiko.RejectPolicy() if ssh["strict_host_key"]
+                  else paramiko.AutoAddPolicy())
+        client.set_missing_host_key_policy(policy)
+        client.connect(
+            target, port=ssh["port"], username=ssh["user"],
+            password=ssh["password"], timeout=ssh["timeout"],
+            allow_agent=False, look_for_keys=False,
+            banner_timeout=ssh["timeout"], auth_timeout=ssh["timeout"],
+        )
+        _stdin, _stdout, _stderr = client.exec_command(
+            ssh["command"], timeout=ssh["timeout"])
+        code = _stdout.channel.recv_exit_status()
+        if code not in (0, -1, None):
+            raise ToolError(f"أمر SSH أعاد رمز خطأ ({code})")
+    except ToolError:
+        raise
+    except Exception as e:
+        raise ToolError("فشل اتصال SSH: " + str(e)[:180]) from e
+    finally:
+        try:
+            client.close()
+        except Exception:
+            pass
+    return {"method": "ssh", "target": target,
+            "message": "أُرسل أمر إعادة التشغيل عبر SSH."}
+
+
+# ---------------------------------------------------------------- منع التكرار
+def cooldown_remaining(name, seconds, now=None):
+    if seconds <= 0:
+        return 0
+    now = time.time() if now is None else now
+    with _REBOOT_LOCK:
+        last = _REBOOT_AT.get(str(name)) or 0.0
+    remaining = seconds - (now - last)
+    return max(0, int(remaining + 0.999))
+
+
+def mark_reboot(name, now=None):
+    now = time.time() if now is None else now
+    with _REBOOT_LOCK:
+        _REBOOT_AT[str(name)] = now
+
+
+def reset_reboot_state():
+    with _REBOOT_LOCK:
+        _REBOOT_AT.clear()

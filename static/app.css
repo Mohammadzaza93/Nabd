@@ -530,3 +530,39 @@ td.fresh{color:var(--tx);font-weight:600}
 .pwa-steps>div{background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .pwa-steps b{display:block;margin-bottom:4px;font-size:13px}
 .pwa-steps .hint{margin:0;display:block;line-height:1.6}
+
+/* الأدوات السريعة داخل تفاصيل الجهاز */
+.tool-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+@media (max-width:620px){.tool-grid{grid-template-columns:1fr}}
+.tool-card{display:flex;align-items:flex-start;gap:9px;text-align:start;padding:10px 12px;
+  border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--tx);
+  cursor:pointer;font:inherit}
+.tool-card:hover{border-color:var(--accent);background:var(--hover)}
+.tool-card:disabled{opacity:.5;cursor:not-allowed}
+.tool-card.danger:hover{border-color:var(--bad);background:var(--bad-bg)}
+.tool-ic{font-size:18px;line-height:1.2}
+.tool-tx{display:grid;gap:2px}
+.tool-tx b{font-size:12.5px;font-weight:700}
+.tool-tx small{color:var(--mut);font-size:11.5px;line-height:1.5}
+.tools-body{display:grid;gap:10px;min-height:60px}
+.hops{list-style:none;margin:0;padding:0;display:grid;gap:0}
+.hop{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;
+  padding:7px 0;border-bottom:1px dashed var(--line)}
+.hop:last-child{border-bottom:0}
+.hop-n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+  background:var(--surface2);border:1px solid var(--line2);font-size:11px;font-weight:700}
+.hop.ok .hop-n{border-color:var(--ok);color:var(--ok)}
+.hop.timeout .hop-n{border-color:var(--bad);color:var(--bad)}
+.hop.target .hop-n{background:var(--ok);border-color:var(--ok);color:#fff}
+.hop.last-ok .hop-ip{font-weight:600}
+.hop-ip{font-family:ui-monospace,Consolas,"Courier New",monospace;direction:ltr;text-align:left;font-size:12.5px}
+.hop.timeout .hop-ip{color:var(--bad)}
+.hop-rtt{color:var(--mut);font-size:11.5px;direction:ltr}
+.ports-grid{display:flex;flex-wrap:wrap;gap:6px}
+.port-pill{display:inline-flex;align-items:center;gap:6px;direction:ltr;font-size:11.5px;
+  border-radius:8px;padding:5px 9px;border:1px solid var(--line2);color:var(--dim)}
+.port-pill b{font-weight:700}
+.port-pill .svc{font-size:10.5px;opacity:.8}
+.port-pill.up{background:var(--ok-bg);border-color:transparent;color:var(--ok)}
+.port-pill.down{opacity:.72}
+

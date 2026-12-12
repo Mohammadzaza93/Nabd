@@ -70,6 +70,29 @@ snmp:
   sfp_rx_min: -20.0   # حد إنذار ضعف استقبال SFP (dBm)
   alert_cooldown_minutes: 30   # منع تكرار نفس التنبيه
 
+# أدوات التشخيص السريعة (معطّلة افتراضياً — فعّلها فقط عند الحاجة)
+# Traceroute وفحص المنافذ يعملان دون هذه الإعدادات؛ هذا القسم لإعادة التشغيل عن بُعد.
+remote_reboot:
+  enabled: false                 # أو NABD_REBOOT_ENABLED=true
+  methods: ["snmp", "ssh"]       # الطرق المسموحة (تُصفّى تلقائياً حسب الإعداد المتوفر)
+  cooldown_seconds: 120          # منع إرسال أمرين متتاليين لنفس الجهاز
+  snmp:
+    community: ""                # كلمة مجتمع الكتابة (وليست مجتمع القراءة) — أو NABD_REBOOT_SNMP_COMMUNITY
+    oid: ""                      # OID إعادة التشغيل الافتراضي (اتركه فارغاً واستخدم kind_oids)
+    value: 1                     # القيمة المرسلة مع SET
+    kind_oids:                   # OID خاص بكل نوع جهاز (kind في devices.csv)
+      mikrotik: "1.3.6.1.4.1.14988.1.1.7.1.0"   # مثال شائع — تحقق من دعم جهازك أولاً
+    port: 161
+    timeout: 2.0
+    retries: 1
+  ssh:
+    port: 22                     # أو NABD_REBOOT_SSH_PORT
+    user: ""                     # أو NABD_REBOOT_SSH_USER
+    password: ""                 # أو NABD_REBOOT_SSH_PASSWORD (لا تكتبه في مستودع عام)
+    command: "reboot"            # أمر ثابت من الإعدادات؛ لا يُقبل أي أمر من المتصفح
+    timeout: 6.0
+    strict_host_key: false       # true = ارفض أي جهاز غير موجود في known_hosts
+
 # السجل التاريخي والتقارير (SLA) — يُحفظ في nabd.db
 metrics:
   enabled: true
