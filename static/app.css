@@ -616,3 +616,18 @@ td.fresh{color:var(--tx);font-weight:600}
 .port-pill.up{background:var(--ok-bg);border-color:transparent;color:var(--ok)}
 .port-pill.down{opacity:.72}
 
+
+
+/* asset QR card */
+.asset-card{display:flex;gap:16px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:14px;padding:14px;background:#fff;color:#111;margin:10px 0}
+.asset-qr{width:180px;height:180px;display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid #ddd;border-radius:8px;padding:6px}
+.asset-qr img,.asset-qr canvas{max-width:100%;height:auto;display:block}
+.asset-meta{min-width:220px;flex:1}
+.asset-name{font-size:22px;font-weight:800;margin-bottom:8px}
+.asset-line{margin:4px 0;font-size:14px}
+.asset-url{margin-top:10px;font-size:12px;word-break:break-all;color:#555}
+@media print{
+  body *{visibility:hidden !important}
+  #asset-dlg[open], #asset-dlg[open] *{visibility:visible !important}
+  #asset-dlg[open]{position:fixed;inset:0;background:#fff}
+}

@@ -161,10 +161,21 @@ def normalize_device(data, *, valid_ip, parse_sensors):
 
     parent_port = str(data.get("parent_port") or "").strip()[:64] if parent else ""
     agent = str(data.get("agent") or "").strip()[:64]
+    mac = str(data.get("mac") or "").strip().lower().replace('-', ':')
+    if mac:
+        import re as _re
+        if not _re.fullmatch(r'[0-9a-f]{2}(:[0-9a-f]{2}){5}', mac):
+            # allow bare format
+            bare = _re.sub(r'[^0-9a-f]', '', mac)
+            if len(bare) == 12:
+                mac = ':'.join(bare[i:i+2] for i in range(0,12,2))
+            else:
+                raise ValueError("عنوان MAC غير صالح")
 
     return {"name": name, "ip": ip, "kind": kind, "parent": parent, "group": group,
             "parent_port": parent_port,
             "agent": agent,
+            "mac": mac,
             "snmp": snmp_mode, "snmp_community": community, "profile": profile,
             "cpu_warn": threshold("cpu_warn", "حد CPU", 1, 100),
             "mem_warn": threshold("mem_warn", "حد الذاكرة", 1, 100),
