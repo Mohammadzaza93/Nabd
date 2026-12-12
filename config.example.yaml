@@ -150,6 +150,18 @@ security:
   alert_ip_conflict: true
   cooldown_minutes: 30
 
+# مراقبة جودة الإنترنت والخدمات الحيوية (SLA)
+service_monitor:
+  enabled: true
+  interval_seconds: 60
+  ping_targets:
+    - {name: "Cloudflare DNS", host: "1.1.1.1"}
+    - {name: "Google DNS", host: "8.8.8.8"}
+  http_targets: []        # مثال: [{name: "موقع الشركة", url: "https://example.com"}]
+  loss_warn_pct: 20
+  jitter_warn_ms: 30
+  http_timeout: 5
+
 # قاعدة البيانات والنسخ الاحتياطي المحلي (مجاني بالكامل)
 database:
   driver: sqlite   # sqlite (بلا تثبيت) أو postgres (مجاني مفتوح المصدر)

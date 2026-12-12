@@ -59,6 +59,7 @@ TABLE_COLUMNS = {
     "api_tokens": ["token_hash", "name", "role", "created_at", "last_used", "expires"],
     "maintenance_schedule": ["scope", "weekday", "start_min", "duration_min", "enabled",
                              "starts_at", "ends_at", "reason", "created_at", "created_by"],
+    "service_quality": ["ts", "target", "kind", "ok", "latency_ms", "loss_pct", "jitter_ms", "status_code", "detail"],
     "diagnosis_feedback": ["uid", "name", "verdict", "at"],
 }
 
@@ -379,6 +380,11 @@ class Database:
                     ts REAL NOT NULL, name TEXT NOT NULL, sensor TEXT NOT NULL,
                     value REAL, state TEXT, samples INTEGER)""",
                 "CREATE INDEX IF NOT EXISTS idx_sensor_hourly_name_ts ON sensor_samples_hourly(name, sensor, ts)",
+                """CREATE TABLE IF NOT EXISTS service_quality(
+                    ts REAL NOT NULL, target TEXT NOT NULL, kind TEXT NOT NULL,
+                    ok INTEGER, latency_ms REAL, loss_pct REAL, jitter_ms REAL,
+                    status_code INTEGER, detail TEXT)""",
+                "CREATE INDEX IF NOT EXISTS idx_service_quality_ts ON service_quality(ts)",
                 """CREATE TABLE IF NOT EXISTS alert_acks(
                     key TEXT PRIMARY KEY, name TEXT, status TEXT, note TEXT,
                     at REAL, updated_at REAL)""",
@@ -465,6 +471,11 @@ class Database:
                 ts DOUBLE PRECISION NOT NULL, name TEXT NOT NULL, sensor TEXT NOT NULL,
                 value DOUBLE PRECISION, state TEXT, samples INTEGER)""",
             "CREATE INDEX IF NOT EXISTS idx_sensor_hourly_name_ts ON sensor_samples_hourly(name, sensor, ts)",
+            """CREATE TABLE IF NOT EXISTS service_quality(
+                ts DOUBLE PRECISION NOT NULL, target TEXT NOT NULL, kind TEXT NOT NULL,
+                ok INTEGER, latency_ms DOUBLE PRECISION, loss_pct DOUBLE PRECISION,
+                jitter_ms DOUBLE PRECISION, status_code INTEGER, detail TEXT)""",
+            "CREATE INDEX IF NOT EXISTS idx_service_quality_ts ON service_quality(ts)",
             """CREATE TABLE IF NOT EXISTS alert_acks(
                 key TEXT PRIMARY KEY, name TEXT, status TEXT, note TEXT,
                 at DOUBLE PRECISION, updated_at DOUBLE PRECISION)""",

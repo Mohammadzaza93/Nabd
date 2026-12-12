@@ -159,6 +159,9 @@ jobs:
       - name: Security IP/MAC detection
         run: python -m pytest tests/test_security_scan.py -q
 
+      - name: Service quality checks
+        run: python -m pytest tests/test_service_quality.py -q
+
       - name: Database routes (blueprint)
         run: python tests/test_db_api.py
 

@@ -1425,8 +1425,145 @@ def cycle():
         threading_mod=threading)
 
 
+SERVICE_QUALITY_STATE = {"last": 0.0, "items": []}
+
+
+def _http_check(url, timeout=5):
+    started = time.time()
+    try:
+        r = requests.get(url, timeout=timeout, allow_redirects=True,
+                         headers={"User-Agent": "Nabd-Monitor/2.7"})
+        ms = round((time.time() - started) * 1000, 1)
+        ok = 200 <= int(r.status_code) < 400
+        return ok, ms, int(r.status_code), ""
+    except Exception as e:
+        ms = round((time.time() - started) * 1000, 1)
+        return False, ms, 0, str(e)[:200]
+
+
+def _probe_host_loss_jitter(host, count=4, timeout=1.0, port=53):
+    """قياس فقدان الحزم والتذبذب عبر TCP connect متكرر (مناسب لخوادم DNS/إنترنت)."""
+    rtts = []
+    lost = 0
+    for _ in range(max(1, count)):
+        t0 = time.time()
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                rtts.append((time.time() - t0) * 1000)
+        except Exception:
+            # جرّب منفذاً بديلاً شائعاً قبل اعتبارها خسارة
+            try:
+                with socket.create_connection((host, 443), timeout=timeout):
+                    rtts.append((time.time() - t0) * 1000)
+            except Exception:
+                lost += 1
+    total = max(1, count)
+    loss_pct = round((lost / total) * 100, 1)
+    avg = round(sum(rtts) / len(rtts), 1) if rtts else None
+    jitter = 0.0
+    if len(rtts) > 1:
+        jitter = round(sum(abs(rtts[i] - rtts[i-1]) for i in range(1, len(rtts))) / (len(rtts)-1), 1)
+    return (len(rtts) > 0), avg, loss_pct, jitter
+
+
+def check_service_quality(force=False):
+    svc = (CFG.get("service_monitor") or {}) if isinstance(CFG, dict) else {}
+    if not svc.get("enabled", True):
+        SERVICE_QUALITY_STATE["items"] = []
+        return []
+    now = time.time()
+    interval = _as_int(svc.get("interval_seconds", 60), 60, 15)
+    if not force and now - float(SERVICE_QUALITY_STATE.get("last") or 0) < interval:
+        return SERVICE_QUALITY_STATE.get("items") or []
+    SERVICE_QUALITY_STATE["last"] = now
+
+    items = []
+    loss_warn = _as_range(svc.get("loss_warn_pct", 20), 20, 1, 100)
+    jitter_warn = _as_range(svc.get("jitter_warn_ms", 30), 30, 1, 10000)
+    http_timeout = _as_range(svc.get("http_timeout", 5), 5, 1, 30)
+
+    for t in (svc.get("ping_targets") or []):
+        name = str(t.get("name") or t.get("host") or "").strip()
+        host = str(t.get("host") or "").strip()
+        if not host:
+            continue
+        up, rtt, loss, jitter = _probe_host_loss_jitter(host, count=4, timeout=1.0, port=53)
+        ok = bool(up) and float(loss) < 100
+        status = "ok"
+        if not ok:
+            status = "down"
+        elif float(loss) >= loss_warn or float(jitter or 0) >= jitter_warn:
+            status = "warn"
+        items.append({
+            "ts": now, "target": name, "host": host, "kind": "ping",
+            "ok": ok, "latency_ms": rtt, "loss_pct": loss, "jitter_ms": jitter,
+            "status_code": None, "status": status,
+            "detail": "فقدان حزم" if float(loss) > 0 else ("تذبذب عالٍ" if float(jitter or 0) >= jitter_warn else ""),
+        })
+
+    for t in (svc.get("http_targets") or []):
+        name = str(t.get("name") or t.get("url") or "").strip()
+        url = str(t.get("url") or "").strip()
+        if not url:
+            continue
+        ok, ms, code, err = _http_check(url, timeout=http_timeout)
+        status = "ok" if ok else "down"
+        detail = err if err else ("" if ok else f"HTTP {code}")
+        items.append({
+            "ts": now, "target": name, "host": url, "kind": "http",
+            "ok": ok, "latency_ms": ms, "loss_pct": 0.0 if ok else 100.0,
+            "jitter_ms": None, "status_code": code, "status": status,
+            "detail": detail,
+        })
+
+    # store history + latest
+    SERVICE_QUALITY_STATE["items"] = items
+    for it in items:
+        try:
+            db_exec("INSERT INTO service_quality(ts,target,kind,ok,latency_ms,loss_pct,jitter_ms,status_code,detail) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (it["ts"], it["target"], it["kind"], 1 if it["ok"] else 0,
+                     it.get("latency_ms"), it.get("loss_pct"), it.get("jitter_ms"),
+                     it.get("status_code"), (it.get("detail") or "")[:300]))
+        except Exception:
+            pass
+        # alert on state changes with cooldown
+        key = f"svc:{it['kind']}:{it['target']}"
+        prev = (SERVICE_QUALITY_STATE.setdefault("alerts", {})).get(key)
+        bad = it["status"] in ("down", "warn")
+        if bad and (prev is None or now - prev >= 300):
+            kind = "service_down" if it["status"] == "down" else "service_degraded"
+            if it["kind"] == "ping":
+                msg = f"⚠️ جودة الاتصال متدهورة: {it['target']} ({it['host']})\nالفقدان: {it.get('loss_pct')}% | jitter: {it.get('jitter_ms')}ms | RTT: {it.get('latency_ms')}ms"
+            else:
+                msg = f"⚠️ فحص HTTP فشل: {it['target']}\nURL: {it['host']}\nالحالة: {it.get('status_code') or it.get('detail')}"
+            try:
+                notify(msg, "internet")
+                log_event(now, it["target"], it["host"], kind)
+            except Exception:
+                pass
+            SERVICE_QUALITY_STATE["alerts"][key] = now
+        elif not bad and prev:
+            # recovered - allow future alerts
+            SERVICE_QUALITY_STATE["alerts"].pop(key, None)
+
+    # prune old rows occasionally
+    try:
+        cutoff = now - 7 * 86400
+        db_exec("DELETE FROM service_quality WHERE ts < ?", (cutoff,))
+    except Exception:
+        pass
+    return items
+
+
 def monitor_loop():
     from backend.services.orchestrator import monitor_loop as _ml
+    def _periodic_checks():
+        check_network_security()
+        try:
+            check_service_quality()
+        except Exception as e:
+            log(f"خطأ في فحص جودة الخدمة: {e}")
+
     return _ml(
         apply_maintenance_schedules=apply_maintenance_schedules,
         cycle_fn=cycle, bump_status=bump_status, record_samples=record_samples,
@@ -1434,7 +1571,7 @@ def monitor_loop():
         hb_hour_get=lambda: HB_HOUR, lock=LOCK, devs=DEVS,
         smart_summary_text=smart_summary_text, fmt_dur=fmt_dur, notify=notify,
         last_cycle=LAST_CYCLE, interval_get=lambda: RUNTIME.get_interval(),
-        security_check=check_network_security)
+        security_check=_periodic_checks)
 
 
 # ---------------------------------------------------------------- SNMP (extracted)
@@ -1956,7 +2093,8 @@ def _register_nabd_blueprints(app, runtime=None):
         get_basic_auth_enabled=lambda: RUNTIME.get_basic_auth_enabled(),
         get_tls_active=lambda: RUNTIME.get_tls_active(),
         get_mfa_secret=lambda: RUNTIME.get_mfa_secret(),
-        mfa_secret_from_env=lambda: bool(os.environ.get("NABD_MFA_SECRET")))
+        mfa_secret_from_env=lambda: bool(os.environ.get("NABD_MFA_SECRET")),
+        service_quality_get=lambda: SERVICE_QUALITY_STATE.get("items") or [])
 
     register_auth_routes(
         app, AUTH_FAILS=AUTH_FAILS, AUTH_FAIL_LOCK=AUTH_FAIL_LOCK,

@@ -28,6 +28,7 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
              active_alerts, metrics_series, sla_report, smart_summary,
              fmt_dur, collector_payload, get_interval, get_live_seconds,
              get_workers, get_snmp_on, get_dash_pw, get_ping_tracker, page,
+             service_quality_get=None,
              get_publisher=None, get_basic_auth_enabled=None, get_tls_active=None,
              get_mfa_secret=None, mfa_secret_from_env=None):
     """سجّل مسارات observability ويعيد الـ Blueprint.
@@ -432,6 +433,16 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
             if hasattr(tracker, "status"):
                 payload["tracker"] = tracker.status()
         return jsonify(payload)
+
+    @bp.route("/api/service-quality")
+    def api_service_quality():
+        items = []
+        try:
+            if callable(service_quality_get):
+                items = service_quality_get() or []
+        except Exception as e:
+            return jsonify({"ok": False, "error": str(e)}), 500
+        return jsonify({"ok": True, "items": items})
 
     @bp.route("/favicon.svg")
     @bp.route("/favicon.ico")

@@ -494,6 +494,7 @@ function render(){
   renderEvents(j);
   renderTalkers(j);
   updateAlertBadges(j.alerts);
+  loadServiceQuality(false);
   if (state.view === "db" && Date.now() - (state.dbAt || 0) > 60000) loadDb();
   if (state.view === "incidents") loadIncidents();
   if (state.view === "clients") loadClients();
@@ -2446,6 +2447,43 @@ $("alert-ackall").addEventListener("click", async () => {
     loadAlerts();
   } catch (e) { setError("تعذر تأكيد بعض التنبيهات"); }
 });
+async function loadServiceQuality(force){
+  const box = $("svcq-list"); if(!box) return;
+  const now = Date.now();
+  if (!force && state.svcqAt && (now - state.svcqAt) < 60000) { renderServiceQuality(); return; }
+  try {
+    const r = await fetch("/api/service-quality", {cache:"no-store"});
+    const j = await r.json();
+    state.svcq = (j && j.items) || [];
+    state.svcqAt = now;
+    renderServiceQuality();
+  } catch(e) {
+    if (!state.svcq) box.replaceChildren(mk("div","hint","تعذر تحميل فحص جودة الخدمة."));
+  }
+}
+function renderServiceQuality(){
+  const box = $("svcq-list"); if(!box) return;
+  const items = state.svcq || [];
+  box.replaceChildren();
+  if (!items.length){ box.appendChild(mk("div","hint","لا توجد بيانات بعد. سيتم الفحص تلقائياً.")); return; }
+  for (const it of items){
+    const bad = it.status === "down";
+    const warn = it.status === "warn";
+    const row = mk("div","alert " + (bad?"critical":(warn?"warning":"info")));
+    row.appendChild(mk("span","sev " + (bad?"critical":(warn?"warning":"info")), bad?"مشكلة":(warn?"تدهور":"سليم")));
+    const body = mk("div","msg");
+    body.appendChild(mk("b","", (it.target||"—") + (it.kind==="http"?" (HTTP)":" (Ping)")));
+    let meta = (it.host||"");
+    if (it.kind === "ping") meta += " · فقدان: " + (it.loss_pct ?? 0) + "% · Jitter: " + (it.jitter_ms ?? 0) + "ms · RTT: " + (it.latency_ms ?? "—") + "ms";
+    else meta += " · الحالة: " + (it.status_code || "—") + " · زمن: " + (it.latency_ms ?? "—") + "ms";
+    if (it.detail) meta += " · " + it.detail;
+    body.appendChild(mk("div","meta", meta));
+    row.appendChild(body);
+    box.appendChild(row);
+  }
+}
+if ($("svcq-refresh")) $("svcq-refresh").addEventListener("click", ()=>loadServiceQuality(true));
+
 $("rep-ranges").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-range]");
   if (!b) return;
