@@ -2597,6 +2597,7 @@ def totp_verify(secret, code, window=1):
 def _auth():
     g.role = auth.ADMIN
     if request.endpoint in ("observability.healthz", "observability.favicon",
+                            "observability.public_status_page", "observability.api_public_status",
                             "pwa.manifest", "pwa.service_worker",
                             "pwa.icon", "pwa.icon_maskable",
                             "agents_ingest.api_agent_ingest"):
