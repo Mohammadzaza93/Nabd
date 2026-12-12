@@ -44,7 +44,7 @@ def _to_int(value, default, minimum=0):
 
 TABLE_COLUMNS = {
     "events": ["ts", "name", "ip", "etype"],
-    "incidents": ["uid", "name", "ip", "kind", "item", "started", "ended", "cause", "details"],
+    "incidents": ["uid", "name", "ip", "kind", "item", "started", "ended", "cause", "details", "resolution", "resolved_at", "resolved_by"],
     "wifi_clients": ["ap", "mac", "ip", "name", "first_seen", "since",
                      "last_seen", "missed", "details"],
     "known_macs": ["mac", "label", "known", "first_seen"],
@@ -355,7 +355,8 @@ class Database:
                 "CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)",
                 """CREATE TABLE IF NOT EXISTS incidents(
                     uid TEXT PRIMARY KEY, name TEXT, ip TEXT, kind TEXT, item TEXT,
-                    started REAL, ended REAL, cause TEXT, details TEXT)""",
+                    started REAL, ended REAL, cause TEXT, details TEXT,
+                    resolution TEXT, resolved_at REAL, resolved_by TEXT)""",
                 "CREATE INDEX IF NOT EXISTS idx_incidents_started ON incidents(started)",
                 """CREATE TABLE IF NOT EXISTS known_macs(
                     mac TEXT PRIMARY KEY, label TEXT, known INTEGER, first_seen REAL)""",
@@ -428,6 +429,11 @@ class Database:
                              ("created_by", "TEXT")):
                 if scols and col not in scols:
                     self.query(f"ALTER TABLE maintenance_schedule ADD COLUMN {col} {typ}")
+            # ترقية incidents لدعم الملاحظات/الحلول
+            icols = {r[1] for r in self.query("PRAGMA table_info(incidents)")}
+            for col, typ in (("resolution", "TEXT"), ("resolved_at", "REAL"), ("resolved_by", "TEXT")):
+                if icols and col not in icols:
+                    self.query(f"ALTER TABLE incidents ADD COLUMN {col} {typ}")
             # ترقية alert_acks لدعم حالة ACK/ملاحظة/وقت
             acols = {r[1] for r in self.query("PRAGMA table_info(alert_acks)")}
             for col, ddl in (("status", "ALTER TABLE alert_acks ADD COLUMN status TEXT"),
@@ -444,7 +450,8 @@ class Database:
             "CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)",
             """CREATE TABLE IF NOT EXISTS incidents(
                 uid TEXT PRIMARY KEY, name TEXT, ip TEXT, kind TEXT, item TEXT,
-                started DOUBLE PRECISION, ended DOUBLE PRECISION, cause TEXT, details TEXT)""",
+                started DOUBLE PRECISION, ended DOUBLE PRECISION, cause TEXT, details TEXT,
+                resolution TEXT, resolved_at DOUBLE PRECISION, resolved_by TEXT)""",
             "CREATE INDEX IF NOT EXISTS idx_incidents_started ON incidents(started)",
             """CREATE TABLE IF NOT EXISTS known_macs(
                     mac TEXT PRIMARY KEY, label TEXT, known INTEGER, first_seen DOUBLE PRECISION)""",
@@ -507,6 +514,16 @@ class Database:
         ]
         for sql in stmts:
             self.query(sql)
+        # ترقية incidents لدعم الملاحظات/الحلول (PostgreSQL)
+        for stmt in (
+            "ALTER TABLE incidents ADD COLUMN IF NOT EXISTS resolution TEXT",
+            "ALTER TABLE incidents ADD COLUMN IF NOT EXISTS resolved_at DOUBLE PRECISION",
+            "ALTER TABLE incidents ADD COLUMN IF NOT EXISTS resolved_by TEXT",
+        ):
+            try:
+                self.query(stmt)
+            except Exception:
+                pass
         # ترقية alert_acks لدعم حالة ACK/ملاحظة/وقت (PostgreSQL)
         for col, typ in (("status", "TEXT"), ("note", "TEXT"), ("updated_at", "DOUBLE PRECISION")):
             try:

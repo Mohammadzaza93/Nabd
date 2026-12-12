@@ -2732,6 +2732,15 @@ function renderAlerts(){
         (a.ack_note ? " · ملاحظة: " + a.ack_note : "") +
         (a.ack_at ? " · " + new Date(a.ack_at * 1000).toLocaleString("ar-SY") : "")));
     }
+    if (a.type === "device_down" && a.name){
+      const sug = mk("div", "meta", "");
+      body.appendChild(sug);
+      fetch("/api/incidents/suggestions?name=" + encodeURIComponent(a.name), {cache:"no-store"})
+        .then(r=>r.json()).then(js=>{
+          const items=(js&&js.items)||[]; if(!items.length) return;
+          sug.textContent = "حلول سابقة: " + items.map(it=>it.resolution).slice(0,3).join(" | ");
+        }).catch(()=>{});
+    }
     const ackrow = mk("div", "ackrow compact");
     const sel = document.createElement("select");
     for (const [v, t] of Object.entries(ACK_LBL)){
@@ -3374,6 +3383,11 @@ function renderIncidents(j){
       when += " · المدة " + fmtDur(x.duration);
     }
     card.appendChild(mk("div", "muted", when));
+    if (x.resolution){
+      const sol = mk("div", "inc-cause", "✅ الحل المسجل: " + x.resolution);
+      sol.style.marginTop = "6px";
+      card.appendChild(sol);
+    }
     const more = document.createElement("details");
     more.open = openIncidents.has(x.id);
     more.addEventListener("toggle", () =>
@@ -3386,6 +3400,28 @@ function renderIncidents(j){
     if ((d.affected || []).length) more.appendChild(bulletList("الأجهزة المتأثرة", d.affected));
     if ((d.advice || []).length) more.appendChild(bulletList("ماذا تفعل", d.advice));
     card.appendChild(more);
+
+    // قاعدة معرفة: حلول سابقة لنفس الجهاز
+    const sugWrap = mk("div", "muted");
+    sugWrap.style.marginTop = "6px";
+    card.appendChild(sugWrap);
+    if (x.name) {
+      fetch("/api/incidents/suggestions?name=" + encodeURIComponent(x.name), {cache:"no-store"})
+        .then(r=>r.json()).then(js => {
+          const items = (js && js.items) || [];
+          if (!items.length) return;
+          sugWrap.replaceChildren(mk("div", "muted", "حلول سابقة لهذا الجهاز:"));
+          const ul = document.createElement("ul");
+          ul.style.margin = "4px 0 0";
+          for (const it of items){
+            const li = document.createElement("li");
+            li.textContent = it.resolution + (it.cause ? " (السبب: " + it.cause + ")" : "");
+            ul.appendChild(li);
+          }
+          sugWrap.appendChild(ul);
+        }).catch(()=>{});
+    }
+
     const VERD = {correct: "صحيح", wrong: "غير صحيح", unsure: "غير متأكد"};
     const ICON = {correct: "👍", wrong: "👎", unsure: "❓"};
     const cur = x.feedback && x.feedback.verdict;
@@ -3406,6 +3442,21 @@ function renderIncidents(j){
       });
       fbk.appendChild(b);
     }
+    const noteBtn = mk("button", "btn mini", x.resolution ? "تعديل الحل" : "سجّل الحل");
+    noteBtn.type = "button";
+    noteBtn.style.marginInlineStart = "8px";
+    noteBtn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const txt = prompt("اكتب الحل/الملاحظة لهذه الحادثة:", x.resolution || "");
+      if (txt == null) return;
+      const note = String(txt).trim();
+      if (!note) return;
+      try {
+        await postJSON("/api/incidents/" + encodeURIComponent(x.id) + "/note", {note});
+        loadIncidents();
+      } catch (e) { setError("تعذر حفظ الملاحظة: " + e.message); }
+    });
+    fbk.appendChild(noteBtn);
     card.appendChild(fbk);
     return card;
   });

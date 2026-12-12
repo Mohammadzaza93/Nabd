@@ -124,7 +124,7 @@ def register(app, *, db_exec, log, _write_guard, SAMPLE_RANGES):
                            "OR LOWER(item) LIKE ?)")
             args.extend(["%" + q + "%"] * 4)
         try:
-            rows = db_exec("SELECT uid,name,ip,kind,item,started,ended,cause,details FROM incidents "
+            rows = db_exec("SELECT uid,name,ip,kind,item,started,ended,cause,details,resolution,resolved_at,resolved_by FROM incidents "
                            "WHERE " + " AND ".join(clauses) +
                            " ORDER BY started DESC LIMIT 300", tuple(args))
         except Exception as e:
@@ -140,6 +140,9 @@ def register(app, *, db_exec, log, _write_guard, SAMPLE_RANGES):
                   "started": r[5], "ended": r[6], "cause": r[7],
                   "duration": max(0, (r[6] or now) - r[5]),
                   "details": json.loads(r[8] or "{}"),
+                  "resolution": r[9] or "",
+                  "resolved_at": r[10],
+                  "resolved_by": r[11] or "",
                   "feedback": feedback.get(r[0])} for r in rows]
         return jsonify({"ok": True, "now": now, "incidents": items,
                         "open": sum(1 for x in items if x["ended"] is None)})
@@ -169,6 +172,55 @@ def register(app, *, db_exec, log, _write_guard, SAMPLE_RANGES):
             (str(uid)[:64], name, verdict, now))
         log(f"تقييم التشخيص لجهاز {name}: {verdict}")
         return jsonify({"ok": True, "uid": uid, "verdict": verdict, "at": now})
+
+    @bp.route("/api/incidents/<uid>/note", methods=["POST"])
+    def api_incident_note(uid):
+        """إضافة ملاحظة/حل للحادثة (قاعدة معرفة)."""
+        guard = _write_guard()
+        if guard:
+            return guard
+        data = request.get_json(silent=True) or {}
+        note = str(data.get("note") or data.get("resolution") or "").strip()[:1000]
+        if not note:
+            return jsonify({"ok": False, "error": "اكتب ملاحظة أو سبب الحل"}), 400
+        try:
+            rows = db_exec("SELECT name, ended FROM incidents WHERE uid=?", (str(uid)[:64],))
+        except Exception:
+            rows = []
+        if not rows:
+            return jsonify({"ok": False, "error": "لم أجد الحادثة"}), 404
+        name = rows[0][0] or ""
+        now = time.time()
+        role = getattr(getattr(request, "environ", {}), "get", lambda *a, **k: None)("REMOTE_USER") or ""
+        # try flask g
+        try:
+            from flask import g
+            role = getattr(g, "role", "") or role
+        except Exception:
+            pass
+        db_exec("UPDATE incidents SET resolution=?, resolved_at=?, resolved_by=? WHERE uid=?",
+                (note, now, str(role)[:64], str(uid)[:64]))
+        log(f"ملاحظة حادثة لـ {name}: {note[:80]}")
+        return jsonify({"ok": True, "uid": uid, "resolution": note, "resolved_at": now})
+
+    @bp.route("/api/incidents/suggestions")
+    def api_incident_suggestions():
+        """آخر الحلول المسجلة لجهاز معيّن (اقتراح حل تلقائي)."""
+        name = str(request.args.get("name") or "").strip()[:200]
+        if not name:
+            return jsonify({"ok": False, "error": "name مطلوب"}), 400
+        try:
+            rows = db_exec(
+                "SELECT uid, started, ended, cause, resolution, resolved_at FROM incidents "
+                "WHERE name=? AND resolution IS NOT NULL AND resolution<>'' "
+                "ORDER BY COALESCE(resolved_at, ended, started) DESC LIMIT 3",
+                (name,))
+        except Exception as e:
+            log(f"تعذر جلب حلول سابقة: {e}")
+            return jsonify({"ok": False, "error": "تعذر جلب الحلول"}), 500
+        items = [{"id": r[0], "started": r[1], "ended": r[2], "cause": r[3] or "",
+                  "resolution": r[4] or "", "resolved_at": r[5]} for r in rows]
+        return jsonify({"ok": True, "name": name, "items": items})
 
     @bp.route("/api/incidents/summary")
     def api_incidents_summary():
