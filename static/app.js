@@ -2088,6 +2088,7 @@ function openDetail(name){
   $("detail").showModal();
   updateMaintHint();
   loadToolsInfo();
+  loadDeviceNotes(name);
   loadSnmpDetail(name, false);
 }
 async function checkPorts(){
@@ -2343,6 +2344,69 @@ async function runPathDiag(){
   }
 }
 
+async function loadDeviceNotes(name){
+  const box = $("det-notes");
+  if (!box) return;
+  const target = name || state.detailName;
+  if (!target){ box.innerHTML = '<span class="hint">لا يوجد جهاز.</span>'; return; }
+  try {
+    const j = await apiJSON(`/api/devices/${encodeURIComponent(target)}/notes`);
+    if (state.detailName !== target) return;
+    renderDeviceNotes(j.notes || []);
+  } catch(e){
+    if (state.detailName !== target) return;
+    box.innerHTML = '<span class="hint">تعذر تحميل الملاحظات.</span>';
+  }
+}
+function noteKindLabel(k){
+  return ({note:"ملاحظة", maintenance:"صيانة", location:"موقع/تركيب", credential:"وصول/كلمة مرور", other:"أخرى"})[k] || k || "ملاحظة";
+}
+function renderDeviceNotes(items){
+  const box = $("det-notes");
+  if (!box) return;
+  box.replaceChildren();
+  if (!items.length){ box.innerHTML = '<span class="hint">لا توجد ملاحظات بعد.</span>'; return; }
+  for (const n of items){
+    const item = document.createElement("div"); item.className = "note-item";
+    const meta = document.createElement("div"); meta.className = "note-meta";
+    const kind = document.createElement("span"); kind.className = "note-kind"; kind.textContent = noteKindLabel(n.kind);
+    const when = document.createElement("span"); when.textContent = n.ts ? new Date(n.ts*1000).toLocaleString("ar-SY") : "";
+    const who = document.createElement("span"); who.textContent = n.author ? ("— " + n.author) : "";
+    const del = document.createElement("button"); del.type="button"; del.className="btn mini ghost note-del"; del.textContent="حذف";
+    del.addEventListener("click", async () => {
+      if (!state.detailName) return;
+      if (!confirm("حذف هذه الملاحظة؟")) return;
+      try {
+        await fetch(`/api/devices/${encodeURIComponent(state.detailName)}/notes/${encodeURIComponent(n.id)}`, {method:'DELETE', headers:{'Accept':'application/json'}});
+      } catch {}
+      loadDeviceNotes(state.detailName);
+    });
+    meta.append(kind, when, who, del);
+    const text = document.createElement("div"); text.className = "note-text"; text.textContent = n.note || "";
+    item.append(meta, text);
+    box.appendChild(item);
+  }
+}
+async function addDeviceNote(){
+  const name = state.detailName;
+  if (!name) return;
+  const input = $("note-text");
+  const kindSel = $("note-kind");
+  const msg = $("note-msg");
+  const note = (input && input.value || "").trim();
+  const kind = kindSel ? kindSel.value : "note";
+  if (!note){ if(msg){ msg.hidden=false; msg.className='msg bad'; msg.textContent='اكتب الملاحظة أولاً.';} return; }
+  try {
+    const j = await postJSON(`/api/devices/${encodeURIComponent(name)}/notes`, {note, kind});
+    if (j && j.ok === false) throw new Error(j.error || 'فشل الحفظ');
+    if (input) input.value = '';
+    if (msg){ msg.hidden=false; msg.className='msg ok'; msg.textContent='تم حفظ الملاحظة.'; setTimeout(()=>{ if(msg.textContent==='تم حفظ الملاحظة.') msg.hidden=true; }, 1500); }
+    loadDeviceNotes(name);
+  } catch(e){
+    if(msg){ msg.hidden=false; msg.className='msg bad'; msg.textContent=e.message || 'تعذر حفظ الملاحظة'; }
+  }
+}
+
 async function runPortScan(){
   const name = state.detailName;
   if (!name || state.toolsBusy) return;
@@ -2540,6 +2604,8 @@ $("scan-all").addEventListener("change", (e) => {
 $("det-check").addEventListener("click", checkPorts);
 if ($("tool-trace")) $("tool-trace").addEventListener("click", runTraceroute);
 if ($("tool-pathdiag")) $("tool-pathdiag").addEventListener("click", runPathDiag);
+if ($("note-add")) $("note-add").addEventListener("click", addDeviceNote);
+const noteInput=$("note-text"); if(noteInput) noteInput.addEventListener("keydown",(e)=>{ if(e.key==='Enter'){ e.preventDefault(); addDeviceNote(); }});
 if ($("pathdiag-stop")) $("pathdiag-stop").addEventListener("click", () => { stopPathDiagPoll(); const b=$("tool-pathdiag"); if(b) b.disabled=false; const sub=$("pathdiag-sub"); if(sub) sub.textContent += " (تم إيقاف العرض)"; });
 if ($("tool-ports")) $("tool-ports").addEventListener("click", runPortScan);
 if ($("tool-reboot")) $("tool-reboot").addEventListener("click", openRebootDialog);
@@ -2557,6 +2623,8 @@ $("detail").addEventListener("close", () => {
   state.pathDiagJob = null;
   const pb = $("pathdiag-box"); if (pb) pb.hidden = true;
   const pm = $("pathdiag-msg"); if (pm){ pm.hidden = true; pm.textContent=''; pm.className='msg'; }
+  const nm = $("note-msg"); if (nm){ nm.hidden=true; nm.textContent=''; nm.className='msg'; }
+  const ni = $("note-text"); if (ni) ni.value='';
   state.detailName = null;
   state.detailSnmp = null;
   state.detailSnmpAt = 0;

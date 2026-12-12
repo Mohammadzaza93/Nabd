@@ -1043,6 +1043,22 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <div id="det-ports" class="ports"><span class="hint">لم يُفحص بعد.</span></div>
       <div id="det-msg" class="msg" hidden></div>
     </div>
+    <div class="sect">
+      <h4>ملاحظات وسجل الصيانة</h4>
+      <div class="note-compose">
+        <select id="note-kind" class="sel mini">
+          <option value="note">ملاحظة</option>
+          <option value="maintenance">صيانة</option>
+          <option value="location">موقع/تركيب</option>
+          <option value="credential">وصول/كلمة مرور</option>
+          <option value="other">أخرى</option>
+        </select>
+        <input id="note-text" maxlength="2000" placeholder="مثال: تم تغيير مزود الطاقة 2026-05-01 / الجهاز في الرف العلوي..." style="flex:1;min-width:180px">
+        <button type="button" class="btn mini primary" id="note-add">حفظ الملاحظة</button>
+      </div>
+      <div id="note-msg" class="msg" hidden></div>
+      <div id="det-notes" class="notes-list"><span class="hint">لا توجد ملاحظات بعد.</span></div>
+    </div>
     <div class="modal-actions">
       <button type="button" class="btn primary" id="det-check">فحص منافذ TCP الآن</button>
       <button type="button" class="btn ghost" id="det-close" style="margin-inline-start:auto">إغلاق</button>

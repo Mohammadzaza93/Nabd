@@ -6,8 +6,9 @@ delete_device) كتبعياتirak injected بدلاً من الاستدعاء ا
 """
 from __future__ import annotations
 
+import time
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
 
 
@@ -75,6 +76,62 @@ def register(app, *, db_exec, add_device, delete_device, update_device,
         log(f"عُدّل Device من اللوحة: {name} → {row['name']} ({row['ip']})")
         bump_status()
         return jsonify({"ok": True, "device": row})
+
+    @bp.route("/api/devices/<name>/notes", methods=["GET"])
+    def api_device_notes(name):
+        name = str(name or '').strip()
+        if not name:
+            return jsonify({"ok": False, "error": "اسم الجهاز مطلوب"}), 400
+        rows = db_exec(
+            "SELECT id, ts, name, ip, kind, note, author FROM device_notes WHERE name=? ORDER BY id DESC LIMIT 100",
+            (name,)
+        ) or []
+        items = []
+        for r in rows:
+            items.append({
+                "id": r[0], "ts": r[1], "name": r[2], "ip": r[3], "kind": r[4] or "note",
+                "note": r[5] or "", "author": r[6] or "",
+            })
+        return jsonify({"ok": True, "name": name, "notes": items})
+
+    @bp.route("/api/devices/<name>/notes", methods=["POST"])
+    def api_device_notes_add(name):
+        blocked = write_guard()
+        if blocked:
+            return blocked
+        name = str(name or '').strip()
+        if not name:
+            return jsonify({"ok": False, "error": "اسم الجهاز مطلوب"}), 400
+        data = request.get_json(silent=True) or {}
+        note = str(data.get("note") or "").strip()
+        kind = str(data.get("kind") or "note").strip().lower() or "note"
+        if kind not in ("note", "maintenance", "location", "credential", "other"):
+            kind = "note"
+        if not note:
+            return jsonify({"ok": False, "error": "اكتب الملاحظة أولاً"}), 400
+        if len(note) > 2000:
+            return jsonify({"ok": False, "error": "الملاحظة طويلة جداً"}), 400
+        ip = ""
+        if lock is not None and devs is not None:
+            with lock:
+                d = devs.get(name)
+                if d:
+                    ip = str(d.get("ip") or "")
+        author = str(getattr(g, "user", "") or getattr(g, "role", "") or "admin")
+        ts = time.time()
+        db_exec("INSERT INTO device_notes(ts,name,ip,kind,note,author) VALUES(?,?,?,?,?,?)",
+                (ts, name, ip, kind, note, author))
+        log(f"device note added: {name} ({kind})")
+        return jsonify({"ok": True})
+
+    @bp.route("/api/devices/<name>/notes/<int:note_id>", methods=["DELETE"])
+    def api_device_notes_delete(name, note_id):
+        blocked = write_guard()
+        if blocked:
+            return blocked
+        name = str(name or '').strip()
+        db_exec("DELETE FROM device_notes WHERE id=? AND name=?", (int(note_id), name))
+        return jsonify({"ok": True})
 
     app.register_blueprint(bp)
     return bp
