@@ -32,6 +32,7 @@ TAG_END_OF_MIB = 0x82
 PDU_GET = 0xA0
 PDU_GETNEXT = 0xA1
 PDU_RESPONSE = 0xA2
+PDU_SET = 0xA3
 PDU_GETBULK = 0xA5
 
 ERRORS = {
@@ -251,6 +252,26 @@ class SNMPClient:
         msg = _tlv(0x30, _enc_int(self.version) + _enc_octets(self.community) + pdu)
         return req_id, msg
 
+    def _packet_set(self, oid, value, tag=TAG_INTEGER):
+        """يبني طلب SET بقيمة واحدة مشفّرة حسب نوعها."""
+        req_id = self._inc_id()
+        if tag == TAG_INTEGER:
+            encoded = _enc_int(value)
+        elif tag == TAG_OCTETS:
+            encoded = _enc_octets(value)
+        elif tag == TAG_OID:
+            encoded = _enc_oid(value)
+        elif tag == TAG_NULL:
+            encoded = _tlv(TAG_NULL)
+        else:
+            raise SNMPError(f"نوع قيمة SET غير مدعوم: {tag}")
+        varbind = _tlv(0x30, _enc_oid(oid) + encoded)
+        fields = (_enc_int(req_id) + _enc_int(0) + _enc_int(0) +
+                  _tlv(0x30, varbind))
+        pdu = _tlv(PDU_SET, fields)
+        msg = _tlv(0x30, _enc_int(self.version) + _enc_octets(self.community) + pdu)
+        return req_id, msg
+
     def _socket(self):
         if self._sock is None:
             family = socket.AF_INET6 if ":" in self.host else socket.AF_INET
@@ -297,10 +318,7 @@ class SNMPClient:
                 vbs.append((_decode_oid(oid_raw), _decode_value(vtag, val_raw)))
             return err, vbs
 
-    def request(self, pdu_tag, oids, max_reps=0):
-        if not oids:
-            return []
-        req_id, packet = self._packet(pdu_tag, oids, max_reps=max_reps)
+    def _transact(self, req_id, packet, pdu_tag=PDU_GET):
         last_error = None
         for _attempt in range(self.retries + 1):
             try:
@@ -323,10 +341,21 @@ class SNMPClient:
             raise SNMPError(f"SNMP {ERRORS.get(err, err)}")
         raise last_error or SNMPTimeout("انتهت مهلة SNMP")
 
+    def request(self, pdu_tag, oids, max_reps=0):
+        if not oids:
+            return []
+        req_id, packet = self._packet(pdu_tag, oids, max_reps=max_reps)
+        return self._transact(req_id, packet, pdu_tag)
+
     # ------------------------------------------------------------- العمليات
     def get(self, oids):
         vbs = self.request(PDU_GET, list(oids))
         return {oid: value for oid, value in vbs}
+
+    def set(self, oid, value, tag=TAG_INTEGER):
+        """SET لمتغيّر واحد. يعيد القيم التي أكّدها الوكيل."""
+        req_id, packet = self._packet_set(oid, value, tag)
+        return self._transact(req_id, packet, PDU_SET)
 
     def get_one(self, oid, default=None):
         return self.get([oid]).get(str(oid), default)

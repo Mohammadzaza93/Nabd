@@ -925,6 +925,25 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     </div>
 
     <div class="sect">
+      <h4>أدوات سريعة</h4>
+      <div class="tool-grid">
+        <button type="button" class="tool-card" id="tool-trace">
+          <span class="tool-ic" aria-hidden="true">🛣️</span>
+          <span class="tool-tx"><b>Traceroute بصري</b><small>أين توقف الاتصال وفي أي قفزة</small></span>
+        </button>
+        <button type="button" class="tool-card" id="tool-ports">
+          <span class="tool-ic" aria-hidden="true">🔌</span>
+          <span class="tool-tx"><b>فحص المنافذ</b><small>مفتوح/مغلق للخدمات الحساسة</small></span>
+        </button>
+        <button type="button" class="tool-card danger" id="tool-reboot" hidden>
+          <span class="tool-ic" aria-hidden="true">⏻</span>
+          <span class="tool-tx"><b>إعادة تشغيل</b><small>SSH أو SNMP بكلمة مرور المدير</small></span>
+        </button>
+      </div>
+      <div class="hint" id="tools-hint"></div>
+    </div>
+
+    <div class="sect">
       <h4>المنافذ والخدمات المفتوحة (TCP)</h4>
       <div id="det-ports" class="ports"><span class="hint">لم يُفحص بعد.</span></div>
       <div id="det-msg" class="msg" hidden></div>
@@ -964,6 +983,35 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div id="ms-list" class="alerts"></div>
     <div class="modal-actions">
       <button type="button" class="btn ghost" id="maint-close" style="margin-inline-start:auto">إغلاق</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="tools-dlg" class="modal wide" aria-labelledby="tools-title">
+  <form onsubmit="return false">
+    <h3 id="tools-title">أداة تشخيص</h3>
+    <div id="tools-body" class="tools-body"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn ghost" id="tools-close" style="margin-inline-start:auto">إغلاق</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="reboot-dlg" class="modal" aria-labelledby="rb-title">
+  <form onsubmit="return false">
+    <h3 id="rb-title">إعادة تشغيل عن بُعد</h3>
+    <p class="hint">سيُرسل أمر إعادة تشغيل إلى <b id="rb-device">—</b>. سينقطع الاتصال مؤقتاً حتى يعود الجهاز.</p>
+    <div class="sect">
+      <h4>طريقة التنفيذ</h4>
+      <div id="rb-methods" class="checks"></div>
+    </div>
+    <label>كلمة مرور المدير
+      <input type="password" id="rb-pass" autocomplete="current-password" placeholder="مطلوبة للتأكيد">
+    </label>
+    <div id="rb-msg" class="msg" hidden></div>
+    <div class="modal-actions">
+      <button type="button" class="btn danger" id="rb-go">تأكيد إعادة التشغيل</button>
+      <button type="button" class="btn ghost" id="rb-cancel" style="margin-inline-start:auto">إلغاء</button>
     </div>
   </form>
 </dialog>

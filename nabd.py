@@ -1836,6 +1836,9 @@ from backend.api.scan import register as register_scan  # noqa: E402
 # مسارات فحص المنافذ وSNMP انتقلت إلى backend/api/snmp_routes.py
 from backend.api.snmp_routes import register as register_snmp  # noqa: E402
 
+# أدوات التشخيص السريعة (Traceroute/منافذ/إعادة تشغيل)
+from backend.api.tools import register as register_tools  # noqa: E402
+
 # مسارات الإعدادات انتقلت إلى backend/api/settings.py
 from backend.api.settings import register as register_settings  # noqa: E402
 
@@ -1943,6 +1946,10 @@ def _register_nabd_blueprints(app, runtime=None):
                   check_ports=lambda *a, **k: check_ports(*a, **k),
                   SNMPClient=SNMPClient, SNMPError=SNMPError,
                   get_snmp=lambda: SNMP, get_snmp_on=lambda: RUNTIME.get_snmp_on())
+
+    register_tools(app, devices=DEVS, lock=LOCK, write_guard=_write_guard,
+                   config_snapshot=_config_snapshot,
+                   get_dash_pw=lambda: RUNTIME.get_dash_pw(), log=log)
 
     register_settings(
         app, CFG=CFG, CFG_LOCK=CFG_LOCK, RUNTIME=RUNTIME, VERSION=VERSION,
