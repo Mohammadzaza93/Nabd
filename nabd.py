@@ -1090,6 +1090,7 @@ def make_dev(row):
         "parent": (row.get("parent") or "").strip(),
         "parent_port": (row.get("parent_port") or "").strip(),
         "agent": (row.get("agent") or "").strip(),
+        "mac": (row.get("mac") or "").strip().lower(),
         "group": (row.get("group") or "عام").strip() or "عام",
         "fails": 0,
         "raw": "unknown",
@@ -1116,7 +1117,7 @@ def load_devices():
 # ---------------------------------------------------------------- ????? ??? ???????
 CSV_FIELDS = ("name", "ip", "kind", "parent", "group", "snmp",
               "snmp_community", "profile", "cpu_warn", "mem_warn",
-              "rtt_warn", "sfp_rx_min", "sensors", "parent_port", "agent")
+              "rtt_warn", "sfp_rx_min", "sensors", "parent_port", "agent", "mac")
 CSV_LOCK = threading.RLock()
 
 

@@ -576,3 +576,36 @@ def _run_pathdiag_job(job_id):
             job['updated_at'] = time.time()
     except Exception as e:
         _path_job_update(job_id, status='error', error=str(e)[:300])
+
+
+def wake_on_lan(mac, *, broadcast='255.255.255.255', port=9):
+    # Send Wake-on-LAN magic packet. Returns dict.
+    raw = str(mac or '').strip().lower().replace('-', ':')
+    import re
+    m = re.fullmatch(r'([0-9a-f]{2}:){5}[0-9a-f]{2}', raw)
+    if not m:
+        bare = re.sub(r'[^0-9a-f]', '', raw)
+        if len(bare) != 12:
+            raise ToolError("عنوان MAC غير صالح")
+        raw = ':'.join(bare[i:i+2] for i in range(0,12,2))
+    mac_bytes = bytes(int(x,16) for x in raw.split(':'))
+    packet = b'\xff' * 6 + mac_bytes * 16
+    targets = []
+    b = str(broadcast or '255.255.255.255').strip() or '255.255.255.255'
+    targets.append((b, int(port or 9)))
+    if int(port or 9) != 7:
+        targets.append((b, 7))
+    sent = 0
+    last_err = None
+    for host, pno in targets:
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.sendto(packet, (host, pno))
+            sock.close()
+            sent += 1
+        except Exception as e:
+            last_err = e
+    if sent == 0:
+        raise ToolError("تعذر إرسال حزمة WoL: " + str(last_err)[:180])
+    return {"ok": True, "mac": raw, "sent": sent, "broadcast": b, "ports": [9, 7]}

@@ -574,6 +574,11 @@ async function load(){
             state.paused ? "متوقف مؤقتاً" : (state.streamOn ? "مباشر (SSE)" : "مباشر"));
     $("upd").textContent = "آخر تحديث: " + new Date().toLocaleTimeString("ar-SY");
     render();
+    if (state.pendingDevice && state.data && Array.isArray(state.data.devices)){
+      const dn = state.pendingDevice;
+      const found = state.data.devices.find(x => x.name === dn);
+      if (found){ state.pendingDevice = null; openDetail(dn); }
+    }
     maybeFirstRun(state.data);
     if ($("detail").open && state.detailName &&
         Date.now() - state.detailSnmpAt > 15000){
@@ -831,6 +836,7 @@ function openForm(dev){
   $("f-parent").value = dev ? (dev.parent || "") : "";
   $("f-parent-port").value = dev ? (dev.parent_port || "") : "";
   if ($("f-agent")) $("f-agent").value = dev ? (dev.agent || "") : "";
+  if ($("f-mac")) $("f-mac").value = dev ? (dev.mac || "") : "";
   $("f-snmp").value = dev ? (dev.snmp || "auto") : "auto";
   $("f-profile").value = dev ? (dev.profile || "auto") : "auto";
   $("f-community").value = "";
@@ -863,6 +869,7 @@ async function saveDevice(ev){
     parent: $("f-parent").value.trim(),
     parent_port: $("f-parent-port").value.trim(),
     agent: $("f-agent") ? $("f-agent").value.trim() : "",
+    mac: $("f-mac") ? $("f-mac").value.trim() : "",
     snmp: $("f-snmp").value,
     profile: $("f-profile").value,
     snmp_community: $("f-community").value.trim(),
@@ -2407,6 +2414,56 @@ async function addDeviceNote(){
   }
 }
 
+function openAssetCard(name){
+  const d = ((state.data && state.data.devices) || []).find(x => x.name === name);
+  if (!d) return;
+  const url = location.origin + "/?device=" + encodeURIComponent(d.name);
+  $("asset-name").textContent = d.name || "—";
+  $("asset-ip").textContent = "IP: " + (d.ip || "—");
+  $("asset-kind").textContent = "النوع: " + (d.kind || "—");
+  $("asset-group").textContent = "المجموعة: " + (d.group || "—");
+  $("asset-parent").textContent = "يتبع: " + (d.parent || "—");
+  $("asset-url").textContent = url;
+  const box = $("asset-qr");
+  box.replaceChildren();
+  try {
+    if (typeof qrcode !== "function") throw new Error("QR library not loaded");
+    const qr = qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    const img = document.createElement('img');
+    img.alt = 'QR';
+    img.width = 180; img.height = 180;
+    img.src = qr.createDataURL(6, 2);
+    box.appendChild(img);
+  } catch(e){
+    box.textContent = "تعذر إنشاء QR";
+  }
+  $("asset-dlg").showModal();
+}
+
+async function runWakeOnLan(){
+  const name = state.detailName;
+  if (!name) return;
+  const d = ((state.data && state.data.devices) || []).find(x => x.name === name);
+  const mac = d && d.mac ? d.mac : "";
+  if (!mac){
+    msg("det-msg", "لا يوجد عنوان MAC لهذا الجهاز. عدّل الجهاز وأضف MAC أولاً.");
+    return;
+  }
+  const btn = $("tool-wol");
+  if (btn) btn.disabled = true;
+  msg("det-msg", "جارٍ إرسال حزمة Wake-on-LAN...");
+  try {
+    const j = await postJSON("/api/tools/wol", {name});
+    msg("det-msg", `تم إرسال Magic Packet إلى ${j.mac || mac} (ports 9/7).`);
+  } catch(e){
+    msg("det-msg", e.message || "تعذر إرسال Wake-on-LAN");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function runPortScan(){
   const name = state.detailName;
   if (!name || state.toolsBusy) return;
@@ -2604,6 +2661,7 @@ $("scan-all").addEventListener("change", (e) => {
 $("det-check").addEventListener("click", checkPorts);
 if ($("tool-trace")) $("tool-trace").addEventListener("click", runTraceroute);
 if ($("tool-pathdiag")) $("tool-pathdiag").addEventListener("click", runPathDiag);
+if ($("tool-wol")) $("tool-wol").addEventListener("click", runWakeOnLan);
 if ($("note-add")) $("note-add").addEventListener("click", addDeviceNote);
 const noteInput=$("note-text"); if(noteInput) noteInput.addEventListener("keydown",(e)=>{ if(e.key==='Enter'){ e.preventDefault(); addDeviceNote(); }});
 if ($("pathdiag-stop")) $("pathdiag-stop").addEventListener("click", () => { stopPathDiagPoll(); const b=$("tool-pathdiag"); if(b) b.disabled=false; const sub=$("pathdiag-sub"); if(sub) sub.textContent += " (تم إيقاف العرض)"; });
@@ -2618,6 +2676,9 @@ $("detail").addEventListener("click", (e) => {
   doMaint(state.detailName, Number(b.dataset.maint) || 0);
 });
 $("det-close").addEventListener("click", () => $("detail").close());
+if ($("det-qr")) $("det-qr").addEventListener("click", () => { if (state.detailName) openAssetCard(state.detailName); });
+if ($("asset-close")) $("asset-close").addEventListener("click", () => $("asset-dlg").close());
+if ($("asset-print")) $("asset-print").addEventListener("click", () => window.print());
 $("detail").addEventListener("close", () => {
   stopPathDiagPoll();
   state.pathDiagJob = null;
@@ -4777,6 +4838,8 @@ try{
   const params = new URLSearchParams(location.search);
   const qnoc = params.get("noc");
   const qkiosk = params.get("kiosk");
+  const qdev = params.get("device");
+  if (qdev) state.pendingDevice = qdev;
   if (location.pathname === "/kiosk" || qkiosk === "1") { setNoc(true); startKiosk(); }
   else if (location.pathname === "/noc" || qnoc === "1") setNoc(true);
   else if (localStorage.getItem(NOCKEY)==="1") setNoc(true);

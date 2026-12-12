@@ -47,7 +47,7 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
         limit = max(1, min(200, limit))
         with LOCK:
             devs = [
-                {k: d[k] for k in ("name", "ip", "kind", "group", "parent", "parent_port", "eff", "rtt",
+                {k: d[k] for k in ("name", "ip", "kind", "group", "parent", "parent_port", "agent", "mac", "eff", "rtt",
                                    "since", "last_ok", "down_at", "ports", "ports_at",
                                    "snmp", "profile", "limits", "fails", "raw")}
                 | {"has_snmp_community": bool(d.get("snmp_community"))}

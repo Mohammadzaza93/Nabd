@@ -132,6 +132,32 @@ def register(app, *, devices, lock, write_guard, config_snapshot,
             return _error("لم أجد جلسة الفحص (انتهت أو غير موجودة)", 404)
         return jsonify({"ok": True, "job": job})
 
+    @bp.route("/api/tools/wol", methods=["POST"])
+    def api_tools_wol():
+        guard = write_guard()
+        if guard:
+            return guard
+        data = request.get_json(silent=True) or {}
+        name = str(data.get("name") or "").strip()
+        device = _device_by_name(devices, lock, name)
+        if not device:
+            return _error("لم أجد الجهاز في الجرد", 404)
+        mac = str(data.get("mac") or device.get("mac") or "").strip()
+        if not mac:
+            return _error("لا يوجد MAC لهذا الجهاز. أضف عنوان MAC أولاً.", 400)
+        try:
+            result = tools_service.wake_on_lan(mac)
+        except tools_service.ToolError as e:
+            return _error(str(e), 400)
+        except Exception as e:
+            return _error("تعذر إرسال حزمة WoL: " + str(e)[:180], 502)
+        if log:
+            try:
+                log(f"WoL sent: {name} ({mac})")
+            except Exception:
+                pass
+        return jsonify({"ok": True, "name": name, "mac": result.get("mac"), "sent": result.get("sent")})
+
     @bp.route("/api/tools/reboot", methods=["POST"])
     def api_tools_reboot():
         guard = write_guard()

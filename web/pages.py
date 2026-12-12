@@ -616,6 +616,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <label>مجتمع SNMP خاص بهذا الجهاز (اختياري)<input id="f-community" maxlength="64" autocomplete="off" placeholder="اتركه فارغاً لاستخدام المجتمع العام"></label>
     <label>منفذ الجهاز على الأب (لتشخيص أدق، مثل ether3)<input id="f-parent-port" maxlength="64" autocomplete="off" placeholder="اختياري"></label>
     <label>الوكيل/الفرع (Agent) — اختياري لمراقبة الفروع البعيدة<input id="f-agent" maxlength="64" autocomplete="off" placeholder="مثال: branch-1"></label>
+    <label>عنوان MAC (مطلوب لـ Wake-on-LAN / التعريف)<input id="f-mac" maxlength="32" autocomplete="off" placeholder="AA:BB:CC:DD:EE:FF"></label>
     <div id="f-community-clear-row" hidden><div class="checks"><label><input id="f-community-clear" type="checkbox"> حذف المجتمع الخاص واستخدام العام</label></div></div>
     <details id="f-limits-box">
       <summary>عتبات التنبيه لهذا الجهاز (اختياري)</summary>
@@ -1014,6 +1015,10 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
           <span class="tool-ic" aria-hidden="true">🔌</span>
           <span class="tool-tx"><b>فحص المنافذ</b><small>مفتوح/مغلق للخدمات الحساسة</small></span>
         </button>
+        <button type="button" class="tool-card" id="tool-wol">
+          <span class="tool-ic" aria-hidden="true">⚡</span>
+          <span class="tool-tx"><b>تشغيل الجهاز (Wake-on-LAN)</b><small>إرسال Magic Packet عبر MAC</small></span>
+        </button>
         <button type="button" class="tool-card danger" id="tool-reboot" hidden>
           <span class="tool-ic" aria-hidden="true">⏻</span>
           <span class="tool-tx"><b>إعادة تشغيل</b><small>SSH أو SNMP بكلمة مرور المدير</small></span>
@@ -1061,6 +1066,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     </div>
     <div class="modal-actions">
       <button type="button" class="btn primary" id="det-check">فحص منافذ TCP الآن</button>
+      <button type="button" class="btn" id="det-qr">بطاقة QR</button>
       <button type="button" class="btn ghost" id="det-close" style="margin-inline-start:auto">إغلاق</button>
     </div>
   </form>
@@ -1160,4 +1166,27 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   </form>
 </dialog>
 
+<dialog id="asset-dlg" class="modal" aria-labelledby="asset-title">
+  <form onsubmit="return false">
+    <h3 id="asset-title">بطاقة هوية الجهاز (QR)</h3>
+    <div id="asset-card" class="asset-card">
+      <div class="asset-qr" id="asset-qr"></div>
+      <div class="asset-meta">
+        <div class="asset-name" id="asset-name">—</div>
+        <div class="asset-line" id="asset-ip">—</div>
+        <div class="asset-line" id="asset-kind">—</div>
+        <div class="asset-line" id="asset-group">—</div>
+        <div class="asset-line" id="asset-parent">—</div>
+        <div class="asset-url" id="asset-url">—</div>
+      </div>
+    </div>
+    <div class="hint">اطبع هذه البطاقة وألصقها على الجهاز. عند مسح QR يفتح تفاصيل الجهاز مباشرة في نبض (يتطلب وصول للشبكة/الخادم).</div>
+    <div class="modal-actions">
+      <button type="button" class="btn primary" id="asset-print">طباعة</button>
+      <button type="button" class="btn ghost" id="asset-close">إغلاق</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/static/qrcode.min.js?v=__V__" defer></script>
 <script src="/static/app.js?v=__V__" defer></script></body></html>"""
