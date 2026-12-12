@@ -1015,6 +1015,10 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
           <span class="tool-ic" aria-hidden="true">🔌</span>
           <span class="tool-tx"><b>فحص المنافذ</b><small>مفتوح/مغلق للخدمات الحساسة</small></span>
         </button>
+        <button type="button" class="tool-card" id="tool-voice">
+          <span class="tool-ic" aria-hidden="true">🎙️</span>
+          <span class="tool-tx"><b>جودة الصوت/الفيديو (MOS)</b><small>Jitter / Loss / MOS من burst ping</small></span>
+        </button>
         <button type="button" class="tool-card" id="tool-wol">
           <span class="tool-ic" aria-hidden="true">⚡</span>
           <span class="tool-tx"><b>تشغيل الجهاز (Wake-on-LAN)</b><small>إرسال Magic Packet عبر MAC</small></span>
@@ -1040,6 +1044,11 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
             <tbody id="pathdiag-body"><tr><td colspan="9" class="hint">لم يبدأ الفحص بعد.</td></tr></tbody>
           </table>
         </div>
+      </div>
+      <div id="voice-box" class="pathdiag-box" hidden>
+        <div class="pathdiag-head"><div><b>فحص جودة الصوت/الفيديو (MOS/Jitter)</b><div class="hint" id="voice-sub">—</div></div></div>
+        <div id="voice-msg" class="msg" hidden></div>
+        <div id="voice-grid" class="voice-grid"></div>
       </div>
     </div>
 

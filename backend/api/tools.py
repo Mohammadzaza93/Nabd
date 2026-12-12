@@ -132,6 +132,32 @@ def register(app, *, devices, lock, write_guard, config_snapshot,
             return _error("لم أجد جلسة الفحص (انتهت أو غير موجودة)", 404)
         return jsonify({"ok": True, "job": job})
 
+    @bp.route("/api/tools/voice-quality", methods=["POST"])
+    def api_tools_voice_quality():
+        guard = write_guard()
+        if guard:
+            return guard
+        data = request.get_json(silent=True) or {}
+        name = str(data.get("name") or "").strip()
+        device = _device_by_name(devices, lock, name)
+        if not device:
+            return _error("لم أجد الجهاز في الجرد", 404)
+        count = data.get("count", 30)
+        try:
+            count = int(count)
+        except Exception:
+            count = 30
+        count = max(10, min(count, 60))
+        try:
+            result = tools_service.voice_quality_probe(device.get("ip"), count=count)
+        except tools_service.ToolError as e:
+            return _error(str(e), 400)
+        except Exception as e:
+            return _error("تعذر فحص جودة الاتصال: " + str(e)[:180], 502)
+        payload = {"ok": True, "name": name, "ip": device.get("ip")}
+        payload.update(result)
+        return jsonify(payload)
+
     @bp.route("/api/tools/wol", methods=["POST"])
     def api_tools_wol():
         guard = write_guard()

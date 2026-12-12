@@ -609,3 +609,137 @@ def wake_on_lan(mac, *, broadcast='255.255.255.255', port=9):
     if sent == 0:
         raise ToolError("تعذر إرسال حزمة WoL: " + str(last_err)[:180])
     return {"ok": True, "mac": raw, "sent": sent, "broadcast": b, "ports": [9, 7]}
+
+
+def voice_quality_probe(ip, *, count=30, timeout_ms=1000):
+    # Burst probe for jitter/loss/MOS estimation.
+    target = valid_target_ip(ip)
+    if not target:
+        raise ToolError("عنوان IP غير صالح لهذا الجهاز")
+    count = max(10, min(int(count or 30), 60))
+    timeout_ms = max(200, min(int(timeout_ms or 1000), 3000))
+    if os.name == 'nt':
+        cmd = ['ping', '-n', str(count), '-w', str(timeout_ms), target]
+    else:
+        # Linux ping: -c count, -i interval, -W timeout seconds
+        cmd = ['ping', '-n', '-c', str(count), '-i', '0.2', '-W', str(max(1, int((timeout_ms+999)/1000))), target]
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0
+    started = time.perf_counter()
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, errors='replace',
+                              timeout=max(20.0, count * (timeout_ms/1000.0 + 0.5)), check=False,
+                              creationflags=flags)
+    except FileNotFoundError as e:
+        raise ToolError("أداة ping غير متاحة على الخادم") from e
+    except subprocess.TimeoutExpired as e:
+        raise ToolError("انتهت مهلة فحص جودة الاتصال") from e
+    out = ((proc.stdout or '') + '\n' + (proc.stderr or ''))
+    rtts = []
+    lost = 0
+    sent = 0
+    for line in out.splitlines():
+        line_s = line.strip()
+        low = line_s.lower().replace(' ', '')
+        if not line_s:
+            continue
+        # Windows: Reply from ... time=1ms / time<1ms
+        if ('replyfrom' in low or 'bytesfrom' in low) and ('time' in low or 'time<' in low):
+            sent += 1
+            m = _RTT_RE.search(line_s)
+            if m:
+                rtts.append(float(m.group(1).replace(',', '.')))
+            elif '<1ms' in low:
+                rtts.append(0.5)
+            else:
+                # replied but no time parsed
+                rtts.append(0.0)
+        elif ('requesttimedout' in low) or ('timedout' in low) or ('destinationhostunreachable' in low) or ('unreachable' in low and 'reply' not in low):
+            sent += 1
+            lost += 1
+    # fallback to summary
+    if sent == 0:
+        ms = re.search(r'Sent\s*=\s*(\d+)', out, re.I)
+        mr = re.search(r'Received\s*=\s*(\d+)', out, re.I)
+        ml = re.search(r'Lost\s*=\s*(\d+)', out, re.I)
+        if ms:
+            sent = int(ms.group(1))
+        else:
+            sent = count
+        if mr:
+            recv = int(mr.group(1))
+            lost = max(0, sent - recv)
+        elif ml:
+            lost = int(ml.group(1))
+    # if we saw replies but no explicit loss lines, infer
+    if sent == 0:
+        sent = count
+    received = len(rtts)
+    if received + lost < sent:
+        lost = max(lost, sent - received)
+    if received > sent:
+        sent = received
+    loss_pct = round((lost / sent) * 100, 2) if sent else 100.0
+
+    avg_ms = round(sum(rtts) / len(rtts), 2) if rtts else None
+    min_ms = round(min(rtts), 2) if rtts else None
+    max_ms = round(max(rtts), 2) if rtts else None
+    # fallback parse summary min/max/avg when per-packet parse failed (localized ping output)
+    if avg_ms is None:
+        mavg = re.search(r'Average\s*=\s*(\d+(?:[\.,]\d+)?)', out, re.I)
+        mmin = re.search(r'Minimum\s*=\s*(\d+(?:[\.,]\d+)?)', out, re.I)
+        mmax = re.search(r'Maximum\s*=\s*(\d+(?:[\.,]\d+)?)', out, re.I)
+        if mavg:
+            avg_ms = float(mavg.group(1).replace(',', '.'))
+        if mmin:
+            min_ms = float(mmin.group(1).replace(',', '.'))
+        if mmax:
+            max_ms = float(mmax.group(1).replace(',', '.'))
+        # If still no avg but we have loss summary, keep None
+    # jitter: mean absolute difference of consecutive samples (RFC3550-like)
+    jitter_ms = None
+    if len(rtts) >= 2:
+        diffs = [abs(rtts[i] - rtts[i-1]) for i in range(1, len(rtts))]
+        jitter_ms = round(sum(diffs) / len(diffs), 2)
+    elif len(rtts) == 1:
+        jitter_ms = 0.0
+
+    # MOS estimate (simplified E-model / CQE approximation)
+    mos = None
+    rating = 'unknown'
+    if avg_ms is not None:
+        effective_latency = avg_ms + (jitter_ms or 0.0) * 2 + 10.0
+        # R factor simplified
+        r = 93.2 - (effective_latency / 40.0)
+        r = r - (loss_pct * 2.5)
+        r = max(0.0, min(100.0, r))
+        mos = 1.0 + 0.035 * r + (r * (r - 60.0) * (100.0 - r) * 0.000007)
+        mos = round(max(1.0, min(4.5, mos)), 2)
+        if mos >= 4.0:
+            rating = 'excellent'
+        elif mos >= 3.6:
+            rating = 'good'
+        elif mos >= 3.1:
+            rating = 'fair'
+        elif mos >= 2.6:
+            rating = 'poor'
+        else:
+            rating = 'bad'
+    else:
+        mos = 1.0
+        rating = 'bad'
+
+    return {
+        'target': target,
+        'sent': sent,
+        'received': received,
+        'lost': lost,
+        'loss_pct': loss_pct,
+        'min_ms': min_ms,
+        'avg_ms': avg_ms,
+        'max_ms': max_ms,
+        'jitter_ms': jitter_ms,
+        'mos': mos,
+        'rating': rating,
+        'elapsed_ms': round((time.perf_counter() - started) * 1000, 1),
+        'samples': len(rtts),
+    }
