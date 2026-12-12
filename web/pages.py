@@ -482,6 +482,16 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div class="msg" id="db-msg" hidden></div>
     <pre id="db-health-box" class="health-report" hidden></pre>
     <div class="viewhead" style="margin-top:12px">
+      <h3 style="margin:0">نسخ إعدادات الأجهزة (Config Backup)</h3>
+      <span class="hint">يحفظ إعدادات الراوتر/السويتش محلياً ويكشف التغييرات (Diff)</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn mini" id="cfgbk-run">نسخ الإعدادات الآن</button>
+      <button type="button" class="btn ghost mini" id="cfgbk-refresh">تحديث</button>
+    </div>
+    <div id="cfgbk-msg" class="msg" hidden></div>
+    <div id="cfgbk-list" class="alerts"></div>
+
+    <div class="viewhead" style="margin-top:12px">
       <h3 style="margin:0">الإعدادات</h3>
       <span class="hint" id="db-dir-hint"></span>
       <span class="spacer"></span>

@@ -124,7 +124,7 @@ function setView(v){
   else if (v === "events"){ if (!state.history) loadHistory(); else renderHistory(); }
   else if (v === "audit"){ if (!state.audit) loadAudit(); else renderAudit(); }
   else if (v === "health"){ loadHealth(); }
-  else if (v === "db"){ if (!state.db) loadDb(); else renderDb(); }
+  else if (v === "db"){ if (!state.db) loadDb(); else { renderDb(); loadConfigBackups(); } }
   else if (v === "map") renderMap();
   else if (v === "incidents") loadIncidents();
   else if (v === "clients") loadClients();
@@ -951,6 +951,7 @@ async function loadDb(){
     state.db = {status:s, backups:b};
     state.dbAt = Date.now();
     renderDb();
+    loadConfigBackups();
   } catch(e){ msg("db-msg", "تعذر جلب معلومات قاعدة البيانات: " + e.message, "err"); }
 }
 function renderDb(){
@@ -2523,8 +2524,56 @@ $("au-ranges").addEventListener("click", (e) => {
     x.classList.toggle("active", x === b);
   loadAudit();
 });
-$("db-refresh").addEventListener("click", loadDb);
+async function loadConfigBackups(){
+  const box=$("cfgbk-list"); if(!box) return;
+  try{
+    const j=await fetch('/api/config-backups/status',{cache:'no-store'}).then(r=>r.json());
+    box.replaceChildren();
+    const items=(j.items)||[];
+    if(!items.length){ box.appendChild(mk('div','hint','لا توجد نسخ إعدادات بعد. فعّل config_backup في الإعدادات ثم اضغط نسخ الإعدادات الآن.')); return; }
+    for(const it of items){
+      const card=mk('div','alert info');
+      card.appendChild(mk('span','sev info','Config'));
+      const body=mk('div','msg');
+      body.appendChild(mk('b','',it.name));
+      body.appendChild(mk('div','meta','عدد النسخ: '+(it.count||0)+' · آخر ملف: '+(it.latest||'—')));
+      const ops=mk('div','ops');
+      if(it.files && it.files.length>=2){
+        const a=it.files[1], b=it.files[0];
+        ops.appendChild(miniBtn('عرض آخر Diff','ghost', async()=>{
+          msg('cfgbk-msg','جارٍ جلب الفرق...','');
+          try{
+            const d=await fetch('/api/config-backups/diff?name='+encodeURIComponent(it.name)+'&a='+encodeURIComponent(a)+'&b='+encodeURIComponent(b)).then(r=>r.json());
+            if(!d.ok) throw new Error(d.error||'خطأ');
+            msg('cfgbk-msg', d.changed ? ('تم اكتشاف تغييرات في '+it.name) : ('لا يوجد فرق بين آخر نسختين لـ '+it.name), d.changed?'warn':'ok');
+            let pre=document.getElementById('cfgbk-diff');
+            if(!pre){ pre=document.createElement('pre'); pre.id='cfgbk-diff'; pre.className='health-report'; box.parentNode.insertBefore(pre, box.nextSibling); }
+            pre.hidden=false; pre.textContent = d.diff || '(لا يوجد فرق)';
+          }catch(e){ msg('cfgbk-msg', e.message, 'err'); }
+        }));
+      }
+      if(it.latest){
+        const link=document.createElement('a');
+        link.className='btn ghost mini'; link.textContent='تحميل آخر نسخة';
+        link.href='/api/config-backups/download?name='+encodeURIComponent(it.name)+'&file='+encodeURIComponent(it.latest);
+        ops.appendChild(link);
+      }
+      card.appendChild(body); card.appendChild(ops); box.appendChild(card);
+    }
+  }catch(e){ box.replaceChildren(mk('div','msg bad','تعذر تحميل نسخ الإعدادات')); }
+}
+$("db-refresh").addEventListener("click", ()=>{ loadDb(); loadConfigBackups(); });
 $("db-backup-now").addEventListener("click", dbBackupNow);
+if ($("cfgbk-run")) $("cfgbk-run").addEventListener("click", async()=>{
+  msg("cfgbk-msg","جارٍ نسخ إعدادات الأجهزة...","");
+  try{
+    const j = await postJSON("/api/config-backups/run", {});
+    const changed = (j.changed || []).length;
+    msg("cfgbk-msg", j.ok ? (`تمت العملية. الأجهزة: ${j.count||0} · تغييرات: ${changed}`) : (j.error||"فشل"), j.ok ? "ok":"err");
+    loadConfigBackups();
+  }catch(e){ msg("cfgbk-msg", e.message, "err"); }
+});
+if ($("cfgbk-refresh")) $("cfgbk-refresh").addEventListener("click", loadConfigBackups);
 $("db-restore-test").addEventListener("click", async () => {
   msg("db-msg", "جارٍ اختبار الاستعادة…", "");
   try {
