@@ -392,7 +392,7 @@ def _init_state():
         as_int=_as_int,
         as_range=_as_range,
         dev_limit=_dev_limit,
-        security_findings=lambda: list(SECURITY_STATE.get("findings") or []),
+        security_findings=lambda: list(SECURITY_STATE.get("findings") or []) + list(ANOMALY_STATE.get("items") or []),
     )
     active_alerts = ALERT_SERVICE.active_alerts
 
@@ -1732,6 +1732,185 @@ def _whois_expiry_days(domain, timeout=10):
     return None, None, 'لم يتم العثور على تاريخ الانتهاء'
 
 
+ANOMALY_STATE = {"last": 0.0, "items": []}
+AUTO_REMEDIATION_STATE = {"last": 0.0, "actions": {}, "history": []}
+
+
+def _anomaly_baseline(name, metric, now, lookback_days=14):
+    since = now - lookback_days * 86400
+    hour = time.localtime(now).tm_hour
+    rows = db_exec(f"SELECT ts, {metric} FROM samples WHERE name=? AND ts>=? AND {metric} IS NOT NULL ORDER BY ts DESC LIMIT 5000", (name, since))
+    vals = []
+    for ts, v in rows or []:
+        try:
+            if time.localtime(float(ts)).tm_hour == hour:
+                vals.append(float(v))
+        except Exception:
+            pass
+    if not vals:
+        return None
+    avg = sum(vals) / len(vals)
+    var = sum((x-avg)*(x-avg) for x in vals) / max(1, len(vals)-1)
+    std = var ** 0.5
+    return {"avg": avg, "std": std, "count": len(vals)}
+
+
+def check_anomaly_detection(force=False):
+    ad = (CFG.get('anomaly_detection') or {}) if isinstance(CFG, dict) else {}
+    if not ad.get('enabled') and not force:
+        return
+    now = time.time()
+    if not force and now - float(ANOMALY_STATE.get('last') or 0) < 600:
+        return
+    ANOMALY_STATE['last'] = now
+    lookback = _as_int(ad.get('lookback_days', 14), 14, 3)
+    min_samples = _as_int(ad.get('min_samples', 10), 10, 3)
+    rtt_mult = float(ad.get('rtt_multiplier', 2.0) or 2.0)
+    rtt_min = float(ad.get('rtt_min_ms', 20) or 20)
+    cpu_delta = float(ad.get('cpu_delta', 25) or 25)
+    items = []
+    with LOCK:
+        devs = [dict(d) for d in DEVS.values()]
+    for d in devs:
+        name = d.get('name')
+        if not name:
+            continue
+        # latest sample
+        rows = db_exec("SELECT ts,rtt,cpu,mem FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1", (name,))
+        if not rows:
+            continue
+        ts, rtt, cpu, mem = rows[0]
+        # RTT anomaly
+        if rtt is not None:
+            base = _anomaly_baseline(name, 'rtt', now, lookback)
+            if base and base['count'] >= min_samples and base['avg'] >= 1:
+                cur = float(rtt)
+                if cur >= rtt_min and cur > base['avg'] * rtt_mult and (cur - base['avg']) >= rtt_min:
+                    items.append({
+                        'key': f"anomaly_rtt:{name}",
+                        'name': name, 'ip': d.get('ip',''), 'kind': 'anomaly_rtt', 'type': 'anomaly_rtt',
+                        'severity': 'warning',
+                        'message': f"RTT غير طبيعي: {cur:.0f}ms (المعتاد ~{base['avg']:.0f}ms في هذه الساعة)",
+                        'detail': f"baseline_avg={base['avg']:.1f} baseline_std={base['std']:.1f} samples={base['count']}",
+                        'since': now, 'ts': now,
+                    })
+        # CPU anomaly
+        if cpu is not None:
+            base = _anomaly_baseline(name, 'cpu', now, lookback)
+            if base and base['count'] >= min_samples:
+                cur = float(cpu)
+                if cur >= 60 and cur >= base['avg'] + cpu_delta:
+                    items.append({
+                        'key': f"anomaly_cpu:{name}",
+                        'name': name, 'ip': d.get('ip',''), 'kind': 'anomaly_cpu', 'type': 'anomaly_cpu',
+                        'severity': 'warning',
+                        'message': f"CPU أعلى من المعتاد: {cur:.0f}% (المعتاد ~{base['avg']:.0f}%)",
+                        'detail': f"baseline_avg={base['avg']:.1f} baseline_std={base['std']:.1f} samples={base['count']}",
+                        'since': now, 'ts': now,
+                    })
+    # notify on new anomalies (cooldown per key)
+    notified = ANOMALY_STATE.setdefault('notified', {})
+    for it in items:
+        key = f"{it['kind']}:{it['name']}"
+        if now - float(notified.get(key) or 0) >= 1800:
+            try:
+                notify(f"📈 تنبيه شذوذ: {it['name']}\n{it['message']}\n{it.get('detail','')}", 'anomaly')
+                log_event(now, it['name'], it.get('ip','-'), it['kind'])
+                notified[key] = now
+            except Exception:
+                pass
+    ANOMALY_STATE['items'] = items[:200]
+
+
+def check_auto_remediation():
+    ar = (CFG.get('auto_remediation') or {}) if isinstance(CFG, dict) else {}
+    if not ar.get('enabled'):
+        return
+    rules = [r for r in (ar.get('rules') or []) if isinstance(r, dict) and r.get('enabled', True)]
+    if not rules:
+        return
+    now = time.time()
+    alerts = []
+    try:
+        alerts = (active_alerts() or {}).get('alerts', [])
+    except Exception:
+        alerts = []
+    for a in alerts:
+        atype = str(a.get('type') or '')
+        name = str(a.get('name') or '')
+        ip = str(a.get('ip') or '')
+        kind = str(a.get('kind') or '').lower()
+        for rule in rules:
+            if str(rule.get('when_type') or '') != atype:
+                continue
+            nc = str(rule.get('name_contains') or '').lower()
+            rk = str(rule.get('kind') or '').lower()
+            if nc and nc not in name.lower():
+                continue
+            if rk and rk != kind:
+                continue
+            rkey = f"{rule.get('name')}|{atype}|{name}|{ip}"
+            bucket = AUTO_REMEDIATION_STATE.setdefault('actions', {}).setdefault(rkey, [])
+            # keep last hour
+            bucket[:] = [t for t in bucket if now - t < 3600]
+            max_per_hour = _as_int(rule.get('max_per_hour', 1), 1, 1)
+            cooldown = _as_int(rule.get('cooldown_minutes', 60), 60, 1) * 60
+            if bucket and (now - bucket[-1] < cooldown):
+                continue
+            if len(bucket) >= max_per_hour:
+                continue
+            action = str(rule.get('action') or 'webhook').lower()
+            ok = False
+            detail = ''
+            if action == 'webhook':
+                url = str(rule.get('url') or '').strip()
+                if not url:
+                    continue
+                try:
+                    resp = requests.post(url, json={'source':'nabd','rule':rule.get('name'),'type':atype,'name':name,'ip':ip,'ts':now}, timeout=10)
+                    ok = 200 <= resp.status_code < 300
+                    detail = f'webhook {resp.status_code}'
+                except Exception as e:
+                    detail = f'webhook error: {e}'
+            elif action == 'reboot':
+                # best-effort: reuse existing reboot device path if available
+                try:
+                    dev = next((d for d in DEVS.values() if d.get('name') == name or d.get('ip') == ip), None)
+                    reboot_fn = globals().get('reboot_device')
+                    if dev and callable(reboot_fn):
+                        res = reboot_fn(dev)
+                        ok = bool(res.get('ok'))
+                        detail = str(res)[:300]
+                    else:
+                        detail = 'reboot action unavailable'
+                except Exception as e:
+                    detail = f'reboot error: {e}'
+            else:
+                continue
+            bucket.append(now)
+            rec = {'ts': now, 'rule': rule.get('name'), 'action': action, 'target': name or ip, 'ip': ip, 'ok': ok, 'detail': detail[:300]}
+            AUTO_REMEDIATION_STATE.setdefault('history', []).append(rec)
+            AUTO_REMEDIATION_STATE['history'] = AUTO_REMEDIATION_STATE['history'][-200:]
+            try:
+                db_exec("INSERT INTO audit_log(ts,role,ip,action,target,details) VALUES(?,?,?,?,?,?)",
+                        (now, 'system', ip or '-', 'auto_remediation', name or ip, json.dumps(rec, ensure_ascii=False)[:1000]))
+            except Exception:
+                pass
+            try:
+                log_event(now, name or 'auto-remediation', ip or '-', 'auto_remediation')
+            except Exception:
+                pass
+            if ok:
+                try:
+                    notify(f"🛠️ إجراء تلقائي ({rule.get('name')}): {action} على {name} ({ip}) — نجاح", 'auto_remediation')
+                except Exception:
+                    pass
+            else:
+                try:
+                    notify(f"⚠️ فشل إجراء تلقائي ({rule.get('name')}): {action} على {name} ({ip}) — {detail[:180]}", 'auto_remediation')
+                except Exception:
+                    pass
+
 def check_expiry_monitor(force=False):
     em = (CFG.get('expiry_monitor') or {}) if isinstance(CFG, dict) else {}
     if not em.get('enabled') and not force:
@@ -2113,6 +2292,14 @@ def monitor_loop():
             check_expiry_monitor(force=False)
         except Exception as e:
             log(f"خطأ في فحص انتهاء الشهادات/النطاقات: {e}")
+        try:
+            check_anomaly_detection(force=False)
+        except Exception as e:
+            log(f"خطأ في كشف الشذوذ: {e}")
+        try:
+            check_auto_remediation()
+        except Exception as e:
+            log(f"خطأ في الاستجابة التلقائية: {e}")
         try:
             run_config_backups(force=False)
         except Exception as e:

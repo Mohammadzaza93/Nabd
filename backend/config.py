@@ -309,6 +309,37 @@ def _normalize_config(cfg):
         tokens = [tokens]
     agents["tokens"] = [str(t).strip() for t in tokens if str(t).strip()][:50]
 
+    ad = cfg.get("anomaly_detection") or {}
+    cfg["anomaly_detection"] = ad
+    ad["enabled"] = bool(ad.get("enabled", False))
+    ad["lookback_days"] = _as_int(ad.get("lookback_days", 14), 14, 3)
+    ad["min_samples"] = _as_int(ad.get("min_samples", 10), 10, 3)
+    ad["rtt_multiplier"] = _as_range(ad.get("rtt_multiplier", 2.0), 2.0, 1.2, 10.0)
+    ad["rtt_min_ms"] = _as_range(ad.get("rtt_min_ms", 20), 20, 5, 5000)
+    ad["cpu_delta"] = _as_range(ad.get("cpu_delta", 25), 25, 5, 100)
+    ad["sfp_drop_dbm"] = _as_range(ad.get("sfp_drop_dbm", 3.0), 3.0, 0.5, 20.0)
+
+    ar = cfg.get("auto_remediation") or {}
+    cfg["auto_remediation"] = ar
+    ar["enabled"] = bool(ar.get("enabled", False))
+    rules = ar.get("rules") or []
+    clean_rules = []
+    for r in rules[:50]:
+        if not isinstance(r, dict):
+            continue
+        clean_rules.append({
+            "name": str(r.get("name") or "rule").strip()[:80],
+            "enabled": bool(r.get("enabled", True)),
+            "when_type": str(r.get("when_type") or "device_down").strip()[:40],
+            "name_contains": str(r.get("name_contains") or "").strip().lower()[:80],
+            "kind": str(r.get("kind") or "").strip().lower()[:40],
+            "action": str(r.get("action") or "webhook").strip().lower()[:30],
+            "url": str(r.get("url") or "").strip()[:500],
+            "cooldown_minutes": _as_int(r.get("cooldown_minutes", 60), 60, 1),
+            "max_per_hour": _as_int(r.get("max_per_hour", 1), 1, 1),
+        })
+    ar["rules"] = clean_rules
+
     met = cfg.get("metrics") or {}
     cfg["metrics"] = met
     met["enabled"] = bool(met.get("enabled", True))

@@ -216,6 +216,30 @@ agents:
   enabled: false
   tokens: []      # مثال: ["secret-branch-1"] (رمز لكل وكيل/فرع)
 
+# كشف الشذوذ والتنبؤ (MVP) - يعتمد على سجل samples
+anomaly_detection:
+  enabled: false
+  lookback_days: 14
+  min_samples: 10
+  rtt_multiplier: 2.0
+  rtt_min_ms: 20
+  cpu_delta: 25
+  sfp_drop_dbm: 3.0
+
+# استجابة تلقائية للأعطال (MVP) - معطلة افتراضياً
+auto_remediation:
+  enabled: false
+  rules: []
+  # مثال:
+  # rules:
+  #   - name: reboot-camera
+  #     when_type: device_down
+  #     kind: camera
+  #     action: webhook   # webhook | reboot
+  #     url: "http://127.0.0.1:9000/hook/reboot-camera"
+  #     cooldown_minutes: 60
+  #     max_per_hour: 1
+
 # قاعدة البيانات والنسخ الاحتياطي المحلي (مجاني بالكامل)
 database:
   driver: sqlite   # sqlite (بلا تثبيت) أو postgres (مجاني مفتوح المصدر)
