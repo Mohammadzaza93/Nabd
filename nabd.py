@@ -2741,6 +2741,171 @@ def _init_app():
     return app
 
 
+PASSIVE_STATE = {"syslog_packets": 0, "trap_packets": 0, "last_event": None, "started": False}
+
+
+def _device_name_by_ip(ip):
+    ip = str(ip or '').strip()
+    if not ip:
+        return ip
+    with LOCK:
+        for d in DEVS.values():
+            if str(d.get('ip') or '').strip() == ip:
+                return d.get('name') or ip
+    return ip
+
+
+def _passive_should_alert(text, cfg):
+    t = str(text or '').lower()
+    for kw in (cfg.get('alert_keywords') or []):
+        kw = str(kw or '').strip().lower()
+        if kw and kw in t:
+            return kw
+    return None
+
+
+def _parse_syslog_message(data):
+    msg = (data or b'').decode('utf-8', errors='replace').strip()
+    pri = None
+    sev = None
+    facility = None
+    rest = msg
+    if rest.startswith('<'):
+        end = rest.find('>')
+        if end > 1:
+            try:
+                pri = int(rest[1:end])
+                facility = pri // 8
+                sev = pri % 8
+                rest = rest[end+1:].strip()
+            except Exception:
+                pass
+    # strip timestamp/host prefix loosely
+    # RFC3164: <pri>Mmm dd hh:mm:ss host tag: msg
+    parts = rest.split(' ', 4)
+    host = None
+    body = rest
+    if len(parts) >= 5 and ':' in parts[3]:
+        # likely month day time host rest
+        host = parts[3]
+        body = ' '.join(parts[4:]).strip()
+    elif len(parts) >= 4 and ':' in parts[2]:
+        host = parts[2]
+        body = ' '.join(parts[3:]).strip()
+    return {"raw": msg[:2000], "message": body[:1000], "host": host, "priority": pri, "severity": sev, "facility": facility}
+
+
+def _handle_passive_event(source, kind, message, severity_hint=None):
+    name = _device_name_by_ip(source)
+    now = time.time()
+    etype = kind
+    msg = str(message or '').strip()[:1000]
+    PASSIVE_STATE["last_event"] = {"ts": now, "source": source, "name": name, "kind": kind, "message": msg[:300]}
+    try:
+        log_event(now, name, source or '-', etype)
+    except Exception:
+        pass
+    try:
+        log(f"[{kind}] {name} ({source}): {msg[:240]}")
+    except Exception:
+        pass
+    pm = (CFG.get('passive_monitoring') or {}) if isinstance(CFG, dict) else {}
+    kw = _passive_should_alert(msg, pm)
+    # severity from syslog: 0-3 critical-ish
+    critical = bool(kw) or (isinstance(severity_hint, int) and severity_hint <= 3)
+    if critical:
+        label = f"كلمة مفتاحية: {kw}" if kw else f"severity={severity_hint}"
+        try:
+            notify(f"📥 حدث فوري ({kind}) من {name} ({source})\n{msg[:500]}\n{label}", "passive")
+        except Exception:
+            pass
+
+
+def _syslog_listener():
+    pm = (CFG.get('passive_monitoring') or {}) if isinstance(CFG, dict) else {}
+    cfg = (pm.get('syslog') or {})
+    host = str(cfg.get('host') or '0.0.0.0')
+    port = _as_int(cfg.get('port', 5140), 5140, 1)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.bind((host, port))
+    except Exception as e:
+        log(f"Syslog listener تعذر البدء على {host}:{port}: {e}")
+        return
+    sock.settimeout(1.0)
+    log(f"Syslog listener يعمل على UDP {host}:{port}")
+    while True:
+        try:
+            data, addr = sock.recvfrom(8192)
+        except socket.timeout:
+            continue
+        except Exception:
+            time.sleep(0.2)
+            continue
+        PASSIVE_STATE['syslog_packets'] = int(PASSIVE_STATE.get('syslog_packets') or 0) + 1
+        src = addr[0] if addr else ''
+        try:
+            parsed = _parse_syslog_message(data)
+            _handle_passive_event(src, 'syslog', parsed.get('message') or parsed.get('raw') or '', parsed.get('severity'))
+        except Exception as e:
+            try:
+                log(f"خطأ معالجة syslog من {src}: {e}")
+            except Exception:
+                pass
+
+
+def _snmp_trap_listener():
+    pm = (CFG.get('passive_monitoring') or {}) if isinstance(CFG, dict) else {}
+    cfg = (pm.get('traps') or {})
+    host = str(cfg.get('host') or '0.0.0.0')
+    port = _as_int(cfg.get('port', 1620), 1620, 1)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.bind((host, port))
+    except Exception as e:
+        log(f"SNMP trap listener تعذر البدء على {host}:{port}: {e}")
+        return
+    sock.settimeout(1.0)
+    log(f"SNMP trap listener يعمل على UDP {host}:{port}")
+    while True:
+        try:
+            data, addr = sock.recvfrom(16384)
+        except socket.timeout:
+            continue
+        except Exception:
+            time.sleep(0.2)
+            continue
+        PASSIVE_STATE['trap_packets'] = int(PASSIVE_STATE.get('trap_packets') or 0) + 1
+        src = addr[0] if addr else ''
+        # best-effort: extract printable strings
+        text = ''.join(chr(b) if 32 <= b <= 126 or b in (9,10,13) else ' ' for b in data[:4000])
+        text = ' '.join(text.split())
+        # try to find OID-like pattern
+        m = re.search(r'(1\.3\.6(?:\.\d+){2,20})', text)
+        oid = m.group(1) if m else ''
+        summary = f"SNMP trap/OID={oid} len={len(data)} {text[:300]}".strip()
+        try:
+            _handle_passive_event(src, 'snmp_trap', summary, None)
+        except Exception as e:
+            try:
+                log(f"خطأ معالجة trap من {src}: {e}")
+            except Exception:
+                pass
+
+
+def start_passive_monitoring():
+    pm = (CFG.get('passive_monitoring') or {}) if isinstance(CFG, dict) else {}
+    if not pm.get('enabled'):
+        return
+    if PASSIVE_STATE.get('started'):
+        return
+    PASSIVE_STATE['started'] = True
+    if (pm.get('syslog') or {}).get('enabled', True):
+        threading.Thread(target=_syslog_listener, daemon=True, name='syslog-listener').start()
+    if (pm.get('traps') or {}).get('enabled', True):
+        threading.Thread(target=_snmp_trap_listener, daemon=True, name='snmp-trap-listener').start()
+
+
 def bootstrap():
     """تهيّئة الحالة والتطبيق عند الطلب — بديل عن الآثار الجانبية وقت الاستيراد.
 
@@ -4137,6 +4302,10 @@ def main():
     threading.Thread(target=discover_loop, daemon=True, name="discover").start()
     threading.Thread(target=scan_loop, daemon=True, name="scan").start()
     threading.Thread(target=snmp_loop, daemon=True, name="snmp").start()
+    try:
+        start_passive_monitoring()
+    except Exception as e:
+        log(f"تعذر بدء المراقبة السلبية: {e}")
     notify(f"🚀 بدأ نبض العمل — يراقب {len(DEVS)} جهاز\nالوقت: {now_str()}")
 
     scheme = "https" if (TLS_CERT and TLS_KEY) else "http"

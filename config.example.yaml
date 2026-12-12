@@ -193,6 +193,19 @@ expiry_monitor:
   #   - {name: "بوابة الشركة", url: "https://example.com"}
   #   - {name: "Domain", domain: "example.com"}
 
+# مراقبة سلبية (Syslog / SNMP Traps) - اختياري
+passive_monitoring:
+  enabled: false
+  syslog:
+    enabled: true
+    host: "0.0.0.0"
+    port: 5140   # استخدم 514 إذا كانت الصلاحيات تسمح
+  traps:
+    enabled: true
+    host: "0.0.0.0"
+    port: 1620   # استخدم 162 إذا كانت الصلاحيات تسمح
+  alert_keywords: ["link down", "link up", "login failed", "failure", "critical", "error"]
+
 # قاعدة البيانات والنسخ الاحتياطي المحلي (مجاني بالكامل)
 database:
   driver: sqlite   # sqlite (بلا تثبيت) أو postgres (مجاني مفتوح المصدر)
