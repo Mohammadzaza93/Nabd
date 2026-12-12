@@ -2583,7 +2583,8 @@ def _register_nabd_blueprints(app, runtime=None):
         get_tls_active=lambda: RUNTIME.get_tls_active(),
         get_mfa_secret=lambda: RUNTIME.get_mfa_secret(),
         mfa_secret_from_env=lambda: bool(os.environ.get("NABD_MFA_SECRET")),
-        service_quality_get=lambda: SERVICE_QUALITY_STATE.get("items") or [])
+        service_quality_get=lambda: SERVICE_QUALITY_STATE.get("items") or [],
+        get_report_branding=lambda: (CFG.get("reports") or {}))
 
     register_auth_routes(
         app, AUTH_FAILS=AUTH_FAILS, AUTH_FAIL_LOCK=AUTH_FAIL_LOCK,
