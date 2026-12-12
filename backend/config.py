@@ -281,6 +281,21 @@ def _normalize_config(cfg):
     em["targets"] = clean[:50]
     em["timeout"] = _as_int(em.get("timeout", 10), 10, 2)
 
+    pm = cfg.get("passive_monitoring") or {}
+    cfg["passive_monitoring"] = pm
+    pm["enabled"] = bool(pm.get("enabled", False))
+    syslog = pm.get("syslog") or {}
+    pm["syslog"] = syslog
+    syslog["enabled"] = bool(syslog.get("enabled", True))
+    syslog["host"] = str(syslog.get("host") or "0.0.0.0").strip() or "0.0.0.0"
+    syslog["port"] = _as_int(syslog.get("port", 5140), 5140, 1)
+    traps = pm.get("traps") or {}
+    pm["traps"] = traps
+    traps["enabled"] = bool(traps.get("enabled", True))
+    traps["host"] = str(traps.get("host") or "0.0.0.0").strip() or "0.0.0.0"
+    traps["port"] = _as_int(traps.get("port", 1620), 1620, 1)
+    pm["alert_keywords"] = [str(x).strip().lower() for x in (pm.get("alert_keywords") or ["link down", "link up", "login failed", "failure", "critical", "error"]) if str(x).strip()][:30]
+
     met = cfg.get("metrics") or {}
     cfg["metrics"] = met
     met["enabled"] = bool(met.get("enabled", True))
