@@ -615,6 +615,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     </div>
     <label>مجتمع SNMP خاص بهذا الجهاز (اختياري)<input id="f-community" maxlength="64" autocomplete="off" placeholder="اتركه فارغاً لاستخدام المجتمع العام"></label>
     <label>منفذ الجهاز على الأب (لتشخيص أدق، مثل ether3)<input id="f-parent-port" maxlength="64" autocomplete="off" placeholder="اختياري"></label>
+    <label>الوكيل/الفرع (Agent) — اختياري لمراقبة الفروع البعيدة<input id="f-agent" maxlength="64" autocomplete="off" placeholder="مثال: branch-1"></label>
     <div id="f-community-clear-row" hidden><div class="checks"><label><input id="f-community-clear" type="checkbox"> حذف المجتمع الخاص واستخدام العام</label></div></div>
     <details id="f-limits-box">
       <summary>عتبات التنبيه لهذا الجهاز (اختياري)</summary>

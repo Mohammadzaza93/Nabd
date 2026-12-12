@@ -5,7 +5,7 @@ from __future__ import annotations
 from flask import Blueprint, jsonify, request
 
 
-def register(app, *, ingest, status_get, make_config, guard):
+def register(app, *, ingest, status_get, make_config, guard, get_config):
     bp = Blueprint("agents_ingest", __name__)
 
     @bp.route("/api/agents/status")
@@ -19,6 +19,13 @@ def register(app, *, ingest, status_get, make_config, guard):
             return blocked
         data = request.get_json(silent=True) or {}
         return jsonify(make_config(data, request.host_url))
+
+    @bp.route("/api/agent/config")
+    def api_agent_config():
+        res = get_config(request)
+        if isinstance(res, tuple) and len(res) == 2:
+            return jsonify(res[0]), res[1]
+        return jsonify(res)
 
     @bp.route("/api/agent/ingest", methods=["POST"])
     def api_agent_ingest():

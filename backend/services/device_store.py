@@ -160,9 +160,11 @@ def normalize_device(data, *, valid_ip, parse_sensors):
                     if sensors else "")
 
     parent_port = str(data.get("parent_port") or "").strip()[:64] if parent else ""
+    agent = str(data.get("agent") or "").strip()[:64]
 
     return {"name": name, "ip": ip, "kind": kind, "parent": parent, "group": group,
             "parent_port": parent_port,
+            "agent": agent,
             "snmp": snmp_mode, "snmp_community": community, "profile": profile,
             "cpu_warn": threshold("cpu_warn", "حد CPU", 1, 100),
             "mem_warn": threshold("mem_warn", "حد الذاكرة", 1, 100),
