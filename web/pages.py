@@ -239,6 +239,17 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   <h2 id="talkers-title">أعلى استهلاك للحركة الآن <span class="muted">(SNMP)</span></h2>
   <div id="talkers" class="talkers"></div>
 
+  <div class="card" id="svcq-card" style="margin-top:14px">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+      <div>
+        <h2 style="margin:0">جودة الإنترنت والخدمات</h2>
+        <div class="hint">فحص DNS/إنترنت (Loss/Jitter) وفحص HTTP للمواقع الحيوية.</div>
+      </div>
+      <button type="button" class="btn ghost mini" id="svcq-refresh">تحديث</button>
+    </div>
+    <div id="svcq-list" class="alerts" style="margin-top:10px"></div>
+  </div>
+
   <h2>آخر الأحداث <span id="evcount" class="muted"></span></h2>
   <div class="scroll"><table class="stack">
     <thead><tr><th>منذ</th><th>الجهاز</th><th>الحدث</th></tr></thead>

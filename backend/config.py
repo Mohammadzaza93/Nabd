@@ -210,6 +210,37 @@ def _normalize_config(cfg):
     sec["alert_ip_conflict"] = bool(sec.get("alert_ip_conflict", True))
     sec["cooldown_minutes"] = _as_int(sec.get("cooldown_minutes", 30), 30, 1)
 
+    svc = cfg.get("service_monitor") or {}
+    cfg["service_monitor"] = svc
+    svc["enabled"] = bool(svc.get("enabled", True))
+    svc["interval_seconds"] = _as_int(svc.get("interval_seconds", 60), 60, 15)
+    ping_targets = svc.get("ping_targets") or [
+        {"name": "Cloudflare DNS", "host": "1.1.1.1"},
+        {"name": "Google DNS", "host": "8.8.8.8"},
+    ]
+    clean_ping = []
+    for t in ping_targets:
+        if isinstance(t, str):
+            t = {"name": t, "host": t}
+        name = str((t or {}).get("name") or (t or {}).get("host") or "").strip()
+        host = str((t or {}).get("host") or "").strip()
+        if name and host:
+            clean_ping.append({"name": name[:80], "host": host[:120]})
+    svc["ping_targets"] = clean_ping[:20]
+    http_targets = svc.get("http_targets") or []
+    clean_http = []
+    for t in http_targets:
+        if isinstance(t, str):
+            t = {"name": t, "url": t}
+        name = str((t or {}).get("name") or (t or {}).get("url") or "").strip()
+        url = str((t or {}).get("url") or "").strip()
+        if name and url:
+            clean_http.append({"name": name[:80], "url": url[:500]})
+    svc["http_targets"] = clean_http[:20]
+    svc["loss_warn_pct"] = _as_range(svc.get("loss_warn_pct", 20), 20, 1, 100)
+    svc["jitter_warn_ms"] = _as_range(svc.get("jitter_warn_ms", 30), 30, 1, 10000)
+    svc["http_timeout"] = _as_range(svc.get("http_timeout", 5), 5, 1, 30)
+
     met = cfg.get("metrics") or {}
     cfg["metrics"] = met
     met["enabled"] = bool(met.get("enabled", True))
