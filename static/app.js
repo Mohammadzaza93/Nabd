@@ -3837,30 +3837,76 @@ if ($("fr-save")) $("fr-save").addEventListener("click", async () => {
   } catch(e){ msg("تعذر الحفظ: " + e.message, "err"); }
 });
 
-// PWA: تسجيل عامل الخدمة وزر التثبيت
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js").catch(() => {});
-}
+// PWA: تثبيت تطبيق الجوال مباشرة من الموقع (بدون متجر)
 let pwaPrompt = null;
+const PWA_STANDALONE =
+  (window.matchMedia && matchMedia("(display-mode: standalone)").matches) ||
+  window.navigator.standalone === true;
+
+function pwaSetState(text){
+  const el = $("pwa-state");
+  if (el) el.textContent = text || "";
+}
+function pwaSyncButton(){
+  const b = $("installbtn");
+  if (b) b.hidden = PWA_STANDALONE;
+}
+async function pwaInstall(){
+  if (!pwaPrompt){
+    pwaSetState("هذا المتصفح لا يعرض زر التثبيت التلقائي — اتبع خطوات أندرويد/آيفون الموضّحة أدناه.");
+    return;
+  }
+  try {
+    pwaPrompt.prompt();
+    const choice = await pwaPrompt.userChoice;
+    if (choice && choice.outcome === "accepted"){
+      pwaPrompt = null;
+      const d = $("pwa-dlg");
+      if (d && d.open) d.close();
+      if (typeof showToast === "function") showToast("تم تثبيت تطبيق نبض ✓", "ok");
+    }
+  } catch (e) {}
+}
+function pwaOpenDialog(){
+  const d = $("pwa-dlg");
+  if (!d) return;
+  pwaSetState(pwaPrompt
+    ? "التثبيت متاح الآن — اضغط «تثبيت الآن» ليظهر مربع التثبيت من المتصفح."
+    : "إن لم يظهر زر التثبيت تلقائياً، استخدم خطوات المتصفح الموضّحة أدناه.");
+  const ib = $("pwa-install");
+  if (ib){ ib.hidden = false; ib.disabled = false; }
+  if (typeof d.showModal === "function") d.showModal();
+  else d.setAttribute("open", "");
+}
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   pwaPrompt = e;
-  const b = $("installbtn");
-  if (b) b.hidden = false;
-});
-if ($("installbtn")) $("installbtn").addEventListener("click", async () => {
-  const b = $("installbtn");
-  if (!pwaPrompt) return;
-  pwaPrompt.prompt();
-  try { await pwaPrompt.userChoice; } catch (e) {}
-  pwaPrompt = null;
-  b.hidden = true;
+  pwaSyncButton();
+  pwaSetState("التثبيت متاح الآن على هذا المتصفح.");
 });
 window.addEventListener("appinstalled", () => {
   pwaPrompt = null;
-  const b = $("installbtn");
-  if (b) b.hidden = true;
+  pwaSyncButton();
+  if (typeof showToast === "function") showToast("تم تثبيت تطبيق نبض ✓", "ok");
 });
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+if ($("installbtn")) $("installbtn").addEventListener("click", () => {
+  if (pwaPrompt) pwaInstall(); else pwaOpenDialog();
+});
+if ($("pwa-install")) $("pwa-install").addEventListener("click", pwaInstall);
+if ($("pwa-close")) $("pwa-close").addEventListener("click", () => {
+  const d = $("pwa-dlg");
+  if (d) d.close();
+});
+if ($("pwa-copy")) $("pwa-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(location.origin);
+    if (typeof showToast === "function") showToast("تم نسخ رابط الموقع ✓", "ok");
+  } catch (e) {}
+});
+pwaSyncButton();
 
 restoreUi();
 state.mapPos = loadMapPos();

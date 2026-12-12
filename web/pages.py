@@ -20,6 +20,12 @@ LOGIN_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>تسجيل الدخول — نبض</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="نبض">
+<meta name="theme-color" content="#0c1118">
 <script>try{var t=localStorage.getItem("nabd.theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
 :root{color-scheme:dark;--bg:#0c1118;--surface:#131a23;--line:#33435a;--tx:#e8eef6;--mut:#97a6ba;--accent:#3d82f6;--bad:#ff6b63}
@@ -36,6 +42,10 @@ input{padding:8px 12px;border:1px solid var(--line);background:transparent;color
 button{border:0;background:var(--accent);color:#fff;font-weight:700;cursor:pointer}
 button:disabled{opacity:.6}
 #msg{color:var(--bad);min-height:1.4em}
+a.app-link{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:2px;
+  min-height:40px;border:1px solid var(--line);border-radius:10px;color:var(--mut);
+  font-size:13px;font-weight:600;text-decoration:none}
+a.app-link:hover{color:var(--tx);border-color:var(--accent)}
 </style></head><body>
 <div id="refresh-bar" class="refresh-bar" aria-hidden="true"><i id="refresh-bar-fill"></i></div>
 <form id="f">
@@ -43,6 +53,7 @@ button:disabled{opacity:.6}
   <label>كلمة المرور<input id="pw" type="password" autocomplete="current-password" required autofocus></label>
   <label id="code-wrap" hidden>رمز التحقق (MFA)<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
   <button id="go" type="submit">دخول</button>
+  <a class="app-link" href="/app">📱 تثبيت التطبيق على الجوال (بدون متجر)</a>
   <p id="msg" role="alert"></p>
 </form>
 <script>
@@ -78,7 +89,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="نبض">
-<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script>try{var t=localStorage.getItem("nabd.theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="/static/app.css?v=__V__"></head><body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol><symbol id="i-incidents" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-infra" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 9a6 6 0 0 1 8 0M5 6a10 10 0 0 1 14 0"/></symbol><symbol id="i-clients" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 8v4M5 16v-2h14v2"/></symbol><symbol id="i-reports" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol><symbol id="i-alerts" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4"/></symbol><symbol id="i-events" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol><symbol id="i-health" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol><symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20zM12 10v4M12 17h.01"/></symbol></svg>
@@ -109,7 +120,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <button id="nocbtn" class="btn ghost" type="button" title="وضع شاشة المراقبة (NOC)" aria-label="وضع NOC">🖥</button>
       <button id="logoutbtn" class="btn ghost" type="button" title="تسجيل الخروج" aria-label="تسجيل الخروج" hidden><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg></button>
       <button id="themebtn" class="btn ghost" type="button" title="الوضع الفاتح / الداكن" aria-label="تبديل المظهر"><svg class="i" aria-hidden="true"><use href="#i-theme"/></svg></button>
-      <button id="installbtn" class="btn ghost" type="button" title="تثبيت التطبيق على جهازك" aria-label="تثبيت التطبيق" hidden><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span class="btn-label">تثبيت</span></button>
+      <button id="installbtn" class="btn ghost" type="button" title="تطبيق الجوال — تثبيت مباشر بدون متجر" aria-label="تطبيق الجوال"><span aria-hidden="true">📱</span><span class="btn-label">تطبيق</span></button>
       <button id="pause" class="btn ghost" type="button" title="إيقاف التحديث مؤقتاً" aria-label="إيقاف التحديث"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg></button>
       <button id="refresh" class="btn primary" type="button" aria-label="تحديث"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg><span class="btn-label">تحديث</span></button>
     </div>
@@ -953,6 +964,27 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div id="ms-list" class="alerts"></div>
     <div class="modal-actions">
       <button type="button" class="btn ghost" id="maint-close" style="margin-inline-start:auto">إغلاق</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="pwa-dlg" class="modal" aria-labelledby="pwa-title">
+  <form onsubmit="return false">
+    <h3 id="pwa-title">📱 تطبيق نبض على الجوال</h3>
+    <p class="hint">ثبّت نبض كتطبيق على جوالك مباشرة من الموقع — بدون متجر Google Play أو App Store.</p>
+    <div id="pwa-state" class="hint" role="status"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn primary" id="pwa-install">تثبيت الآن</button>
+      <button type="button" class="btn ghost" id="pwa-copy">نسخ رابط الموقع</button>
+      <a class="btn ghost" href="/app" target="_blank" rel="noopener">صفحة الشرح</a>
+    </div>
+    <div class="pwa-steps">
+      <div><b>أندرويد — Chrome</b><span class="hint">قائمة ⋮ ← «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية» ← تأكيد.</span></div>
+      <div><b>آيفون — Safari</b><span class="hint">زر المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية» ← إضافة.</span></div>
+    </div>
+    <p class="hint" style="margin-top:10px">بعد التثبيت يفتح نبض بملء الشاشة مثل أي تطبيق، ويعمل الكاش للأصول عند بطء الشبكة.</p>
+    <div class="modal-actions">
+      <button type="button" class="btn ghost" id="pwa-close" style="margin-inline-start:auto">إغلاق</button>
     </div>
   </form>
 </dialog>

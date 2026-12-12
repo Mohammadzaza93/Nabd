@@ -33,6 +33,10 @@ def test_pwa_blueprint_registered():
     assert "pwa.service_worker" in endpoints
     assert "pwa.icon" in endpoints
     assert "pwa.icon_maskable" in endpoints
+    assert "pwa.app_page" in endpoints
+    assert "pwa.offline" in endpoints
+    assert "pwa.icon_192" in endpoints
+    assert "pwa.icon_maskable_512" in endpoints
 
 
 def test_register_blueprints_hook_called(monkeypatch, tmp_path):
