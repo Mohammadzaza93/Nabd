@@ -189,16 +189,16 @@ def add_device(data, *, normalize, lock, devs, csv_lock, read_rows, write_rows, 
     with lock:
         for d in devs.values():
             if d["name"].lower() == row["name"].lower():
-                raise ValueError("???? ???? ???? ?????")
+                raise ValueError("اسم الجهاز مستخدم مسبقاً")
             if d["ip"] == row["ip"]:
-                raise ValueError(f"??????? ?????? ?????? ?????? {d['name']}")
+                raise ValueError(f"عنوان IP مستخدم بالفعل للجهاز {d['name']}")
     with csv_lock:
         rows, fields = read_rows()
         for r in rows:
             if (r.get("name") or "").strip().lower() == row["name"].lower():
-                raise ValueError("???? ???? ???? ?????")
+                raise ValueError("اسم الجهاز مستخدم مسبقاً")
             if (r.get("ip") or "").strip() == row["ip"]:
-                raise ValueError(f"??????? ?????? ?????? ?????? {(r.get('name') or '').strip()}")
+                raise ValueError(f"عنوان IP مستخدم بالفعل للجهاز {(r.get('name') or '').strip()}")
         rows.append(row)
         write_rows(rows, fields)
     with lock:
@@ -214,15 +214,15 @@ def update_device(old_name, data, *, normalize, lock, devs, csv_lock, read_rows,
         idx = next((i for i, r in enumerate(rows)
                     if (r.get("name") or "").strip() == old_name), None)
         if idx is None:
-            raise ValueError("?? ??? ??????")
+            raise ValueError("لم أجد الجهاز")
         for i, r in enumerate(rows):
             if i == idx:
                 continue
             if (r.get("name") or "").strip().lower() == row["name"].lower():
-                raise ValueError("???? ???? ??? ???? ?????")
+                raise ValueError("اسم الجهاز مستخدم بالفعل")
             if (r.get("ip") or "").strip() == row["ip"]:
-                raise ValueError(f"??????? ?????? ?????? ?????? {(r.get('name') or '').strip()}")
-        # ?????? ?? ????? ??????? ???????? ?????? ?????? ???? ??? ??????
+                raise ValueError(f"عنوان IP مستخدم بالفعل للجهاز {(r.get('name') or '').strip()}")
+        # احتفظ بـ SNMP community/port القديمة إن لم يرسلها النموذج
         if not row["snmp_community"] and not data.get("clear_snmp_community"):
             row["snmp_community"] = (rows[idx].get("snmp_community") or "").strip()
         if "parent_port" not in data and row["parent"]:
@@ -252,7 +252,7 @@ def update_device(old_name, data, *, normalize, lock, devs, csv_lock, read_rows,
         try:
             db_exec("UPDATE wifi_clients SET ap=? WHERE ap=?", (row["name"], old_name))
         except Exception as e:
-            log(f"???? ??? ??? ???????? ?? {old_name}: {e}")
+            log(f"تعذر نقل بيانات العملاء بعد تغيير اسم {old_name}: {e}")
         with runtime.snmp_lock:
             for store in (runtime.snmp_state, runtime.snmp_history, runtime.snmp_prev):
                 if old_name in store:
@@ -269,7 +269,7 @@ def delete_device(name, *, lock, devs, csv_lock, read_rows, write_rows, ping_tra
         rows, fields = read_rows()
         kept = [r for r in rows if (r.get("name") or "").strip() != name]
         if len(kept) == len(rows):
-            raise ValueError("?? ??? ??????")
+            return False
         for r in kept:
             if (r.get("parent") or "").strip() == name:
                 r["parent"] = ""
@@ -287,4 +287,5 @@ def delete_device(name, *, lock, devs, csv_lock, read_rows, write_rows, ping_tra
         db_exec("DELETE FROM sensor_samples WHERE name=?", (name,))
         db_exec("DELETE FROM wifi_clients WHERE ap=?", (name,))
     except Exception as e:
-        log(f"???? ??? ??? ???????? ?????? {name}: {e}")
+        log(f"تعذر تنظيف بيانات الجهاز المحذوف {name}: {e}")
+    return True
