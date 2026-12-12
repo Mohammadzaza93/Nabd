@@ -321,6 +321,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <button type="button" class="btn ghost mini" id="map-zoom-out" title="تصغير">－</button>
       <button type="button" class="btn ghost mini" id="map-fit">ملاءمة</button>
       <button type="button" class="btn ghost mini" id="map-reset">إعادة ترتيب</button>
+      <button type="button" class="btn mini" id="map-discover">اكتشاف الروابط (LLDP/CDP)</button>
     </div>
     <div class="mapwrap" id="mapwrap"></div>
     <div class="map-legend">

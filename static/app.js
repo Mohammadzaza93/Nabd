@@ -2657,6 +2657,29 @@ $("map-reset").addEventListener("click", () => {
   saveMapPos();
   renderMap();
 });
+const mapDiscoverBtn = $("map-discover");
+if (mapDiscoverBtn) mapDiscoverBtn.addEventListener("click", async () => {
+  mapDiscoverBtn.disabled = true;
+  showToast("جارٍ اكتشاف الروابط عبر SNMP (LLDP/CDP)...", "info");
+  try {
+    const j = await fetch("/api/topology/discover", {cache:"no-store"}).then(r=>r.json());
+    const links = (j.links || []).filter(x => x && x.matched);
+    const total = (j.links || []).length;
+    if (!j.ok) throw new Error(j.error || "فشل الاكتشاف");
+    if (!links.length) { showToast(`تم الاكتشاف: ${total} رابط، لا توجد مطابقات مؤكدة للأجهزة.`, "warn"); return; }
+    const lines = links.slice(0, 20).map(l => `${l.remote_name} <- ${l.local_name} (${l.local_port||"?"})`).join("\n");
+    const ok = confirm(`تم اكتشاف ${links.length} رابط مطابق (من ${total}).\n\nسيتم تعبئة حقل "يتبع" (parent/port) للأجهزة غير المرتبطة فقط.\n\nأمثلة:\n${lines}\n\nتطبيق؟`);
+    if (!ok) return;
+    const r = await postJSON("/api/topology/apply", {links, dry_run:false});
+    showToast(`تم تطبيق ${ (r.changes||[]).length } رابط. تم تخطي ${ (r.skipped||[]).length }.`, "ok");
+    await refresh(false);
+    renderMap();
+  } catch(e) {
+    showToast("فشل اكتشاف الطوبولوجيا: " + e.message, "bad");
+  } finally {
+    mapDiscoverBtn.disabled = false;
+  }
+});
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "/" && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)){

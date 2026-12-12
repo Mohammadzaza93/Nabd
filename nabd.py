@@ -1810,6 +1810,80 @@ def domain_only_marker(t):
     return False
 
 
+
+def topology_discover():
+    try:
+        from backend.services import topology as _topology_svc
+        _topology_svc.configure(cfg=CFG, runtime=RUNTIME)
+        with LOCK:
+            devs = [dict(d) for d in DEVS.values()]
+        return _topology_svc.discover_topology(devs)
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:300], "links": []}
+
+
+def topology_status():
+    from backend.services import topology as _topology_svc
+    st = dict(getattr(_topology_svc, 'STATE', {}) or {})
+    st["ok"] = True
+    return st
+
+
+def topology_apply_links(links, dry_run=False):
+    if not isinstance(links, list):
+        return {"ok": False, "error": "links must be a list"}
+    changes = []
+    skipped = []
+    with LOCK:
+        for link in links[:500]:
+            if not isinstance(link, dict):
+                continue
+            child = str(link.get('suggest_child') or link.get('remote_name') or '').strip()
+            parent = str(link.get('suggest_parent') or link.get('local_name') or '').strip()
+            parent_port = str(link.get('local_port') or '').strip()
+            if not child or not parent or child not in DEVS or parent not in DEVS:
+                skipped.append({"child": child, "parent": parent, "reason": "not_found"})
+                continue
+            if child == parent:
+                skipped.append({"child": child, "parent": parent, "reason": "self"})
+                continue
+            dev = DEVS[child]
+            cur_parent = str(dev.get('parent') or '').strip()
+            cur_port = str(dev.get('parent_port') or '').strip()
+            force = bool(link.get('force'))
+            if cur_parent and cur_parent != parent and not force:
+                skipped.append({"child": child, "parent": parent, "reason": "parent_exists"})
+                continue
+            if cur_parent == parent and cur_port == parent_port:
+                continue
+            changes.append({"child": child, "old_parent": cur_parent, "new_parent": parent,
+                            "old_port": cur_port, "new_port": parent_port})
+            if not dry_run:
+                dev['parent'] = parent
+                if parent_port:
+                    dev['parent_port'] = parent_port
+        if changes and not dry_run:
+            with CSV_LOCK:
+                rows, fields = _read_csv_rows()
+                by_name = {str(r.get('name') or '').strip(): r for r in rows}
+                changed_set = {c['child'] for c in changes}
+                for child in changed_set:
+                    dev = DEVS.get(child)
+                    row = by_name.get(child)
+                    if not dev:
+                        continue
+                    if row is None:
+                        row = {k: '' for k in (fields or list(CSV_FIELDS))}
+                        row['name'] = dev.get('name','')
+                        row['ip'] = dev.get('ip','')
+                        row['kind'] = dev.get('kind','')
+                        rows.append(row)
+                        by_name[child] = row
+                    row['parent'] = dev.get('parent','') or ''
+                    row['parent_port'] = dev.get('parent_port','') or ''
+                _write_csv_rows(rows, fields)
+    return {"ok": True, "changes": changes, "skipped": skipped[:100], "applied": 0 if dry_run else len(changes), "dry_run": dry_run}
+
 def expiry_monitor_status():
     em = (CFG.get('expiry_monitor') or {}) if isinstance(CFG, dict) else {}
     return {
@@ -2482,6 +2556,9 @@ def _register_nabd_blueprints(app, runtime=None):
 
     from backend.api.expiry import register as register_expiry
     register_expiry(app, guard=_write_guard, status_get=expiry_monitor_status, run_check=check_expiry_monitor)
+
+    from backend.api.topology import register as register_topology
+    register_topology(app, guard=_write_guard, discover=topology_discover, apply_links=topology_apply_links, status_get=topology_status)
 
     from backend.api.devices import register as register_devices
     register_devices(app, db_exec=db_exec, add_device=add_device,
