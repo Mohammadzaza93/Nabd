@@ -829,6 +829,7 @@ function openForm(dev){
   $("f-group").value = dev ? (dev.group || "") : "عام";
   $("f-parent").value = dev ? (dev.parent || "") : "";
   $("f-parent-port").value = dev ? (dev.parent_port || "") : "";
+  if ($("f-agent")) $("f-agent").value = dev ? (dev.agent || "") : "";
   $("f-snmp").value = dev ? (dev.snmp || "auto") : "auto";
   $("f-profile").value = dev ? (dev.profile || "auto") : "auto";
   $("f-community").value = "";
@@ -860,6 +861,7 @@ async function saveDevice(ev){
     group: $("f-group").value.trim() || "عام",
     parent: $("f-parent").value.trim(),
     parent_port: $("f-parent-port").value.trim(),
+    agent: $("f-agent") ? $("f-agent").value.trim() : "",
     snmp: $("f-snmp").value,
     profile: $("f-profile").value,
     snmp_community: $("f-community").value.trim(),

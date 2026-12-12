@@ -1089,6 +1089,7 @@ def make_dev(row):
         "kind": (row.get("kind") or "device").strip() or "device",
         "parent": (row.get("parent") or "").strip(),
         "parent_port": (row.get("parent_port") or "").strip(),
+        "agent": (row.get("agent") or "").strip(),
         "group": (row.get("group") or "عام").strip() or "عام",
         "fails": 0,
         "raw": "unknown",
@@ -1115,7 +1116,7 @@ def load_devices():
 # ---------------------------------------------------------------- ????? ??? ???????
 CSV_FIELDS = ("name", "ip", "kind", "parent", "group", "snmp",
               "snmp_community", "profile", "cpu_warn", "mem_warn",
-              "rtt_warn", "sfp_rx_min", "sensors", "parent_port")
+              "rtt_warn", "sfp_rx_min", "sensors", "parent_port", "agent")
 CSV_LOCK = threading.RLock()
 
 
@@ -2089,6 +2090,22 @@ def agent_make_config(data, host_url=''):
     return {'ok': True, 'agent': name, 'token': token, 'config': config, 'command': cmd, 'note': note}
 
 
+def agent_get_config(req):
+    cfg = (CFG.get('agents') or {}) if isinstance(CFG, dict) else {}
+    if not cfg.get('enabled'):
+        return {"ok": False, "error": "agents disabled"}, 403
+    if not _agent_token_ok(req):
+        return {"ok": False, "error": "unauthorized"}, 401
+    agent_name = str(req.args.get('agent') or req.headers.get('X-Nabd-Agent-Name') or '').strip()
+    # if not provided, try to infer? keep explicit
+    if not agent_name:
+        return {"ok": False, "error": "agent name required"}, 400
+    with LOCK:
+        devs = [dict(d) for d in DEVS.values() if str(d.get('agent') or '').strip() == agent_name]
+    devices = [{"name": d.get("name"), "ip": d.get("ip"), "kind": d.get("kind"), "group": d.get("group")} for d in devs if d.get("ip")]
+    return {"ok": True, "agent": agent_name, "interval": 30, "timeout": 2, "devices": devices, "count": len(devices), "ts": time.time()}
+
+
 def check_agents_offline():
     cfg = (CFG.get('agents') or {}) if isinstance(CFG, dict) else {}
     if not cfg.get('enabled'):
@@ -2799,7 +2816,8 @@ def _auth():
                             "observability.api_widget_summary",
                             "pwa.manifest", "pwa.service_worker",
                             "pwa.icon", "pwa.icon_maskable",
-                            "agents_ingest.api_agent_ingest"):
+                            "agents_ingest.api_agent_ingest",
+                            "agents_ingest.api_agent_config"):
         return None
     if not _trusted_request_host():
         return Response("اسم المضيف غير مسموح به", 421)
@@ -3025,7 +3043,7 @@ def _register_nabd_blueprints(app, runtime=None):
     register_topology(app, guard=_write_guard, discover=topology_discover, apply_links=topology_apply_links, status_get=topology_status)
 
     from backend.api.agents import register as register_agents
-    register_agents(app, ingest=agent_ingest, status_get=agents_status, make_config=agent_make_config, guard=_write_guard)
+    register_agents(app, ingest=agent_ingest, status_get=agents_status, make_config=agent_make_config, guard=_write_guard, get_config=agent_get_config)
 
     from backend.api.devices import register as register_devices
     register_devices(app, db_exec=db_exec, add_device=add_device,
