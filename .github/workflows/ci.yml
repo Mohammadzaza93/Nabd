@@ -138,6 +138,12 @@ jobs:
       - name: Maintenance routes (blueprint)
         run: python tests/test_maintenance_api.py
 
+      - name: Maintenance weekly schedule
+        run: python tests/test_maintenance_schedule.py
+
+      - name: Maintenance one-off windows
+        run: python tests/test_maintenance_windows.py
+
       - name: Infrastructure route (blueprint)
         run: python tests/test_infra_api.py
 

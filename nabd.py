@@ -779,88 +779,132 @@ def maintenance_until(name):
         return 0
 
 
+def maintenance_scope_names(scope):
+    """يحل نطاق الصيانة إلى أسماء أجهزة موجودة في الجرد.
+
+    يقبل: اسم جهاز، ``group:اسم القسم``، ``kind:نوع الجهاز``، أو ``all``.
+    """
+    scope = str(scope or "").strip()
+    if not scope:
+        return []
+    with LOCK:
+        devices = [dict(d) for d in DEVS.values()]
+    if scope == "all":
+        return sorted(d.get("name") for d in devices if d.get("name"))
+    if scope.startswith("group:"):
+        group = scope[6:].strip()
+        return sorted(d.get("name") for d in devices
+                      if (d.get("group") or "") == group and d.get("name"))
+    if scope.startswith("kind:"):
+        kind = scope[5:].strip().lower()
+        return sorted(d.get("name") for d in devices
+                      if str(d.get("kind") or "").lower() == kind and d.get("name"))
+    if scope.startswith("device:"):
+        scope = scope[7:].strip()
+    return [scope] if any(d.get("name") == scope for d in devices) else []
+
+
 def latest_maint_row(name):
+    """آخر نافذة صيانة يدوية (خارج الجدولة) لجهاز."""
     try:
         rows = db_exec("SELECT id, started, ended FROM maintenance_log "
-                       "WHERE name=? ORDER BY started DESC LIMIT 1", (name,))
+                       "WHERE name=? AND schedule_id IS NULL "
+                       "ORDER BY started DESC LIMIT 1", (name,))
         return rows[0] if rows else None
     except Exception:
         return None
+
+
+def recompute_maintenance(name):
+    """يعيد بناء حالة الصيانة الفعلية من نوافذ السجل (يدوي/مجدول/محدد)."""
+    now = time.time()
+    try:
+        rows = db_exec("SELECT MAX(ended) FROM maintenance_log "
+                       "WHERE name=? AND ended>?", (name, now))
+        end = rows[0][0] if rows and rows[0][0] else 0
+    except Exception:
+        end = 0
+    try:
+        if end > now:
+            DBM.upsert("maintenance", {"name": name, "until": end}, conflict="name")
+            return float(end)
+        db_exec("DELETE FROM maintenance WHERE name=?", (name,))
+    except Exception:
+        pass
+    return 0
 
 
 def set_maintenance(name, minutes):
     """يفعّل/يوقف الصيانة، ويسجّل نافذتها الزمنية لاستبعادها من تقارير SLA."""
     minutes = _as_int(minutes, 0, 0)
     now = time.time()
-    try:
-        rows = db_exec("SELECT until FROM maintenance WHERE name=?", (name,))
-        old_until = rows[0][0] if rows else 0
-    except Exception:
-        old_until = 0
     if minutes <= 0:
+        # الإيقاف اليدوي ينهي أي نافذة نشطة لهذا الجهاز (يدوية أو مجدولة)
+        db_exec("UPDATE maintenance_log SET ended=? WHERE name=? AND ended>?",
+                (now, name, now))
         db_exec("DELETE FROM maintenance WHERE name=?", (name,))
-        row = latest_maint_row(name)
-        if row and (row[2] or 0) > now:
-            db_exec("UPDATE maintenance_log SET ended=? WHERE id=?",
-                    (max(now, row[1]), row[0]))
         return 0
     until = now + min(minutes, 60 * 24 * 60) * 60
-    DBM.upsert("maintenance", {"name": name, "until": until}, conflict="name")
-    row = latest_maint_row(name) if old_until > now else None
+    row = latest_maint_row(name)
     if row and (row[2] or 0) > now:
         db_exec("UPDATE maintenance_log SET ended=? WHERE id=?", (until, row[0]))
     else:
         db_exec("INSERT INTO maintenance_log(name, started, ended) VALUES (?,?,?)",
                 (name, now, until))
-    return until
+    return recompute_maintenance(name)
 
 
 MAINT_SCHED_DONE = {}
 
 def apply_maintenance_schedules(now=None):
-    """يفعّل نوافذ الصيانة الأسبوعية المتكررة عند حلول وقتها.
+    """يفعّل نوافذ الصيانة (الأسبوعية المتكررة والمحددة) عند حلول وقتها.
 
-    النطاق: اسم جهاز، أو "group:اسم المجموعة" لكل أجهزتها. تُسجَّل النافذة في
-    maintenance_log أيضاً حتى تُستبعد من تقارير SLA بأثر رجعي.
+    النطاق: اسم جهاز، ``group:اسم المجموعة``، ``kind:نوع الجهاز`` أو ``all``.
+    النافذة المحددة تستخدم ``starts_at``/``ends_at`` المطلقين، والأسبوعية تستخدم
+    ``weekday``/``start_min``/``duration_min``. تُسجَّل النافذة في maintenance_log
+    مع ``schedule_id`` حتى تُستبعد من تقارير SLA وتُمكن إلغاؤها لاحقاً.
     """
     now = now or time.time()
     try:
-        rows = db_exec("SELECT id, scope, weekday, start_min, duration_min "
-                       "FROM maintenance_schedule WHERE enabled=1")
+        rows = db_exec("SELECT id, scope, weekday, start_min, duration_min, "
+                       "starts_at, ends_at FROM maintenance_schedule WHERE enabled=1")
     except Exception:
         return 0
     if not rows:
         return 0
     dt = datetime.fromtimestamp(now)
     applied = 0
-    for sid, scope, weekday, start_min, duration_min in rows:
-        try:
-            if int(weekday) != dt.weekday():
+    for sid, scope, weekday, start_min, duration_min, starts_at, ends_at in rows:
+        if starts_at is not None and ends_at is not None:
+            # نافذة محددة بوقت مطلق
+            try:
+                start, end = float(starts_at), float(ends_at)
+            except (TypeError, ValueError):
                 continue
-            midnight = dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-            start = midnight + int(start_min) * 60
-            end = start + max(5, int(duration_min)) * 60
-        except (TypeError, ValueError):
-            continue
+            done_key = f"o{sid}"
+        else:
+            # نافذة أسبوعية متكررة
+            try:
+                if int(weekday) != dt.weekday():
+                    continue
+                midnight = dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+                start = midnight + int(start_min) * 60
+                end = start + max(5, int(duration_min)) * 60
+            except (TypeError, ValueError):
+                continue
+            done_key = f"w{sid}"
         if not (start <= now < end):
             continue
-        if MAINT_SCHED_DONE.get(sid) == start:
+        if MAINT_SCHED_DONE.get(done_key) == start:
             continue
-        scope = str(scope or "")
-        with LOCK:
-            if scope.startswith("group:"):
-                group = scope[6:]
-                names = [d["name"] for d in DEVS.values()
-                         if (d.get("group") or "") == group]
-            else:
-                names = [scope] if scope in DEVS else []
+        names = maintenance_scope_names(scope)
         for name in names:
             if end <= maintenance_until(name):
                 continue
             try:
                 DBM.upsert("maintenance", {"name": name, "until": end}, conflict="name")
-                db_exec("INSERT INTO maintenance_log(name, started, ended) VALUES (?,?,?)",
-                        (name, start, end))
+                db_exec("INSERT INTO maintenance_log(name, started, ended, schedule_id) "
+                        "VALUES (?,?,?,?)", (name, start, end, sid))
             except Exception as e:
                 log(f"تعذر تفعيل صيانة مجدولة لـ {name}: {e}")
                 continue
@@ -868,7 +912,7 @@ def apply_maintenance_schedules(now=None):
                 ip = (DEVS.get(name) or {}).get("ip", "-")
             log_event(now, name, ip, "maintenance_on")
             applied += 1
-        MAINT_SCHED_DONE[sid] = start
+        MAINT_SCHED_DONE[done_key] = start
     if applied:
         log(f"بدأت صيانة مجدولة لـ {applied} جهاز")
         bump_status()
@@ -876,7 +920,7 @@ def apply_maintenance_schedules(now=None):
 
 
 def maintenance_windows(name, since, until=None):
-    """نوافذ الصيانة التي تقاطع الفترة المطلوبة، داخل حدودها."""
+    """نوافذ الصيانة التي تقاطع الفترة المطلوبة، داخل حدودها ومدموجة."""
     until = time.time() if until is None else until
     if until <= since:
         return []
@@ -885,12 +929,20 @@ def maintenance_windows(name, since, until=None):
                        "WHERE name=? AND ended>? AND started<?", (name, since, until))
     except Exception:
         return []
-    out = []
+    spans = []
     for start, end in rows:
         a, b = max(start, since), min(end, until)
         if b > a:
-            out.append((a, b))
-    return out
+            spans.append((a, b))
+    spans.sort()
+    merged = []
+    for a, b in spans:
+        if merged and a <= merged[-1][1]:
+            if b > merged[-1][1]:
+                merged[-1] = (merged[-1][0], b)
+        else:
+            merged.append((a, b))
+    return merged
 
 
 def maintenance_seconds(name, since, until=None):
@@ -1858,7 +1910,10 @@ def _register_nabd_blueprints(app, runtime=None):
     register_maintenance(app, db_exec=db_exec, guard=_write_guard, as_int=_as_int,
                          device_get=_device_snapshot, set_maintenance=set_maintenance,
                          log_event=log_event, log=log, bump_status=bump_status,
-                         sched_done=MAINT_SCHED_DONE)
+                         sched_done=MAINT_SCHED_DONE,
+                         scope_names=maintenance_scope_names,
+                         apply_schedules=apply_maintenance_schedules,
+                         recompute=recompute_maintenance)
 
     register_infra(app, devices_snapshot=_devices_snapshot,
                    states_snapshot=_states_snapshot,

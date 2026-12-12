@@ -354,12 +354,16 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <span class="hint" id="alert-summary"></span>
       <span class="spacer"></span>
       <button type="button" class="btn ghost mini" id="alert-refresh">تحديث</button>
+      <button type="button" class="btn ghost mini admin-only" id="maint-schedule">جدولة صيانة</button>
       <button type="button" class="btn ghost mini" id="alert-ackall">تأكيد الكل</button>
     </div>
     <div id="alert-list" class="alerts"></div>
     <div class="alert-list-head"><h2 style="margin:0">وضع الصيانة النشط</h2>
       <span class="hint" id="maint-count"></span></div>
     <div id="maint-list" class="alerts"></div>
+    <div class="alert-list-head"><h2 style="margin:0">نوافذ الصيانة المجدولة</h2>
+      <span class="hint" id="maint-plan-count"></span></div>
+    <div id="maint-plan-list" class="alerts"></div>
   </section>
 
   <section id="view-events" class="view" hidden>
@@ -967,6 +971,17 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <button type="button" class="btn ghost" data-min="0">إيقاف الصيانة</button>
     </div>
     <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+    <h4 style="margin:0 0 6px">نافذة صيانة محددة</h4>
+    <div class="hint">اختر أجهزة أو قسماً كاملاً وفترة زمنية. يستمر جمع البيانات، لكن تتوقف التنبيهات ويُستبعد الوقت من تقارير SLA.</div>
+    <div class="grid2">
+      <label>النطاق<select id="mw-scope"></select></label>
+      <label>السبب<input id="mw-reason" type="text" maxlength="300" placeholder="اختياري: انقطاع كهرباء مخطط"></label>
+      <label>من<input id="mw-start" type="datetime-local"></label>
+      <label>إلى<input id="mw-end" type="datetime-local"></label>
+    </div>
+    <div class="modal-actions"><button type="button" class="btn primary mini" id="mw-add">جدولة النافذة</button></div>
+    <div id="mw-list" class="alerts"></div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
     <h4 style="margin:0 0 6px">صيانة أسبوعية متكررة</h4>
     <div class="grid2">
       <label>النطاق<select id="ms-scope"></select></label>
@@ -978,6 +993,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       </select></label>
       <label>البداية<input id="ms-start" type="time" value="02:00"></label>
       <label>المدة (دقائق)<input id="ms-dur" type="number" min="5" max="1440" value="60"></label>
+      <label>السبب<input id="ms-reason" type="text" maxlength="300" placeholder="اختياري"></label>
     </div>
     <div class="modal-actions"><button type="button" class="btn mini" id="ms-add">إضافة الجدول</button></div>
     <div id="ms-list" class="alerts"></div>

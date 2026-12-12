@@ -54,10 +54,11 @@ TABLE_COLUMNS = {
     "alert_acks": ["key", "name", "at"],
     "alert_state": ["name", "state", "failures", "changed_at", "updated_at"],
     "maintenance": ["name", "until"],
-    "maintenance_log": ["name", "started", "ended"],
+    "maintenance_log": ["name", "started", "ended", "schedule_id"],
     "audit_log": ["ts", "role", "ip", "action", "target", "details"],
     "api_tokens": ["token_hash", "name", "role", "created_at", "last_used", "expires"],
-    "maintenance_schedule": ["scope", "weekday", "start_min", "duration_min", "enabled"],
+    "maintenance_schedule": ["scope", "weekday", "start_min", "duration_min", "enabled",
+                             "starts_at", "ends_at", "reason", "created_at", "created_by"],
     "diagnosis_feedback": ["uid", "name", "verdict", "at"],
 }
 
@@ -388,7 +389,7 @@ class Database:
                 "CREATE TABLE IF NOT EXISTS maintenance(name TEXT PRIMARY KEY, until REAL)",
                 """CREATE TABLE IF NOT EXISTS maintenance_log(
                     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT,
-                    started REAL, ended REAL)""",
+                    started REAL, ended REAL, schedule_id INTEGER)""",
                 "CREATE INDEX IF NOT EXISTS idx_maint_log ON maintenance_log(name, started)",
                 """CREATE TABLE IF NOT EXISTS audit_log(
                     ts REAL, role TEXT, ip TEXT, action TEXT, target TEXT, details TEXT)""",
@@ -398,7 +399,9 @@ class Database:
                     created_at REAL, last_used REAL, expires REAL)""",
                 """CREATE TABLE IF NOT EXISTS maintenance_schedule(
                     id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT, weekday INTEGER,
-                    start_min INTEGER, duration_min INTEGER, enabled INTEGER)""",
+                    start_min INTEGER, duration_min INTEGER, enabled INTEGER,
+                    starts_at REAL, ends_at REAL, reason TEXT, created_at REAL,
+                    created_by TEXT)""",
                 """CREATE TABLE IF NOT EXISTS diagnosis_feedback(
                     uid TEXT PRIMARY KEY, name TEXT, verdict TEXT, at REAL)""",
                 "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
@@ -410,6 +413,15 @@ class Database:
             if "id" not in cols:
                 self.query("ALTER TABLE maintenance_log ADD COLUMN id INTEGER")
                 self.query("UPDATE maintenance_log SET id=rowid WHERE id IS NULL")
+            if "schedule_id" not in cols:
+                self.query("ALTER TABLE maintenance_log ADD COLUMN schedule_id INTEGER")
+            # ترقية جدول الصيانة لدعم النوافذ المحددة بنطاق ووقت مطلق
+            scols = {r[1] for r in self.query("PRAGMA table_info(maintenance_schedule)")}
+            for col, typ in (("starts_at", "REAL"), ("ends_at", "REAL"),
+                             ("reason", "TEXT"), ("created_at", "REAL"),
+                             ("created_by", "TEXT")):
+                if scols and col not in scols:
+                    self.query(f"ALTER TABLE maintenance_schedule ADD COLUMN {col} {typ}")
             # ترقية alert_acks لدعم حالة ACK/ملاحظة/وقت
             acols = {r[1] for r in self.query("PRAGMA table_info(alert_acks)")}
             for col, ddl in (("status", "ALTER TABLE alert_acks ADD COLUMN status TEXT"),
@@ -464,7 +476,7 @@ class Database:
             "CREATE TABLE IF NOT EXISTS maintenance(name TEXT PRIMARY KEY, until DOUBLE PRECISION)",
             """CREATE TABLE IF NOT EXISTS maintenance_log(
                 id BIGSERIAL PRIMARY KEY, name TEXT, started DOUBLE PRECISION,
-                ended DOUBLE PRECISION)""",
+                ended DOUBLE PRECISION, schedule_id INTEGER)""",
             "CREATE INDEX IF NOT EXISTS idx_maint_log ON maintenance_log(name, started)",
             """CREATE TABLE IF NOT EXISTS audit_log(
                 ts DOUBLE PRECISION, role TEXT, ip TEXT, action TEXT, target TEXT, details TEXT)""",
@@ -475,7 +487,9 @@ class Database:
                 expires DOUBLE PRECISION)""",
             """CREATE TABLE IF NOT EXISTS maintenance_schedule(
                 id BIGSERIAL PRIMARY KEY, scope TEXT, weekday INTEGER,
-                start_min INTEGER, duration_min INTEGER, enabled INTEGER)""",
+                start_min INTEGER, duration_min INTEGER, enabled INTEGER,
+                starts_at DOUBLE PRECISION, ends_at DOUBLE PRECISION, reason TEXT,
+                created_at DOUBLE PRECISION, created_by TEXT)""",
             """CREATE TABLE IF NOT EXISTS diagnosis_feedback(
                 uid TEXT PRIMARY KEY, name TEXT, verdict TEXT, at DOUBLE PRECISION)""",
             "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
@@ -486,6 +500,19 @@ class Database:
         for col, typ in (("status", "TEXT"), ("note", "TEXT"), ("updated_at", "DOUBLE PRECISION")):
             try:
                 self.query(f"ALTER TABLE alert_acks ADD COLUMN {col} {typ}")
+            except Exception:
+                pass
+        # ترقية جداول الصيانة للنوافذ المحددة (PostgreSQL)
+        for stmt in (
+            "ALTER TABLE maintenance_log ADD COLUMN IF NOT EXISTS schedule_id INTEGER",
+            "ALTER TABLE maintenance_schedule ADD COLUMN IF NOT EXISTS starts_at DOUBLE PRECISION",
+            "ALTER TABLE maintenance_schedule ADD COLUMN IF NOT EXISTS ends_at DOUBLE PRECISION",
+            "ALTER TABLE maintenance_schedule ADD COLUMN IF NOT EXISTS reason TEXT",
+            "ALTER TABLE maintenance_schedule ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION",
+            "ALTER TABLE maintenance_schedule ADD COLUMN IF NOT EXISTS created_by TEXT",
+        ):
+            try:
+                self.query(stmt)
             except Exception:
                 pass
         try:

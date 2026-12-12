@@ -120,7 +120,7 @@ function setView(v){
   applyView();
   saveUi();
   if (v === "reports"){ if (!state.report) loadReports(); }
-  else if (v === "alerts"){ if (!state.alerts) loadAlerts(); else renderAlerts(); }
+  else if (v === "alerts"){ if (!state.alerts) loadAlerts(); else renderAlerts(); loadSchedules(); }
   else if (v === "events"){ if (!state.history) loadHistory(); else renderHistory(); }
   else if (v === "audit"){ if (!state.audit) loadAudit(); else renderAudit(); }
   else if (v === "health"){ loadHealth(); }
@@ -2425,7 +2425,8 @@ $("network").addEventListener("close", () => clearTimeout(state.scanTimer));
 document.querySelectorAll("#views button[data-view]").forEach(b =>
   b.addEventListener("click", () => setView(b.dataset.view)));
 $("alertchip").addEventListener("click", () => setView("alerts"));
-$("alert-refresh").addEventListener("click", loadAlerts);
+$("alert-refresh").addEventListener("click", () => { loadAlerts(); loadSchedules(); });
+if ($("maint-schedule")) $("maint-schedule").addEventListener("click", () => openMaint());
 $("alert-ackall").addEventListener("click", async () => {
   const alerts = (state.alerts && state.alerts.alerts) || [];
   const todo = alerts.filter(a => !a.acked);
@@ -2741,65 +2742,170 @@ function renderAlerts(){
     mlist.appendChild(card);
   }
 }
+const MSTATUS_LBL = {active: "نشطة الآن", upcoming: "قادمة", ended: "منتهية", disabled: "معطّلة"};
+function pad2(n){ return String(n).padStart(2, "0"); }
+function toLocalInput(epoch){
+  const d = new Date(epoch * 1000);
+  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) +
+    "T" + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+}
+function defaultWindow(){
+  const start = new Date();
+  start.setSeconds(0, 0);
+  start.setMinutes(Math.ceil(start.getMinutes() / 5) * 5);
+  const end = new Date(start.getTime() + 2 * 3600 * 1000);
+  return [toLocalInput(start.getTime() / 1000), toLocalInput(end.getTime() / 1000)];
+}
+function labelScope(s){
+  if (s.scope_label) return s.scope_label;
+  const sc = String(s.scope || "");
+  if (sc === "all") return "كل الأجهزة";
+  if (sc.startsWith("group:")) return "القسم: " + sc.slice(6);
+  if (sc.startsWith("kind:")) return "النوع: " + sc.slice(5);
+  if (sc.startsWith("device:")) return sc.slice(7);
+  return sc;
+}
 function openMaint(name){
-  state.maintName = name;
-  const d = ((state.data && state.data.devices) || []).find(x => x.name === name);
+  state.maintName = name || null;
+  const opts = $("maint-opts");
+  if (opts) opts.hidden = !name;
+  const d = name ? ((state.data && state.data.devices) || []).find(x => x.name === name) : null;
   const until = d && d.maint_until ? new Date(d.maint_until * 1000).toLocaleString("ar-SY") : "";
-  $("maint-text").textContent = until
-    ? "الجهاز " + name + " في وضع الصيانة حتى " + until + ". لن تُرسل تنبيهات حتى انتهاء المدة."
-    : "اختر مدة الصيانة للجهاز " + name + " — لن تُرسل تنبيهات خلالها ولن يظهر في مركز التنبيهات.";
+  $("maint-text").textContent = !name
+    ? "حدّد أجهزة أو قسماً كاملاً وفترة زمنية. يستمر جمع البيانات، وتتوقف التنبيهات وتُستبعد الفترة من تقارير SLA."
+    : (until
+      ? "الجهاز " + name + " في وضع الصيانة حتى " + until + ". لن تُرسل تنبيهات حتى انتهاء المدة."
+      : "اختر مدة الصيانة للجهاز " + name + " — لن تُرسل تنبيهات خلالها ولن يظهر في مركز التنبيهات.");
+  const [a, b] = defaultWindow();
+  if ($("mw-start") && (!$("mw-start").value || !name)) $("mw-start").value = a;
+  if ($("mw-end") && (!$("mw-end").value || !name)) $("mw-end").value = b;
   loadSchedules();
   $("maint").showModal();
 }
 
 const DAY_LBL = ["الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"];
 function hm(min){ const h = Math.floor(min / 60), m = min % 60; return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0"); }
-async function loadSchedules(){
-  const box = $("ms-list");
-  if (!box) return;
-  const sel = $("ms-scope");
-  if (sel && !sel.options.length){
-    const d = state.data || {};
-    const groups = [...new Set((d.devices || []).map(x => x.group).filter(Boolean))].sort();
-    const frag = document.createDocumentFragment();
-    for (const gr of groups){
-      const o = document.createElement("option"); o.value = "group:" + gr; o.textContent = "مجموعة: " + gr;
-      frag.appendChild(o);
-    }
-    for (const dev of (d.devices || []).slice().sort((a, b) => a.name.localeCompare(b.name))){
-      const o = document.createElement("option"); o.value = dev.name; o.textContent = dev.name;
-      frag.appendChild(o);
-    }
-    sel.appendChild(frag);
+function fillScopeSelect(sel){
+  if (!sel || sel.options.length) return;
+  const d = state.data || {};
+  const frag = document.createDocumentFragment();
+  const all = document.createElement("option"); all.value = "all"; all.textContent = "كل الأجهزة";
+  frag.appendChild(all);
+  const kinds = [...new Set((d.devices || []).map(x => x.kind).filter(Boolean))].sort();
+  for (const k of kinds){
+    const o = document.createElement("option"); o.value = "kind:" + k; o.textContent = "نوع: " + k;
+    frag.appendChild(o);
   }
+  const groups = [...new Set((d.devices || []).map(x => x.group).filter(Boolean))].sort();
+  for (const gr of groups){
+    const o = document.createElement("option"); o.value = "group:" + gr; o.textContent = "مجموعة: " + gr;
+    frag.appendChild(o);
+  }
+  for (const dev of (d.devices || []).slice().sort((a, b) => a.name.localeCompare(b.name))){
+    const o = document.createElement("option"); o.value = dev.name; o.textContent = dev.name;
+    frag.appendChild(o);
+  }
+  sel.appendChild(frag);
+}
+function schedMeta(s){
+  if (s.kind === "oneoff" && s.starts_at && s.ends_at){
+    const a = new Date(s.starts_at * 1000).toLocaleString("ar-SY");
+    const b = new Date(s.ends_at * 1000).toLocaleString("ar-SY");
+    return a + " ← " + b;
+  }
+  if (s.weekday == null) return "—";
+  return DAY_LBL[s.weekday] + " · " + hm(s.start_min) + " · " + s.duration_min + " دقيقة";
+}
+function schedCard(s, box){
+  const card = mk("div", "alert info");
+  const body = mk("div", "msg");
+  body.appendChild(mk("b", "", labelScope(s)));
+  const meta = mk("div", "meta", schedMeta(s));
+  meta.appendChild(document.createTextNode(" · " + (s.device_count || 0) + " جهاز"));
+  if (s.reason) meta.appendChild(document.createTextNode(" · " + s.reason));
+  body.appendChild(meta);
+  if (s.kind !== "oneoff" || s.status !== "active"){
+    body.appendChild(mk("div", "meta", "الحالة: " + (MSTATUS_LBL[s.status] || s.status)));
+  }
+  const ops = mk("div", "ops");
+  ops.appendChild(miniBtn("حذف", "ghost admin-only", async () => {
+    if (!confirm("حذف هذه النافذة؟ لن يُحتسب وقتها النشط ضمن الصيانة.")) return;
+    try {
+      await fetch("/api/maintenance/schedules/" + s.id, {method: "DELETE"});
+      loadSchedules(); loadAlerts();
+    } catch(e){ setError("تعذر الحذف"); }
+  }));
+  card.append(mk("span", "sev " + (s.status === "active" ? "info" : "warning"),
+    MSTATUS_LBL[s.status] || "جدولة"), body, ops);
+  box.appendChild(card);
+}
+function renderMaintPlan(rows){
+  const box = $("maint-plan-list");
+  if (!box) return;
+  const live = (rows || []).filter(s => s.status === "active" || s.status === "upcoming");
+  const count = $("maint-plan-count");
+  if (count) count.textContent = live.length ? "(" + live.length + ")" : "";
+  box.replaceChildren();
+  if (!live.length){
+    box.appendChild(mk("div", "hint", "لا توجد نوافذ صيانة قادمة."));
+    return;
+  }
+  for (const s of live) schedCard(s, box);
+}
+async function loadSchedules(){
+  const wbox = $("ms-list"), obox = $("mw-list");
+  fillScopeSelect($("ms-scope"));
+  fillScopeSelect($("mw-scope"));
   try {
     const j = await fetch("/api/maintenance/schedules", {cache: "no-store"}).then(r => r.json());
     const rows = j.schedules || [];
-    box.replaceChildren();
-    if (!rows.length){ box.appendChild(mk("div", "hint", "لا توجد نوافذ صيانة مجدولة.")); return; }
-    for (const s of rows){
-      const card = mk("div", "alert info");
-      const body = mk("div", "msg");
-      body.appendChild(mk("b", "", s.scope.startsWith("group:") ? "مجموعة " + s.scope.slice(6) : s.scope));
-      body.appendChild(mk("div", "meta", DAY_LBL[s.weekday] + " · " + hm(s.start_min) + " · " + s.duration_min + " دقيقة"));
-      const ops = mk("div", "ops");
-      ops.appendChild(miniBtn("حذف", "ghost", async () => {
-        try { await fetch("/api/maintenance/schedules/" + s.id, {method: "DELETE"}); loadSchedules(); }
-        catch(e){ setError("تعذر الحذف"); }
-      }));
-      card.append(mk("span", "sev info", "جدولة"), body, ops);
-      box.appendChild(card);
+    state.schedules = rows;
+    const weekly = rows.filter(s => s.kind !== "oneoff");
+    const oneoff = rows.filter(s => s.kind === "oneoff");
+    if (obox){
+      obox.replaceChildren();
+      const live = oneoff.filter(s => s.status !== "ended");
+      if (!live.length) obox.appendChild(mk("div", "hint", "لا توجد نوافذ محددة قادمة أو نشطة."));
+      for (const s of live) schedCard(s, obox);
+      for (const s of oneoff.filter(s => s.status === "ended").slice(-3).reverse()) schedCard(s, obox);
     }
-  } catch(e){ box.replaceChildren(mk("div", "msg bad", "تعذر جلب الجدولة")); }
+    if (wbox){
+      wbox.replaceChildren();
+      if (!weekly.length) wbox.appendChild(mk("div", "hint", "لا توجد نوافذ أسبوعية."));
+      for (const s of weekly) schedCard(s, wbox);
+    }
+    renderMaintPlan(rows);
+  } catch(e){
+    if (wbox) wbox.replaceChildren(mk("div", "msg bad", "تعذر جلب الجدولة"));
+  }
 }
+if ($("mw-add")) $("mw-add").addEventListener("click", async () => {
+  const start = $("mw-start").value, end = $("mw-end").value;
+  if (!start || !end){ setError("حدّد وقت البداية والنهاية"); return; }
+  const startsAt = new Date(start).getTime() / 1000;
+  const endsAt = new Date(end).getTime() / 1000;
+  if (!(endsAt > startsAt)){ setError("وقت النهاية يجب أن يكون بعد البداية"); return; }
+  try {
+    await postJSON("/api/maintenance/windows", {
+      scope: $("mw-scope").value, starts_at: startsAt, ends_at: endsAt,
+      reason: $("mw-reason").value || ""
+    });
+    $("mw-reason").value = "";
+    const [a, b] = defaultWindow();
+    $("mw-start").value = a; $("mw-end").value = b;
+    loadSchedules(); loadAlerts();
+  } catch(e){ setError("تعذر جدولة النافذة: " + e.message); }
+});
 if ($("ms-add")) $("ms-add").addEventListener("click", async () => {
   try {
     await postJSON("/api/maintenance/schedules", {
       scope: $("ms-scope").value,
       weekday: Number($("ms-day").value),
       start: $("ms-start").value || "02:00",
-      duration_min: Number($("ms-dur").value) || 60
+      duration_min: Number($("ms-dur").value) || 60,
+      reason: $("ms-reason").value || ""
     });
+    $("ms-reason").value = "";
     loadSchedules();
   } catch(e){ setError("تعذر إضافة الجدول: " + e.message); }
 });
@@ -2820,6 +2926,7 @@ async function doMaint(name, minutes){
     await load();
     updateMaintHint();
     loadAlerts();
+    loadSchedules();
   } catch (e) {
     setError("تعذر ضبط وضع الصيانة: " + String((e && e.message) || e));
   }
