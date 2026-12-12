@@ -638,6 +638,8 @@ python nabd.py
 | `snmp.py` | عميل SNMP v2c داخلي (GET/GETNEXT/GETBULK/WALK) بلا مكتبات خارجية |
 | `db.py` | طبقة قاعدة بيانات موحّدة (SQLite/PostgreSQL) والنسخ الاحتياطي |
 | `discover.py` | الاكتشاف من RouterOS API |
+| `nabd_agent.py` | وكيل فحص خفيف للفروع البعيدة (يرسل النتائج إلى الخادم المركزي) |
+| `agent.example.json` | نموذج إعداد الوكيل البعيد |
 | `devices.csv` | قائمة أجهزتك (خاصة بجهازك، مستبعدة من Git) |
 | `devices.example.csv` | نموذج للأجهزة للبداية |
 | `config.yaml` | إعداداتك (خاصة بجهازك، مستبعدة من Git) |
@@ -652,6 +654,43 @@ python nabd.py
 | `backups/` | نسخ احتياطية محلية مضغوطة (تُنشأ تلقائياً، مستبعدة من Git) |
 | `tests/` | اختبارات SNMP وقاعدة البيانات والنسخ والبنية والضغط الساعي والسجل |
 | `.github/workflows/ci.yml` | فحص الصياغة واختبارات الوحدات والدوكر عند كل دفع |
+
+## الوكلاء الموزعون (Remote Agents)
+
+يمكن تشغيل وكيل خفيف في فرع بعيد لفحص الأجهزة محليًا ثم إرسال النتائج إلى خادم نبض المركزي.
+
+1. على الخادم المركزي فعّل الوكلاء في `config.yaml`:
+
+```yaml
+agents:
+  enabled: true
+  tokens:
+    - "CHANGE_ME_AGENT_TOKEN"
+```
+
+2. على جهاز الفرع (Windows/Linux/Raspberry Pi) انسخ `nabd_agent.py` وأنشئ ملف إعداد من `agent.example.json`:
+
+```json
+{
+  "server": "http://NABD-CENTRAL:5000",
+  "token": "CHANGE_ME_AGENT_TOKEN",
+  "agent": "branch-1",
+  "interval": 30,
+  "timeout": 2,
+  "devices": [
+    {"name": "Branch Router", "ip": "192.168.10.1"},
+    {"name": "Branch Switch", "ip": "192.168.10.2"}
+  ]
+}
+```
+
+3. شغّل الوكيل:
+
+```bash
+python nabd_agent.py agent.json
+```
+
+سيظهر الوكيل في تبويب **قاعدة البيانات / النظام** ضمن قسم "الوكلاء الموزعون" (آخر نبضة، الإصدار، عدد الأجهزة، حالة الاتصال). عند انقطاع الوكيل عن المركزي سيظهر تنبيه يميّز انقطاع الوكيل عن سقوط أجهزة الفرع.
 
 ## الترخيص
 
