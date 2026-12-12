@@ -1666,7 +1666,8 @@ def _auth():
         return None
     if not _trusted_request_host():
         return Response("اسم المضيف غير مسموح به", 421)
-    if not DASH_PW or request.endpoint in ("auth.login_page", "auth.api_login"):
+    if (not DASH_PW or request.endpoint in ("auth.login_page", "auth.api_login")
+            or (request.endpoint or "").startswith("pwa.")):
         return None
     ip = request.remote_addr or "-"
     role = SESSIONS.role(request.cookies.get(_session_cookie()))

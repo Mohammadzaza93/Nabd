@@ -523,3 +523,10 @@ body.noc-mode .hero-title{font-size:28px}
 td.fresh{color:var(--tx);font-weight:600}
 .audit-sensitive td{background:rgba(255,180,80,.05)}
 .audit-login td{color:var(--mut)}
+
+/* تطبيق الجوال (PWA) */
+.pwa-steps{display:grid;gap:10px;grid-template-columns:1fr 1fr;margin-top:12px}
+@media (max-width:560px){.pwa-steps{grid-template-columns:1fr}}
+.pwa-steps>div{background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.pwa-steps b{display:block;margin-bottom:4px;font-size:13px}
+.pwa-steps .hint{margin:0;display:block;line-height:1.6}
