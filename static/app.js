@@ -509,6 +509,7 @@ function render(){
   if ($("nav-ver")) $("nav-ver").textContent = "v" + (j.version || "2.6");
   $("authwarn").hidden = !!j.auth;
   document.title = (j.counts.down ? "(" + j.counts.down + ") " : "") + "نبض — مراقبة الشبكة";
+  renderNoc();
 }
 
 let _refreshMeta = {start:0, ms:5000, remain:5000, raf:null, pausedForUi:false};
@@ -4030,8 +4031,66 @@ function renderWidgetList(){
       try { localStorage.setItem(WKEY, JSON.stringify(s)); } catch(e){}
       applyWidgets();
 const NOCKEY="nabd.noc.v1";
-function setNoc(on){ document.body.classList.toggle("noc-mode", !!on); try{localStorage.setItem(NOCKEY,on?"1":"0");}catch(e){} const b=$("nocbtn"); if(b){ b.classList.toggle("active",!!on); b.title=on?"الخروج من وضع شاشة المراقبة":"وضع شاشة المراقبة (NOC)"; } }
+function setNoc(on){
+  document.body.classList.toggle("noc-mode", !!on);
+  try{localStorage.setItem(NOCKEY,on?"1":"0");}catch(e){}
+  const b=$("nocbtn"); if(b){ b.classList.toggle("active",!!on); b.title=on?"الخروج من وضع شاشة المراقبة":"وضع شاشة المراقبة (NOC)"; }
+  if(on) renderNoc();
+}
+function renderNoc(){
+  const box=$("noc-cards"); if(!box) return;
+  const j=state.data||{}; const devs=(j.devices||[]); const c=j.counts||{};
+  const down=devs.filter(d=>d.eff==="down");
+  const unreach=devs.filter(d=>d.eff==="unreachable");
+  const slow=devs.filter(d=>d.eff==="up" && ((d.rtt||0)>=200 || (d.ports_down||0)>0 || (d.loss_pct||0)>0));
+  const probs=[...down.map(d=>({sev:"down",d,lab:"متوقف"})), ...unreach.map(d=>({sev:"slow",d,lab:"لا يمكن الوصول"})), ...slow.map(d=>({sev:"slow",d,lab:"بطء/منافذ"}))];
+  const stats=[
+    {k:"إجمالي الأجهزة",v:c.total??devs.length,cls:""},
+    {k:"يعمل",v:c.up??0,cls:"good"},
+    {k:"متوقف",v:c.down??0,cls:"bad"},
+    {k:"لا يمكن الوصول",v:c.unreachable??0,cls:"warn"},
+    {k:"بطء/تنبيه أداء",v:slow.length,cls:slow.length?"warn":"good"},
+  ];
+  box.replaceChildren();
+  for(const s of stats){ const el=mk("div","noc-stat "+(s.cls||"")); el.append(mk("div","k",s.k), mk("b","",String(s.v))); box.appendChild(el); }
+  const list=$("noc-problems"); list.replaceChildren();
+  $("noc-problems-count").textContent = probs.length ? ("("+probs.length+")") : "(لا توجد مشاكل)";
+  if(!probs.length){ list.appendChild(mk("div","hint","لا توجد أجهزة متوقفة أو بطيئة حالياً.")); }
+  for(const p of probs.slice(0,60)){
+    const row=mk("div","noc-problem");
+    row.appendChild(mk("span","sev "+p.sev,p.sev==="down"?"متوقف":(p.lab||"تنبيه")));
+    const body=mk("div","");
+    body.appendChild(mk("div","name",p.d.name||"—"));
+    const meta=(p.d.ip||"—")+" · "+(p.d.group||"—")+" · "+(p.d.kind||"")+(p.d.rtt!=null?(" · RTT "+Math.round(p.d.rtt)+"ms"):"")+(p.d.parent?(" · تابع: "+p.d.parent):"");
+    body.appendChild(mk("div","meta",meta));
+    row.appendChild(body);
+    const since = p.d.since ? fmtDur(Math.max(0,((state.data?.now||Date.now()/1000)-p.d.since))) : "";
+    row.appendChild(mk("div","meta", since ? ("منذ "+since) : ""));
+    list.appendChild(row);
+  }
+  const map=$("noc-map"); map.replaceChildren();
+  const groups={};
+  for(const p of probs){ const g=p.d.group||"بدون مجموعة"; (groups[g]=groups[g]||[]).push(p); }
+  const entries=Object.entries(groups).sort((a,b)=>b[1].length-a[1].length);
+  if(!entries.length){ map.appendChild(mk("div","hint","الخريطة الحية نظيفة — لا أعطال حالياً.")); }
+  for(const [g,items] of entries.slice(0,24)){
+    const card=mk("div","noc-group");
+    const h=mk("h4",""); h.append(document.createTextNode(g), mk("span","",String(items.length))); card.appendChild(h);
+    for(const p of items.slice(0,10)){
+      const it=mk("div","noc-item");
+      it.appendChild(mk("span","noc-dot "+(p.sev==="down"?"down":"slow")));
+      it.appendChild(document.createTextNode(p.d.name||p.d.ip||"—"));
+      card.appendChild(it);
+    }
+    if(items.length>10) card.appendChild(mk("div","meta","+"+(items.length-10)+" جهاز"));
+    map.appendChild(card);
+  }
+  $("noc-updated").textContent = "آخر تحديث: " + new Date().toLocaleString("ar-SY") + (state.paused?" · متوقف مؤقتاً":" · مباشر");
+  const sb=$("noc-sound"); if(sb){ sb.textContent = (soundEnabled()?"🔔 الصوت مفعّل":"🔕 الصوت مكتوم"); }
+}
 if($("nocbtn")) $("nocbtn").addEventListener("click", ()=> setNoc(!document.body.classList.contains("noc-mode")));
+if($("noc-exit")) $("noc-exit").addEventListener("click", ()=> setNoc(false));
+if($("noc-sound")) $("noc-sound").addEventListener("click", ()=>{ setSoundEnabled(!soundEnabled()); renderNoc(); if(soundEnabled()) playAlertBeep(); });
 try{ if(localStorage.getItem(NOCKEY)==="1") setNoc(true); }catch(e){}
     });
     label.appendChild(cb);
