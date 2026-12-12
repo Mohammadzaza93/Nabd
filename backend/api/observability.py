@@ -373,6 +373,54 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
                         headers={"Content-Disposition":
                                  f'attachment; filename="nabd-sla-{rng}.csv"'})
 
+    def _public_status_payload():
+        with LOCK:
+            devs = [dict(d) for d in DEVS.values()]
+        def bucket(label, match):
+            items = [d for d in devs if match(d)]
+            up = sum(1 for d in items if str(d.get("eff")).lower() == "up")
+            down = sum(1 for d in items if str(d.get("eff")).lower() in ("down", "unreachable"))
+            total = len(items)
+            if total == 0:
+                state = "unknown"
+            elif down == 0:
+                state = "ok"
+            elif up == 0:
+                state = "down"
+            else:
+                state = "degraded"
+            return {"label": label, "state": state, "up": up, "down": down, "total": total}
+        services = [
+            bucket("الإنترنت", lambda d: str(d.get("kind") or "").lower() in ("internet", "wan", "gateway") or "إنترنت" in str(d.get("group") or "")),
+            bucket("الشبكة الداخلية", lambda d: str(d.get("kind") or "").lower() in ("router", "switch", "ap", "mikrotik", "cisco", "ubiquiti", "ubnt") or any(x in str(d.get("group") or "") for x in ("شبك", "Core", "داخلي"))),
+            bucket("السيرفرات والخدمات", lambda d: str(d.get("kind") or "").lower() in ("server", "service", "vm", "host") or any(x in str(d.get("group") or "") for x in ("سيرفر", "خدم"))),
+        ]
+        any_down = any(s["state"] == "down" for s in services)
+        any_deg = any(s["state"] == "degraded" for s in services)
+        overall = "down" if any_down else ("degraded" if any_deg else "ok")
+        return {"ok": True, "overall": overall, "updated_at": time.time(), "services": services, "note": "هذه الصفحة تعرض حالة عامة فقط دون تفاصيل حساسة."}
+
+    @bp.route("/api/public-status")
+    def api_public_status():
+        return jsonify(_public_status_payload())
+
+    @bp.route("/status")
+    def public_status_page():
+        p = _public_status_payload()
+        def pill(state):
+            m = {"ok": ("متاح", "#1f9d55"), "degraded": ("تأثر جزئي", "#d97706"), "down": ("متعطل", "#dc2626"), "unknown": ("غير معروف", "#6b7280")}
+            label, color = m.get(state, m["unknown"])
+            return f'<span style="display:inline-block;padding:4px 10px;border-radius:999px;background:{color}22;color:{color};font-weight:700">{label}</span>'
+        rows = []
+        for sv in p["services"]:
+            rows.append(f"<tr><td style='padding:12px 10px;border-bottom:1px solid #263041'>{sv['label']}</td><td style='padding:12px 10px;border-bottom:1px solid #263041'>{pill(sv['state'])}</td><td style='padding:12px 10px;border-bottom:1px solid #263041'>{sv['up']}/{sv['total']} متاح</td></tr>")
+        html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content=30><title>حالة الخدمة - نبض</title>
+<style>body{{margin:0;background:#0f1722;color:#e7eef7;font-family:Tahoma,Arial,sans-serif}}.wrap{{max-width:900px;margin:40px auto;padding:0 16px}}.card{{background:#151d2a;border:1px solid #263041;border-radius:16px;padding:20px}}table{{width:100%;border-collapse:collapse;margin-top:14px}}.mut{{color:#9fb0c5}}h1{{margin:0 0 8px;font-size:28px}}</style></head>
+<body><div class=wrap><div class=card><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><div><h1>حالة الخدمات</h1><div class=mut>صفحة عامة مبسطة — بدون تفاصيل حساسة</div></div><div>{pill(p['overall'])}</div></div>
+<table><thead><tr><th style='text-align:right;padding:10px;color:#9fb0c5'>الخدمة</th><th style='text-align:right;padding:10px;color:#9fb0c5'>الحالة</th><th style='text-align:right;padding:10px;color:#9fb0c5'>الملخص</th></tr></thead><tbody>{''.join(rows) or '<tr><td colspan=3 class=mut style="padding:14px">لا توجد بيانات</td></tr>'}</tbody></table>
+<div class=mut style="margin-top:14px">آخر تحديث: {time.strftime('%Y-%m-%d %H:%M:%S')}</div></div></div></body></html>"""
+        return Response(html, mimetype="text/html; charset=utf-8")
+
     @bp.route("/healthz")
     def healthz():
         db_ok = True
