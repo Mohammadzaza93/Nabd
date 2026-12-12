@@ -159,9 +159,13 @@ service_monitor:
     - {name: "Cloudflare DNS", host: "1.1.1.1"}
     - {name: "Google DNS", host: "8.8.8.8"}
   http_targets: []        # مثال: [{name: "موقع الشركة", url: "https://example.com"}]
+  dns_targets: []         # مثال: [{name: "DNS داخلي", query: "intranet.local", expect: ""}]
+  rtsp_targets: []        # مثال: [{name: "كاميرا المدخل", url: "rtsp://192.168.1.50:554/Streaming/Channels/101"}]
   loss_warn_pct: 20
   jitter_warn_ms: 30
   http_timeout: 5
+  dns_timeout: 3
+  rtsp_timeout: 4
 
 # نسخ احتياطي لإعدادات أجهزة الشبكة (Config Backup & Diff) - اختياري
 config_backup:
