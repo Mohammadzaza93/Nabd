@@ -184,6 +184,9 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
     @bp.route("/metrics")
     def prometheus_metrics():
         """تصدير مقاييس بصيغة Prometheus نصية لجمعها في Grafana وغيرها."""
+        role = getattr(g, "role", None)
+        if role not in (auth.ADMIN, auth.OPERATOR, auth.VIEWER):
+            return Response("unauthorized\n", status=401, mimetype="text/plain; charset=utf-8")
         lines = []
 
         def add(name, help_text, metric_type, samples):
@@ -206,14 +209,14 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
             [({"version": VERSION}, 1)])
         add("nabd_device_up",
             "Effective device state (1=up, 0=down/unreachable/unknown)", "gauge",
-            [({"name": d["name"], "kind": d.get("kind") or "device",
+            [({"device": d["name"], "name": d["name"], "kind": d.get("kind") or "device",
                "group": d.get("group") or ""}, 1 if d["eff"] == "up" else 0)
              for d in devs])
         add("nabd_device_rtt_ms", "Last measured RTT in milliseconds", "gauge",
-            [({"name": d["name"]}, round(d["rtt"], 1))
+            [({"device": d["name"], "name": d["name"]}, round(d["rtt"], 1))
              for d in devs if isinstance(d.get("rtt"), (int, float))])
         add("nabd_device_cpu_percent", "SNMP CPU usage percentage", "gauge",
-            [({"name": n}, round(s["summary"]["cpu"], 1))
+            [({"device": n, "name": n}, round(s["summary"]["cpu"], 1))
              for n, s in states.items()
              if isinstance((s.get("summary") or {}).get("cpu"), (int, float))])
         add("nabd_device_memory_percent", "SNMP memory usage percentage", "gauge",
