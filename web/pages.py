@@ -118,6 +118,8 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <button id="settingsbtn" class="btn ghost" type="button" title="الإعدادات والإشعارات" aria-label="الإعدادات"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">الإعدادات</span></button>
       <button id="soundbtn" class="btn ghost" type="button" title="تنبيه صوتي عند سقوط جهاز حرج" aria-label="تنبيه صوتي">🔔</button>
       <button id="nocbtn" class="btn ghost" type="button" title="وضع شاشة المراقبة (NOC)" aria-label="وضع NOC">🖥</button>
+      <a class="btn ghost" href="/kiosk" target="_blank" rel="noopener" title="فتح وضع الكشك Kiosk" aria-label="Kiosk">📺<span class="hide-sm">Kiosk</span></a>
+      <a class="btn ghost" href="/status" target="_blank" rel="noopener" title="فتح صفحة الحالة العامة" aria-label="Status">🌐<span class="hide-sm">Status</span></a>
       <button id="logoutbtn" class="btn ghost" type="button" title="تسجيل الخروج" aria-label="تسجيل الخروج" hidden><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg></button>
       <button id="themebtn" class="btn ghost" type="button" title="الوضع الفاتح / الداكن" aria-label="تبديل المظهر"><svg class="i" aria-hidden="true"><use href="#i-theme"/></svg></button>
       <button id="installbtn" class="btn ghost" type="button" title="تطبيق الجوال — تثبيت مباشر بدون متجر" aria-label="تطبيق الجوال"><span aria-hidden="true">📱</span><span class="btn-label">تطبيق</span></button>
