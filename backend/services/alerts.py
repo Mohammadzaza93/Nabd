@@ -89,15 +89,78 @@ class AlertService:
                 "ack_at": ack.get("updated_at") or ack.get("at"),
             })
 
+        by_name = {d.get("name"): d for d in devs if d.get("name")}
+        children = {}
+        for d in devs:
+            p = (d.get("parent") or "").strip()
+            if p:
+                children.setdefault(p, []).append(d.get("name"))
+
+        def root_down(name):
+            seen = set()
+            cur = name
+            parent = (by_name.get(cur) or {}).get("parent") or ""
+            while parent and parent in by_name and parent not in seen:
+                seen.add(parent)
+                pd = by_name.get(parent) or {}
+                if pd.get("eff") in ("down", "unreachable"):
+                    # keep climbing; topmost down is root cause
+                    cur = parent
+                    parent = pd.get("parent") or ""
+                    continue
+                break
+            # cur is top candidate; return it only if actually down
+            d = by_name.get(cur) or {}
+            if d.get("eff") == "down":
+                return cur
+            # fallback: find first down ancestor
+            seen = set()
+            parent = (by_name.get(name) or {}).get("parent") or ""
+            while parent and parent in by_name and parent not in seen:
+                seen.add(parent)
+                if (by_name.get(parent) or {}).get("eff") == "down":
+                    return parent
+                parent = (by_name.get(parent) or {}).get("parent") or ""
+            return None
+
+        impacted_cache = {}
+
+        def impacted_count(name):
+            if name in impacted_cache:
+                return impacted_cache[name]
+            seen = set()
+            stack = list(children.get(name, []))
+            total = 0
+            while stack:
+                child = stack.pop()
+                if child in seen or child not in by_name:
+                    continue
+                seen.add(child)
+                if (by_name.get(child) or {}).get("eff") in ("down", "unreachable"):
+                    total += 1
+                stack.extend(children.get(child, []))
+            impacted_cache[name] = total
+            return total
+
         for d in devs:
             name = d["name"]
             if name in maint:
                 continue
             if d["eff"] == "down":
+                n = impacted_count(name)
+                detail = "السبب المرجّح: " + causes.get(name, "قيد التشخيص")
+                if n:
+                    detail += f" | أثر الانقطاع: عزل {n} جهاز تابع"
+                msg = "الجهاز لا يستجيب للـ ping"
+                if n:
+                    msg = f"الجهاز لا يستجيب للـ ping — تسبب بعزل {n} جهاز تابع"
                 add("device:" + name, d, "critical", "device_down",
-                    "الجهاز لا يستجيب للـ ping", d.get("down_at") or d.get("since"),
-                    "السبب المرجّح: " + causes.get(name, "قيد التشخيص"))
+                    msg, d.get("down_at") or d.get("since"), detail)
             elif d["eff"] == "unreachable":
+                root = root_down(name)
+                if root and root != name:
+                    # يُكتم التنبيه الفرعي ويُكتفى بتنبيه السبب الجذري
+                    continue
                 add("unreachable:" + name, d, "warning", "unreachable",
                     "لا يمكن الوصول إليه بسبب توقف جهاز أعلى", d.get("since"),
                     "تابع الجهاز الأب: " + (d.get("parent") or "—"))

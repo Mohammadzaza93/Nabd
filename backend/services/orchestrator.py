@@ -161,9 +161,9 @@ def cycle(*, lock, devs, as_targets, ProbeScheduler, PingProbe, probe_timeout, w
 
     def down_tail(d):
         n = deps.get(d["name"], 0)
-        return f"⛓ بسببه تعذّر الوصول إلى {n} جهاز\n" if n else ""
+        return f"⚠️ سبب جذري محتمل: انقطاعه عزل {n} جهاز تابع (تم كتم تنبيهاتها).\n" if n else ""
 
-    send_group_fn(downs, "🔴", "سقط", down_tail, "device_down")
+    send_group_fn(downs, "🔴", "انقطاع", down_tail, "device_down")
     send_group_fn(ups, "🟢", "رجع", lambda d: f"مدة الانقطاع: {fmt_dur(down_dur.get(d['name'], 0))}\n", "device_up")
     if net_msg:
         notify(net_msg, "internet")
