@@ -2844,7 +2844,11 @@ def _auth():
                 with AUTH_FAIL_LOCK:
                     AUTH_FAILS.pop(ip, None)
     if not role:
-        if request.path == "/":
+        if request.path in ("/", "/noc", "/kiosk"):
+            nxt = request.full_path if request.query_string else request.path
+            if nxt not in ("/", "/?", "/login"):
+                from urllib.parse import quote
+                return redirect("/login?next=" + quote(nxt, safe=""))
             return redirect("/login")
         return jsonify({"ok": False, "error": "سجّل الدخول أولاً"}), 401
     g.role = role
