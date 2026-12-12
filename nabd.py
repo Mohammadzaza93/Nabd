@@ -2304,6 +2304,85 @@ def check_service_quality(force=False):
             "detail": detail,
         })
 
+    dns_timeout = _as_range(svc.get("dns_timeout", 3), 3, 1, 30)
+    for t in (svc.get("dns_targets") or []):
+        name = str(t.get("name") or t.get("query") or "").strip()
+        query = str(t.get("query") or t.get("host") or "").strip()
+        expect = str(t.get("expect") or "").strip()
+        if not query:
+            continue
+        t0 = time.time()
+        ok = False
+        detail = ""
+        addr = None
+        try:
+            old_to = socket.getdefaulttimeout()
+            socket.setdefaulttimeout(dns_timeout)
+            try:
+                addr = socket.gethostbyname(query)
+            finally:
+                socket.setdefaulttimeout(old_to)
+            ok = True
+            detail = addr or "resolved"
+            if expect and expect not in str(addr):
+                ok = False
+                detail = f"resolved {addr}, expected {expect}"
+        except Exception as e:
+            detail = str(e)[:120]
+        ms = round((time.time() - t0) * 1000, 1)
+        items.append({
+            "ts": now, "target": name, "host": query, "kind": "dns",
+            "ok": ok, "latency_ms": ms, "loss_pct": 0.0 if ok else 100.0,
+            "jitter_ms": None, "status_code": None, "status": "ok" if ok else "down",
+            "detail": detail,
+        })
+
+    rtsp_timeout = _as_range(svc.get("rtsp_timeout", 4), 4, 1, 30)
+    for t in (svc.get("rtsp_targets") or []):
+        name = str(t.get("name") or t.get("url") or "").strip()
+        url = str(t.get("url") or "").strip()
+        if not url:
+            continue
+        t0 = time.time()
+        ok = False
+        code = None
+        detail = ""
+        try:
+            from urllib.parse import urlparse
+            u = urlparse(url)
+            host = u.hostname or ''
+            port = u.port or 554
+            path = u.path or '/'
+            if u.query:
+                path += '?' + u.query
+            req = (f"OPTIONS {url} RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: Nabd\r\n\r\n").encode('utf-8')
+            with socket.create_connection((host, port), timeout=rtsp_timeout) as sock:
+                sock.settimeout(rtsp_timeout)
+                sock.sendall(req)
+                data = b''
+                while b"\r\n\r\n" not in data and len(data) < 8192:
+                    chunk = sock.recv(4096)
+                    if not chunk:
+                        break
+                    data += chunk
+            text = data.decode('utf-8', errors='replace')
+            m = re.search(r"RTSP/\d+\.\d+\s+(\d+)", text)
+            if m:
+                code = int(m.group(1))
+                ok = 200 <= code < 400
+                detail = f"RTSP {code}"
+            else:
+                detail = 'no RTSP response'
+        except Exception as e:
+            detail = str(e)[:120]
+        ms = round((time.time() - t0) * 1000, 1)
+        items.append({
+            "ts": now, "target": name, "host": url, "kind": "rtsp",
+            "ok": ok, "latency_ms": ms, "loss_pct": 0.0 if ok else 100.0,
+            "jitter_ms": None, "status_code": code, "status": "ok" if ok else "down",
+            "detail": detail,
+        })
+
     # store history + latest
     SERVICE_QUALITY_STATE["items"] = items
     for it in items:
@@ -2322,8 +2401,14 @@ def check_service_quality(force=False):
             kind = "service_down" if it["status"] == "down" else "service_degraded"
             if it["kind"] == "ping":
                 msg = f"⚠️ جودة الاتصال متدهورة: {it['target']} ({it['host']})\nالفقدان: {it.get('loss_pct')}% | jitter: {it.get('jitter_ms')}ms | RTT: {it.get('latency_ms')}ms"
-            else:
+            elif it["kind"] == "http":
                 msg = f"⚠️ فحص HTTP فشل: {it['target']}\nURL: {it['host']}\nالحالة: {it.get('status_code') or it.get('detail')}"
+            elif it["kind"] == "dns":
+                msg = f"⚠️ فحص DNS فشل: {it['target']}\nQuery: {it['host']}\nالتفاصيل: {it.get('detail') or 'فشل الحل'}"
+            elif it["kind"] == "rtsp":
+                msg = f"⚠️ فحص RTSP فشل: {it['target']}\nURL: {it['host']}\nالتفاصيل: {it.get('status_code') or it.get('detail')}"
+            else:
+                msg = f"⚠️ فحص خدمة فشل: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
             try:
                 notify(msg, "internet")
                 log_event(now, it["target"], it["host"], kind)

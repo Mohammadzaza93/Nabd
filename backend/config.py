@@ -238,9 +238,32 @@ def _normalize_config(cfg):
         if name and url:
             clean_http.append({"name": name[:80], "url": url[:500]})
     svc["http_targets"] = clean_http[:20]
+    dns_targets = svc.get("dns_targets") or []
+    clean_dns = []
+    for t in dns_targets:
+        if isinstance(t, str):
+            t = {"name": t, "query": t}
+        name = str((t or {}).get("name") or (t or {}).get("query") or "").strip()
+        query = str((t or {}).get("query") or (t or {}).get("host") or "").strip()
+        expect = str((t or {}).get("expect") or "").strip()
+        if name and query:
+            clean_dns.append({"name": name[:80], "query": query[:253], "expect": expect[:120]})
+    svc["dns_targets"] = clean_dns[:20]
+    rtsp_targets = svc.get("rtsp_targets") or []
+    clean_rtsp = []
+    for t in rtsp_targets:
+        if isinstance(t, str):
+            t = {"name": t, "url": t}
+        name = str((t or {}).get("name") or (t or {}).get("url") or "").strip()
+        url = str((t or {}).get("url") or "").strip()
+        if name and url:
+            clean_rtsp.append({"name": name[:80], "url": url[:500]})
+    svc["rtsp_targets"] = clean_rtsp[:20]
     svc["loss_warn_pct"] = _as_range(svc.get("loss_warn_pct", 20), 20, 1, 100)
     svc["jitter_warn_ms"] = _as_range(svc.get("jitter_warn_ms", 30), 30, 1, 10000)
     svc["http_timeout"] = _as_range(svc.get("http_timeout", 5), 5, 1, 30)
+    svc["dns_timeout"] = _as_range(svc.get("dns_timeout", 3), 3, 1, 30)
+    svc["rtsp_timeout"] = _as_range(svc.get("rtsp_timeout", 4), 4, 1, 30)
 
     cb = cfg.get("config_backup") or {}
     cfg["config_backup"] = cb
