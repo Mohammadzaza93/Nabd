@@ -141,13 +141,14 @@ scan:
   subnets: []   # فارغ = يكتشف شبكات هذا الجهاز تلقائياً (يدعم CIDR مثل 172.25.10.0/24)
   auto_minutes: 0.0        # 0 = يدوي فقط
 
-# أمان الشبكة: كشف تعارض IP والأجهزة الجديدة في نطاقات حساسة
+# أمان الشبكة: كشف تعارض IP / تغيّر MAC / أجهزة جديدة في نطاقات حساسة
 security:
   enabled: true
   sensitive_subnets: []   # مثال: ["172.25.10.0/24", "192.168.50.0/24"]
   ignore_macs: []         # MACs مستثناة من تنبيه "جهاز جديد"
   alert_new_mac: true
   alert_ip_conflict: true
+  alert_mac_change: true  # تنبيه عند تغيّر MAC المرتبط بـ IP معروف/حساس
   cooldown_minutes: 30
 
 # مراقبة جودة الإنترنت والخدمات الحيوية (SLA)

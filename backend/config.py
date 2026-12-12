@@ -208,6 +208,7 @@ def _normalize_config(cfg):
     sec["ignore_macs"] = [str(x).strip().lower() for x in (sec.get("ignore_macs") or []) if str(x).strip()]
     sec["alert_new_mac"] = bool(sec.get("alert_new_mac", True))
     sec["alert_ip_conflict"] = bool(sec.get("alert_ip_conflict", True))
+    sec["alert_mac_change"] = bool(sec.get("alert_mac_change", True))
     sec["cooldown_minutes"] = _as_int(sec.get("cooldown_minutes", 30), 30, 1)
 
     svc = cfg.get("service_monitor") or {}

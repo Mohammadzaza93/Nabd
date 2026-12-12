@@ -2883,6 +2883,7 @@ def check_network_security(force=False):
     findings = []
     conflicts = SECURITY_STATE.setdefault("conflicts", {})
     new_macs = SECURITY_STATE.setdefault("new_macs", {})
+    bindings = SECURITY_STATE.setdefault("bindings", {})  # ip -> {mac,last_seen}
     sensitive = sec.get("sensitive_subnets") or []
 
     # تعارض IP: أكثر من MAC لنفس IP
@@ -2906,6 +2907,34 @@ def check_network_security(force=False):
                 notify(f"🛡️ {msg}\n{detail}", "security")
                 log_event(now, ip_to_name.get(ip) or ip, ip, "ip_conflict")
                 new_macs[key + ":notify"] = now
+
+    # تغيّر ربط IP->MAC لجهاز معروف أو ضمن نطاق حساس (اشتباه ARP spoofing / تغيير جهاز)
+    if sec.get("alert_mac_change", True):
+        for ip, macs in sorted(ip_macs.items()):
+            if len(macs) != 1:
+                continue
+            mac = next(iter(macs))
+            prev = bindings.get(ip) or {}
+            prev_mac = _mac_norm(prev.get("mac"))
+            is_sensitive = _in_sensitive_subnet(ip, sensitive)
+            is_known_ip = ip in known_ips
+            if prev_mac and prev_mac != mac and (is_sensitive or is_known_ip):
+                key = "mac_change:" + ip
+                first = conflicts.get(key, now)
+                conflicts[key] = first
+                msg = f"تغيّر MAC المرتبط بعنوان حساس: {ip}"
+                detail = f"السابق: {prev_mac} | الحالي: {mac}" + (f" | الجهاز المعروف: {ip_to_name.get(ip)}" if ip_to_name.get(ip) else "")
+                findings.append({"key": key, "type": "mac_change", "severity": "critical",
+                                 "name": ip_to_name.get(ip) or ip, "ip": ip,
+                                 "group": "أمن الشبكة", "message": msg, "detail": detail,
+                                 "since": first})
+                last_n = float(new_macs.get(key + ":notify") or 0)
+                if now - last_n >= cooldown:
+                    notify(f"🛡️ {msg}\n{detail}", "security")
+                    log_event(now, ip_to_name.get(ip) or ip, ip, "mac_change")
+                    new_macs[key + ":notify"] = now
+            # تعلم الربط الحالي (بعد التقييم)
+            bindings[ip] = {"mac": mac, "last_seen": now}
 
     # MAC جديد في نطاق حساس
     if sec.get("alert_new_mac", True) and sensitive:
