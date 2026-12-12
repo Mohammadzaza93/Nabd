@@ -633,8 +633,8 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 
     <div class="sect">
       <h4>فحص الشبكة</h4>
-      <label>الشبكات المفحوصة (مثل 192.168.1, 10.0.0 — فارغ = شبكات هذا الجهاز تلقائياً)
-        <input id="s-scan-subnets" placeholder="192.168.1, 172.16.0"></label>
+      <label>نطاقات الفحص (CIDR أو بادئة /24 مثل 172.25.10.0/24, 192.168.1 — فارغ = شبكات هذا الجهاز تلقائياً)
+        <input id="s-scan-subnets" placeholder="172.25.10.0/24, 192.168.1.0/24"></label>
       <div id="s-scan-hint" class="hint"></div>
       <label>إعادة الفحص تلقائياً كل كم دقيقة (0 = يدوي فقط)
         <input id="s-scan-auto" type="number" min="0" max="10080"></label>
@@ -834,12 +834,15 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div class="scan-head">
       <button type="button" class="btn primary" id="scan-start">بدء فحص الشبكة</button>
       <button type="button" class="btn" id="scan-discover">اكتشاف من الراوتر</button>
-      <span id="scan-status" class="hint" style="margin-inline-start:auto"></span>
+      <label class="hint" style="display:flex;align-items:center;gap:6px;margin-inline-start:auto">
+        <input type="checkbox" id="scan-new-only"> أجهزة مكتشفة غير مضافة فقط
+      </label>
+      <span id="scan-status" class="hint"></span>
     </div>
     <div class="scan-progress"><i id="scan-fill"></i></div>
     <div class="scan-wrap"><table>
       <thead><tr><th><input type="checkbox" id="scan-all" aria-label="تحديد الكل"></th>
-      <th>العنوان</th><th>الاسم</th><th>النوع</th><th>المجموعة</th><th>التأخير</th><th>المنافذ</th><th>الحالة</th></tr></thead>
+      <th>العنوان</th><th>الاسم</th><th>النوع</th><th>MAC / الدليل</th><th>المجموعة</th><th>التأخير</th><th>المنافذ</th><th>الحالة</th></tr></thead>
       <tbody id="scan-tbody"></tbody>
     </table></div>
     <div class="hint" id="scan-summary">لم يبدأ الفحص بعد.</div>

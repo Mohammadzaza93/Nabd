@@ -24,6 +24,7 @@ import queue
 import re
 import secrets
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -2296,7 +2297,7 @@ def local_subnets():
     try:
         for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
             if not ip.startswith("127.") and not ip.startswith("169.254."):
-                nets.add(".".join(ip.split(".")[:3]))
+                nets.add(".".join(ip.split(".")[:3]) + ".0/24")
     except OSError:
         pass
     return sorted(nets)
@@ -2309,14 +2310,163 @@ def subnet_prefix(value):
     return str(value).strip().rstrip(".")
 
 
+def _normalize_scan_target(value):
+    """يحوّل إدخال نطاق (CIDR أو بادئة قديمة) إلى (label, [ips])."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None, []
+    # صيغة قديمة: 192.168.1 أو 192.168.1.0
+    if "/" not in raw:
+        prefix = subnet_prefix(raw)
+        if _valid_subnet(prefix):
+            label = prefix + ".0/24"
+            return label, [f"{prefix}.{i}" for i in range(1, 255)]
+        return None, []
+    try:
+        net = ipaddress.ip_network(raw, strict=False)
+    except ValueError:
+        return None, []
+    if net.version != 4:
+        return None, []
+    # حماية من نطاقات ضخمة
+    if net.num_addresses > 4096:
+        net = ipaddress.ip_network(f"{net.network_address}/20", strict=False)
+    hosts = [str(ip) for ip in net.hosts()]
+    if not hosts and net.num_addresses == 1:
+        hosts = [str(net.network_address)]
+    return str(net), hosts
+
+
 def _effective_subnets():
+    """يعيد تسميات النطاقات الفعلية للفحص (للعرض والإعدادات)."""
     raw = SCAN.get("subnets") or local_subnets()
     out = []
+    seen = set()
     for item in raw:
-        prefix = subnet_prefix(item)
-        if _valid_subnet(prefix) and prefix not in out:
-            out.append(prefix)
+        label, ips = _normalize_scan_target(item)
+        if label and ips and label not in seen:
+            out.append(label)
+            seen.add(label)
     return out
+
+
+def _scan_target_ips():
+    raw = SCAN.get("subnets") or local_subnets()
+    labels, ips = [], []
+    seen_label, seen_ip = set(), set()
+    for item in raw:
+        label, targets = _normalize_scan_target(item)
+        if not label or not targets or label in seen_label:
+            continue
+        labels.append(label)
+        seen_label.add(label)
+        for ip in targets:
+            if ip not in seen_ip:
+                ips.append(ip)
+                seen_ip.add(ip)
+    return labels, ips
+
+
+def _arp_table():
+    """يحاول قراءة جدول ARP/Neighbor المحلي: {ip: mac}."""
+    table = {}
+    cmds = [["arp", "-a"]]
+    if os.name != "nt":
+        cmds = [["ip", "neigh"], ["arp", "-an"], ["arp", "-a"]]
+    for cmd in cmds:
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  timeout=10, encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+        out = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        for ip, mac in re.findall(
+                r"(\d{1,3}(?:\.\d{1,3}){3})[^\n\r]*?([0-9a-fA-F]{2}(?:[:-][0-9a-fA-F]{2}){5})",
+                out):
+            norm = ":".join(mac.lower().replace("-", ":").split(":"))
+            if norm != "00:00:00:00:00:00":
+                table.setdefault(ip, norm)
+        if table:
+            return table
+    return table
+
+
+OUI_HINTS = {
+    "00:0c:42": ("mikrotik", "MikroTik"), "08:55:31": ("mikrotik", "MikroTik"),
+    "18:fd:74": ("mikrotik", "MikroTik"), "2c:c8:1b": ("mikrotik", "MikroTik"),
+    "48:8f:5a": ("mikrotik", "MikroTik"), "64:d1:54": ("mikrotik", "MikroTik"),
+    "b8:69:f4": ("mikrotik", "MikroTik"), "dc:2c:6e": ("mikrotik", "MikroTik"),
+    "d4:ca:6d": ("mikrotik", "MikroTik"), "e4:8d:8c": ("mikrotik", "MikroTik"),
+    "00:18:f6": ("dvr", "DVR"), "44:19:b6": ("dvr", "DVR"), "c0:56:e3": ("dvr", "DVR"),
+    "bc:ad:28": ("dvr", "DVR"), "54:c4:15": ("camera", "Hikvision"),
+    "c4:2f:90": ("camera", "Dahua"), "3c:ef:8c": ("camera", "Dahua"),
+    "a4:14:37": ("camera", "Dahua"), "e0:50:8b": ("camera", "ZKTeco/Camera"),
+    "00:80:f0": ("printer", "Printer"), "00:1b:a9": ("printer", "Printer"),
+    "00:21:b7": ("printer", "Printer"), "3c:2a:f4": ("printer", "Printer"),
+    "00:1e:58": ("camera", "D-Link/Camera"), "28:10:7b": ("camera", "D-Link/Camera"),
+    "f0:7d:68": ("camera", "D-Link/Camera"), "24:5a:4c": ("switch", "Ubiquiti"),
+    "74:83:c2": ("switch", "Ubiquiti"), "b4:fb:e4": ("switch", "Ubiquiti"),
+    "00:27:22": ("switch", "Ubiquiti"),
+}
+
+
+def _vendor_from_mac(mac):
+    mac = str(mac or "").lower().replace("-", ":")
+    if len(mac) < 8:
+        return "", ""
+    prefix = ":".join(mac.split(":")[:3])
+    return OUI_HINTS.get(prefix, ("", ""))
+
+
+def _snmp_identity(ip, timeout=1.0):
+    """يحاول قراءة sysDescr سريعاً لتحديد نوع الجهاز."""
+    if not SNMP_ON:
+        return "", ""
+    try:
+        community = str(SNMP.get("community") or "public")
+        port = _as_int(SNMP.get("port", 161), 161, 1)
+        client = SNMPClient(ip, community=community, port=port, timeout=timeout, retries=0)
+        res = client.get(["1.3.6.1.2.1.1.1.0"])
+        descr = str((res or {}).get("1.3.6.1.2.1.1.1.0") or "").lower()
+    except Exception:
+        return "", ""
+    if not descr:
+        return "", ""
+    if "mikrotik" in descr or "routeros" in descr:
+        return "mikrotik", "SNMP: MikroTik/RouterOS"
+    if "hikvision" in descr:
+        return "camera", "SNMP: Hikvision"
+    if "dahua" in descr:
+        return "camera", "SNMP: Dahua"
+    if "camera" in descr or "ipc" in descr or "nvr" in descr or "dvr" in descr:
+        return "camera", "SNMP: camera/DVR"
+    if "printer" in descr or "laserjet" in descr or "jetdirect" in descr:
+        return "printer", "SNMP: printer"
+    if "switch" in descr:
+        return "switch", "SNMP: switch"
+    if "router" in descr:
+        return "router", "SNMP: router"
+    return "", "SNMP: " + descr[:60]
+
+
+def _guess_device_kind(ip, ports, mac):
+    ports_set = set(ports or [])
+    kind, prefix = _guess_kind(sorted(ports_set))
+    reason = "المنافذ المفتوحة" if ports_set else "ظهر في الفحص (ping)"
+    vendor_kind, vendor = _vendor_from_mac(mac)
+    if vendor_kind:
+        kind, prefix, reason = vendor_kind, vendor, f"MAC: {vendor}"
+    # SNMP gives strongest identity when available
+    snmp_kind, snmp_reason = _snmp_identity(ip)
+    if snmp_kind:
+        kind = snmp_kind
+        reason = snmp_reason
+        prefix = {"camera": "CAM", "printer": "Printer", "switch": "Switch",
+                  "mikrotik": "MikroTik", "router": "Router", "dvr": "DVR"}.get(kind, prefix)
+    elif kind == "device" and 161 in ports_set:
+        # SNMP port open but no description: likely network device
+        kind, prefix, reason = "switch", "Switch", "منفذ SNMP مفتوح"
+    return kind, prefix, reason, vendor
 
 
 def check_ports(ip, ports=None):
@@ -2347,20 +2497,18 @@ def _group_for_kind(kind):
 
 
 def find_network_hosts():
-    """فحص كل عناوين الشبكات: ping ثم منافذ. يرجع المراقَب والجديد معاً."""
-    subnets = _effective_subnets()
+    """فحص نطاقات الشبكة: ping ثم منافذ/ MAC/هوية. يرجع المراقَب والجديد معاً."""
+    labels, targets = _scan_target_ips()
     local_ips = set(lan_ips())
+    arp = _arp_table()
     with LOCK:
         known = {d["ip"]: d for d in DEVS.values()}
         taken_names = set(DEVS)
         default_parent = next((d["name"] for d in DEVS.values() if d["kind"] == "router"), "")
-    targets = [
-        f"{n}.{i}" for n in subnets for i in range(1, 255)
-        if f"{n}.{i}" not in local_ips
-    ]
+    targets = [ip for ip in targets if ip not in local_ips]
     with SCAN_LOCK:
         SCAN_STATE.update(total=len(targets), done=0, alive=0,
-                          results=[], subnets=subnets, error="")
+                          results=[], subnets=labels, error="")
 
     alive = []
     if targets:
@@ -2378,6 +2526,10 @@ def find_network_hosts():
                     SCAN_STATE["done"] += 1
                     SCAN_STATE["alive"] = len(alive)
 
+    # refresh ARP after ping to catch newly seen hosts
+    arp_after = _arp_table()
+    arp_after.update({k: v for k, v in arp.items() if k not in arp_after})
+
     def probe(pair):
         ip = pair[0]
         return ip, [p for p in SCAN_PORTS if tcp_open(ip, p, 0.6)]
@@ -2391,15 +2543,17 @@ def find_network_hosts():
     results = []
     for ip, rtt in sorted(alive, key=lambda x: [int(p) for p in x[0].split(".")]):
         ports = sorted(port_map.get(ip, []))
+        mac = arp_after.get(ip) or arp.get(ip) or ""
         existing = known.get(ip)
         if existing:
             results.append({
                 "ip": ip, "name": existing["name"], "kind": existing["kind"],
                 "group": existing["group"], "parent": existing["parent"],
-                "rtt": rtt, "ports": ports, "known": True,
+                "rtt": rtt, "ports": ports, "known": True, "mac": mac,
+                "vendor": "", "reason": "مضاف مسبقاً",
             })
             continue
-        kind, prefix = _guess_kind(ports)
+        kind, prefix, reason, vendor = _guess_device_kind(ip, ports, mac)
         a = ip.split(".")
         name = f"{prefix}-{a[2]}-{a[3]}"
         while name in taken_names:
@@ -2409,10 +2563,12 @@ def find_network_hosts():
             "ip": ip, "name": name, "kind": kind,
             "group": _group_for_kind(kind), "parent": default_parent,
             "rtt": rtt, "ports": ports, "known": False,
+            "mac": mac, "vendor": vendor, "reason": reason,
         })
     with SCAN_LOCK:
         SCAN_STATE["results"] = results
         SCAN_STATE["finished"] = time.time()
+        SCAN_STATE["subnets"] = labels
     return results
 
 

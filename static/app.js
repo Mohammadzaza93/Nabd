@@ -1173,7 +1173,7 @@ async function openSettings(){
       : (tg.enabled ? "الإشعارات مفعّلة." : "أضف التوكن وchat_id لتفعيل إشعارات البوت.");
     const s = j.scan || {};
     $("s-scan-subnets").value = (s.subnets || []).join(", ");
-    $("s-scan-hint").textContent = "الشبكات الفعلية: " + ((s.effective_subnets || []).map(x => x + ".0/24").join("، ") || "غير معروفة");
+    $("s-scan-hint").textContent = "النطاقات الفعلية: " + ((s.effective_subnets || []).join("، ") || "غير معروفة") + " — يمكنك إدخال CIDR مثل 172.25.10.0/24";
     $("s-scan-auto").value = s.auto_minutes ?? 0;
     const d = j.discover || {};
     $("s-disc-host").value = d.host || "";
@@ -1401,7 +1401,9 @@ function renderPortsInline(ports){
 function renderScan(){
   const tb = $("scan-tbody");
   const frag = document.createDocumentFragment();
-  for (const r of state.scanResults){
+  const onlyNew = $("scan-new-only") && $("scan-new-only").checked;
+  const rows = (state.scanResults || []).filter(r => !onlyNew || !r.known);
+  for (const r of rows){
     const tr = document.createElement("tr");
     const c0 = document.createElement("td");
     if (!r.known){
@@ -1415,6 +1417,8 @@ function renderScan(){
     tr.appendChild(td(r.ip));
     tr.appendChild(td(r.name || "—", "name"));
     tr.appendChild(td(r.kind || "—"));
+    const mac = [r.mac || "", r.vendor || r.reason || ""].filter(Boolean).join(" · ");
+    tr.appendChild(td(mac || "—", "ports"));
     tr.appendChild(td(r.group || "—"));
     const rt = fmtRtt(r.rtt);
     tr.appendChild(td(rt.t, rt.c));
@@ -1422,7 +1426,7 @@ function renderScan(){
     const st = document.createElement("td");
     const pill = document.createElement("span");
     pill.className = "pill " + (r.known ? "st-up" : "st-unknown");
-    pill.textContent = r.known ? "مراقَب" : "جديد";
+    pill.textContent = r.known ? "مراقَب" : "جديد غير مضاف";
     st.appendChild(pill);
     tr.appendChild(st);
     frag.appendChild(tr);
@@ -1437,13 +1441,14 @@ function renderScanState(j){
   const parts = [];
   if (j.running) parts.push("جارٍ الفحص… " + done + "/" + total + " (" + pct + "%)");
   else if (j.finished) parts.push("انتهى الفحص");
-  if (j.subnets && j.subnets.length) parts.push("الشبكات: " + j.subnets.map(x => x + ".0/24").join("، "));
+  if (j.subnets && j.subnets.length) parts.push("النطاقات: " + j.subnets.join("، "));
   if (j.alive) parts.push("استجاب: " + j.alive);
   $("scan-status").textContent = parts.join(" · ");
-  const news = state.scanResults.filter(r => !r.known).length;
-  $("scan-summary").textContent = state.scanResults.length
-    ? ("النتائج: " + state.scanResults.length + " جهاز ظاهر · جديد غير مراقَب: " + news)
-    : (j.running ? "جارٍ الفحص…" : "لم يبدأ الفحص بعد.");
+  const news = (state.scanResults || []).filter(r => !r.known).length;
+  const shown = (state.scanResults || []).length;
+  $("scan-summary").textContent = shown
+    ? ("النتائج: " + shown + " جهاز ظاهر · أجهزة مكتشفة غير مضافة: " + news + " — حدّد الأجهزة ثم اضغط «إضافة المحدد للمراقبة».")
+    : (j.running ? "جارٍ الفحص…" : "لم يبدأ الفحص بعد. أدخل نطاقاً مثل 172.25.10.0/24 من الإعدادات ثم ابدأ الفحص.");
   if (j.error) msg("scan-msg", j.error, "bad");
 }
 async function refreshScan(){
@@ -2397,6 +2402,7 @@ $("scan-start").addEventListener("click", startScan);
 $("scan-discover").addEventListener("click", discoverNow);
 $("scan-addsel").addEventListener("click", () => scanAdd(false));
 $("scan-addall").addEventListener("click", () => scanAdd(true));
+$("scan-new-only").addEventListener("change", () => renderScan());
 $("scan-close").addEventListener("click", () => { clearTimeout(state.scanTimer); $("network").close(); });
 $("scan-all").addEventListener("change", (e) => {
   for (const cb of document.querySelectorAll(".scan-check")) cb.checked = e.target.checked;

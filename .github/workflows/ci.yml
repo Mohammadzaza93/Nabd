@@ -144,6 +144,9 @@ jobs:
       - name: Maintenance one-off windows
         run: python tests/test_maintenance_windows.py
 
+      - name: Network scan targets
+        run: python -m pytest tests/test_scan_targets.py -q
+
       - name: Infrastructure route (blueprint)
         run: python tests/test_infra_api.py
 
