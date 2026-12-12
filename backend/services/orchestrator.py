@@ -175,7 +175,8 @@ def cycle(*, lock, devs, as_targets, ProbeScheduler, PingProbe, probe_timeout, w
 
 def monitor_loop(*, apply_maintenance_schedules, cycle_fn, bump_status, record_samples,
                  prune_events, prune_samples, dbm, log, hb_hour_get, lock, devs,
-                 smart_summary_text, fmt_dur, notify, last_cycle, interval_get):
+                 smart_summary_text, fmt_dur, notify, last_cycle, interval_get,
+                 security_check=None):
     DBM = dbm
     LOCK = lock
     DEVS = devs
@@ -183,6 +184,7 @@ def monitor_loop(*, apply_maintenance_schedules, cycle_fn, bump_status, record_s
     last_hb = None
     last_prune = None
     last_ext_sync = 0.0
+    last_security = 0.0
     while True:
         started = time.time()
         try:
@@ -194,6 +196,12 @@ def monitor_loop(*, apply_maintenance_schedules, cycle_fn, bump_status, record_s
             bump_status()
         except Exception as e:
             log(f"خطأ في دورة الفحص: {e}")
+        if security_check and (time.time() - last_security >= 60):
+            last_security = time.time()
+            try:
+                security_check()
+            except Exception as e:
+                log(f"خطأ في الفحص الأمني: {e}")
         LAST_CYCLE["at"] = time.time()
         LAST_CYCLE["duration"] = round(LAST_CYCLE["at"] - started, 2)
         try:
