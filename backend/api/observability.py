@@ -454,5 +454,9 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
     def index():
         return Response(page(), mimetype="text/html")
 
+    @bp.route("/noc")
+    def noc():
+        return Response(page(), mimetype="text/html")
+
     app.register_blueprint(bp)
     return bp
