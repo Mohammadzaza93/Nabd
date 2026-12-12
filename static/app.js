@@ -2063,6 +2063,10 @@ function openDetail(name){
   const pbody=$("pathdiag-body"); if(pbody){ pbody.replaceChildren(); const tr=document.createElement('tr'); const td=document.createElement('td'); td.colSpan=9; td.className='hint'; td.textContent='لم يبدأ الفحص بعد.'; tr.appendChild(td); pbody.appendChild(tr);} 
   const pmsg=$("pathdiag-msg"); if(pmsg){ pmsg.hidden=true; pmsg.textContent=''; pmsg.className='msg'; }
   const psub=$("pathdiag-sub"); if(psub) psub.textContent='—';
+  const vb=$("voice-box"); if(vb) vb.hidden=true;
+  const vm=$("voice-msg"); if(vm){vm.hidden=true;vm.textContent='';vm.className='msg';}
+  const vg=$("voice-grid"); if(vg) vg.replaceChildren();
+  const vs=$("voice-sub"); if(vs) vs.textContent='—';
   $("dettitle").textContent = "تفاصيل: " + d.name;
   const dl = $("det-body");
   dl.replaceChildren();
@@ -2442,6 +2446,65 @@ function openAssetCard(name){
   $("asset-dlg").showModal();
 }
 
+function voiceRatingLabel(r){
+  return ({excellent:'ممتاز',good:'جيد',fair:'مقبول',poor:'ضعيف',bad:'سيئ',unknown:'غير معروف'})[r] || r || '—';
+}
+function voiceClassForMos(mos){
+  const v = Number(mos); if (!Number.isFinite(v)) return '';
+  if (v >= 4.0) return 'voice-good'; if (v >= 3.1) return 'voice-warn'; return 'voice-bad';
+}
+function voiceClassForLoss(loss){
+  const v = Number(loss); if (!Number.isFinite(v)) return '';
+  if (v <= 1) return 'voice-good'; if (v <= 5) return 'voice-warn'; return 'voice-bad';
+}
+function voiceClassForJitter(j){
+  const v = Number(j); if (!Number.isFinite(v)) return '';
+  if (v <= 20) return 'voice-good'; if (v <= 50) return 'voice-warn'; return 'voice-bad';
+}
+function renderVoiceQuality(j){
+  const box=$("voice-box"), sub=$("voice-sub"), msg=$("voice-msg"), grid=$("voice-grid");
+  if (!box||!grid) return;
+  box.hidden=false;
+  if (sub) sub.textContent = `الهدف: ${j.ip || j.target || state.detailName || '—'} — عينات: ${j.samples ?? j.received ?? 0}/${j.sent ?? 0}`;
+  if (msg){
+    if (j.error){ msg.hidden=false; msg.className='msg bad'; msg.textContent=j.error; }
+    else { msg.hidden=false; msg.className='msg ' + (Number(j.mos)>=3.6 ? 'ok' : (Number(j.mos)>=3.1 ? '' : 'bad'));
+      msg.textContent = `MOS ${j.mos ?? '—'} (${voiceRatingLabel(j.rating)}) — فقدان ${j.loss_pct ?? 0}% — Jitter ${j.jitter_ms ?? '—'} ms`; }
+  }
+  grid.replaceChildren();
+  const metrics = [
+    ['MOS', (j.mos ?? '—'), voiceClassForMos(j.mos)],
+    ['التقييم', voiceRatingLabel(j.rating), voiceClassForMos(j.mos)],
+    ['Jitter', (j.jitter_ms==null?'—':j.jitter_ms+' ms'), voiceClassForJitter(j.jitter_ms)],
+    ['Loss', (j.loss_pct==null?'—':j.loss_pct+'%'), voiceClassForLoss(j.loss_pct)],
+    ['Avg RTT', (j.avg_ms==null?'—':j.avg_ms+' ms'), ''],
+    ['Min / Max', ((j.min_ms==null?'—':j.min_ms) + ' / ' + (j.max_ms==null?'—':j.max_ms) + ' ms'), ''],
+  ];
+  for (const [k,v,cls] of metrics){
+    const m=document.createElement('div'); m.className='voice-metric';
+    const kk=document.createElement('div'); kk.className='k'; kk.textContent=k;
+    const vv=document.createElement('div'); vv.className='v '+(cls||''); vv.textContent=String(v);
+    m.append(kk,vv); grid.appendChild(m);
+  }
+}
+async function runVoiceQualityProbe(){
+  const name = state.detailName;
+  if (!name) return;
+  const btn=$('tool-voice'); if(btn) btn.disabled=true;
+  const box=$('voice-box'); if(box) box.hidden=false;
+  const sub=$('voice-sub'); if(sub) sub.textContent='جارٍ إرسال burst probe (30 حزمة)...';
+  const msg=$('voice-msg'); if(msg){ msg.hidden=false; msg.className='msg'; msg.textContent='جارٍ قياس jitter/loss/MOS...'; }
+  const grid=$('voice-grid'); if(grid) grid.replaceChildren();
+  try {
+    const j = await postJSON('/api/tools/voice-quality', {name, count:30});
+    renderVoiceQuality(j);
+  } catch(e){
+    if(msg){ msg.hidden=false; msg.className='msg bad'; msg.textContent=e.message || 'تعذر فحص جودة الاتصال'; }
+  } finally {
+    if(btn) btn.disabled=false;
+  }
+}
+
 async function runWakeOnLan(){
   const name = state.detailName;
   if (!name) return;
@@ -2661,6 +2724,7 @@ $("scan-all").addEventListener("change", (e) => {
 $("det-check").addEventListener("click", checkPorts);
 if ($("tool-trace")) $("tool-trace").addEventListener("click", runTraceroute);
 if ($("tool-pathdiag")) $("tool-pathdiag").addEventListener("click", runPathDiag);
+if ($("tool-voice")) $("tool-voice").addEventListener("click", runVoiceQualityProbe);
 if ($("tool-wol")) $("tool-wol").addEventListener("click", runWakeOnLan);
 if ($("note-add")) $("note-add").addEventListener("click", addDeviceNote);
 const noteInput=$("note-text"); if(noteInput) noteInput.addEventListener("keydown",(e)=>{ if(e.key==='Enter'){ e.preventDefault(); addDeviceNote(); }});
@@ -2685,6 +2749,9 @@ $("detail").addEventListener("close", () => {
   const pb = $("pathdiag-box"); if (pb) pb.hidden = true;
   const pm = $("pathdiag-msg"); if (pm){ pm.hidden = true; pm.textContent=''; pm.className='msg'; }
   const nm = $("note-msg"); if (nm){ nm.hidden=true; nm.textContent=''; nm.className='msg'; }
+  const vb=$("voice-box"); if(vb) vb.hidden=true;
+  const vm=$("voice-msg"); if(vm){vm.hidden=true;vm.textContent='';vm.className='msg';}
+  const vg=$("voice-grid"); if(vg) vg.replaceChildren();
   const ni = $("note-text"); if (ni) ni.value='';
   state.detailName = null;
   state.detailSnmp = null;

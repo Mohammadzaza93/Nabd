@@ -631,3 +631,11 @@ td.fresh{color:var(--tx);font-weight:600}
   #asset-dlg[open], #asset-dlg[open] *{visibility:visible !important}
   #asset-dlg[open]{position:fixed;inset:0;background:#fff}
 }
+
+
+/* voice quality */
+.voice-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:8px}
+.voice-metric{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--panel,#fff)}
+.voice-metric .k{font-size:12px;color:var(--muted)}
+.voice-metric .v{font-size:20px;font-weight:800;margin-top:4px}
+.voice-good{color:var(--ok)} .voice-warn{color:var(--warn)} .voice-bad{color:var(--bad)}
