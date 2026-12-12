@@ -262,6 +262,24 @@ def _normalize_config(cfg):
         "default": str(cmds.get("default") or ""),
     }
 
+    em = cfg.get("expiry_monitor") or {}
+    cfg["expiry_monitor"] = em
+    em["enabled"] = bool(em.get("enabled", False))
+    em["interval_hours"] = _as_int(em.get("interval_hours", 12), 12, 1)
+    em["warn_days"] = [int(x) for x in (em.get("warn_days") or [30, 7]) if str(x).strip().isdigit()][:5] or [30, 7]
+    targets = em.get("targets") or []
+    clean = []
+    for t in targets:
+        if isinstance(t, str):
+            t = {"name": t, "url": t}
+        name = str((t or {}).get("name") or (t or {}).get("url") or (t or {}).get("domain") or "").strip()
+        url = str((t or {}).get("url") or "").strip()
+        domain = str((t or {}).get("domain") or "").strip()
+        if name and (url or domain):
+            clean.append({"name": name[:120], "url": url[:500], "domain": domain[:253]})
+    em["targets"] = clean[:50]
+    em["timeout"] = _as_int(em.get("timeout", 10), 10, 2)
+
     met = cfg.get("metrics") or {}
     cfg["metrics"] = met
     met["enabled"] = bool(met.get("enabled", True))

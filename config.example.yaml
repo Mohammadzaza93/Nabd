@@ -180,6 +180,18 @@ config_backup:
     ubiquiti: "cat /tmp/system.cfg"
     default: ""
 
+# فحص انتهاء شهادات SSL والنطاقات (اختياري)
+expiry_monitor:
+  enabled: false
+  interval_hours: 12
+  warn_days: [30, 7]
+  timeout: 10
+  targets: []
+  # مثال:
+  # targets:
+  #   - {name: "بوابة الشركة", url: "https://example.com"}
+  #   - {name: "Domain", domain: "example.com"}
+
 # قاعدة البيانات والنسخ الاحتياطي المحلي (مجاني بالكامل)
 database:
   driver: sqlite   # sqlite (بلا تثبيت) أو postgres (مجاني مفتوح المصدر)
