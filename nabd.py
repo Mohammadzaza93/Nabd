@@ -102,6 +102,7 @@ IS_WIN = platform.system() == "Windows"
 DB = os.path.join(BASE, "nabd.db")
 CONFIG_PATH = os.path.join(BASE, "config.yaml")
 DEVICES_PATH = os.path.join(BASE, "devices.csv")
+SECURITY_STATE = {"last": 0.0, "conflicts": {}, "new_macs": {}, "findings": []}
 
 
 def _fail(msg):
@@ -337,6 +338,8 @@ def _init_state():
                                 enabled=METRICS_ROLLUP_ON)
     LAST_SAMPLE = 0.0
     MAINT_LOCK = RUNTIME.maintenance_lock
+    global SECURITY_STATE
+    SECURITY_STATE = {"last": 0.0, "conflicts": {}, "new_macs": {}, "findings": []}
     _sync_runtime_scalars()
 
     # خدمة الإشعارات: منطق النقل في backend/services/notifications.py،
@@ -385,6 +388,7 @@ def _init_state():
         as_int=_as_int,
         as_range=_as_range,
         dev_limit=_dev_limit,
+        security_findings=lambda: list(SECURITY_STATE.get("findings") or []),
     )
     active_alerts = ALERT_SERVICE.active_alerts
 
@@ -1429,7 +1433,8 @@ def monitor_loop():
         prune_events=prune_events, prune_samples=prune_samples, dbm=DBM, log=log,
         hb_hour_get=lambda: HB_HOUR, lock=LOCK, devs=DEVS,
         smart_summary_text=smart_summary_text, fmt_dur=fmt_dur, notify=notify,
-        last_cycle=LAST_CYCLE, interval_get=lambda: RUNTIME.get_interval())
+        last_cycle=LAST_CYCLE, interval_get=lambda: RUNTIME.get_interval(),
+        security_check=check_network_security)
 
 
 # ---------------------------------------------------------------- SNMP (extracted)
@@ -2227,6 +2232,163 @@ def routeros_wifi_sync():
     arp = {mac: (info or {}).get("ip") for mac, info in (names or {}).items()}
     track_wifi(ap, wifi, arp, time.time())
     return len(wifi)
+
+
+def _mac_norm(value):
+    return str(value or "").strip().lower().replace("-", ":")
+
+
+def _in_sensitive_subnet(ip, subnets):
+    try:
+        addr = ipaddress.ip_address(str(ip or "").strip())
+    except ValueError:
+        return False
+    for raw in subnets or []:
+        try:
+            net = ipaddress.ip_network(str(raw).strip(), strict=False)
+        except ValueError:
+            continue
+        if addr in net:
+            return True
+    return False
+
+
+def security_findings():
+    now = time.time()
+    out = []
+    for item in (SECURITY_STATE.get("findings") or []):
+        it = dict(item)
+        it["duration"] = max(0, now - float(it.get("since") or now))
+        out.append(it)
+    return out
+
+
+def check_network_security(force=False):
+    """كشف تعارض IP وظهور MAC جديد في نطاق حساس (يعتمد على ARP/RouterOS عند توفره)."""
+    sec = (CFG.get("security") or {}) if isinstance(CFG, dict) else {}
+    if not sec.get("enabled", True):
+        SECURITY_STATE["findings"] = []
+        return []
+    now = time.time()
+    cooldown = _as_int(sec.get("cooldown_minutes", 30), 30, 1) * 60
+    if not force and now - float(SECURITY_STATE.get("last") or 0) < 60:
+        return security_findings()
+    SECURITY_STATE["last"] = now
+
+    observations = []  # (ip, mac, source)
+    # مصدر 1: RouterOS ARP/DHCP leases (أفضل مصدر)
+    if DISC_ON:
+        try:
+            import discover as _discover
+            data = _discover.fetch(DISC)
+            for row in (data or {}).get("arp", []):
+                ip = str(row.get("address") or row.get("ip") or "").strip()
+                mac = _mac_norm(row.get("mac-address") or row.get("mac"))
+                if valid_ip(ip) and mac:
+                    observations.append((ip, mac, "router-arp"))
+            for row in (data or {}).get("leases", []):
+                ip = str(row.get("address") or row.get("active-address") or "").strip()
+                mac = _mac_norm(row.get("mac-address") or row.get("mac"))
+                if valid_ip(ip) and mac:
+                    observations.append((ip, mac, "dhcp-lease"))
+        except Exception as e:
+            log(f"فحص أمني: تعذر قراءة ARP من الراوتر: {e}")
+
+    # مصدر 2: جدول ARP المحلي (على الأقل يعطي رؤية محلية)
+    try:
+        for ip, mac in (_arp_table() or {}).items():
+            mac = _mac_norm(mac)
+            if valid_ip(ip) and mac:
+                observations.append((ip, mac, "local-arp"))
+    except Exception:
+        pass
+
+    # MACs معروفة/مسموحة
+    known_macs = {_mac_norm(m) for m in (sec.get("ignore_macs") or []) if _mac_norm(m)}
+    try:
+        for r in db_exec("SELECT mac FROM known_macs WHERE known=1"):
+            if r and r[0]:
+                known_macs.add(_mac_norm(r[0]))
+    except Exception:
+        pass
+    try:
+        for r in db_exec("SELECT mac FROM wifi_clients"):
+            if r and r[0]:
+                known_macs.add(_mac_norm(r[0]))
+    except Exception:
+        pass
+    # أي MAC شوهد سابقاً في الأجهزة المكتشفة/الأرصدة؟ لا يوجد حقل mac في CSV حالياً.
+    # نعتبر أسماء الأجهزة المعروفة "مسموحة" حسب IP فقط أدناه.
+
+    with LOCK:
+        devs = [dict(d) for d in DEVS.values()]
+    known_ips = {d.get("ip") for d in devs if valid_ip(d.get("ip", ""))}
+    ip_to_name = {d.get("ip"): d.get("name") for d in devs if valid_ip(d.get("ip", ""))}
+
+    # تجميع IP -> MACs
+    ip_macs = {}
+    for ip, mac, _source in observations:
+        ip_macs.setdefault(ip, set()).add(mac)
+
+    findings = []
+    conflicts = SECURITY_STATE.setdefault("conflicts", {})
+    new_macs = SECURITY_STATE.setdefault("new_macs", {})
+    sensitive = sec.get("sensitive_subnets") or []
+
+    # تعارض IP: أكثر من MAC لنفس IP
+    if sec.get("alert_ip_conflict", True):
+        for ip, macs in sorted(ip_macs.items()):
+            if len(macs) < 2:
+                # إذا IP معروف لجهاز لكن MAC مختلف تماماً ولم نعرف MAC الجهاز، لا نحكم بتعارض
+                continue
+            key = "ip_conflict:" + ip
+            mac_list = ", ".join(sorted(macs))
+            first = conflicts.get(key, now)
+            conflicts[key] = first
+            msg = f"تعارض IP محتمل: {ip} يستخدم أكثر من MAC"
+            detail = f"MACs: {mac_list}" + (f" | الجهاز المعروف: {ip_to_name.get(ip)}" if ip_to_name.get(ip) else "")
+            findings.append({"key": key, "type": "ip_conflict", "severity": "critical",
+                             "name": ip_to_name.get(ip) or ip, "ip": ip,
+                             "group": "أمن الشبكة", "message": msg, "detail": detail,
+                             "since": first})
+            last_n = float(new_macs.get(key + ":notify") or 0)
+            if now - last_n >= cooldown:
+                notify(f"🛡️ {msg}\n{detail}", "security")
+                log_event(now, ip_to_name.get(ip) or ip, ip, "ip_conflict")
+                new_macs[key + ":notify"] = now
+
+    # MAC جديد في نطاق حساس
+    if sec.get("alert_new_mac", True) and sensitive:
+        for ip, mac, source in observations:
+            if not _in_sensitive_subnet(ip, sensitive):
+                continue
+            if mac in known_macs:
+                continue
+            # إذا IP نفسه جهاز معروف بالمراقبة، تجاهل (قد يكون MAC غير معروف لدينا لكن الجهاز مسجل)
+            if ip in known_ips:
+                continue
+            key = "new_mac:" + mac
+            first = new_macs.get(key, now)
+            new_macs[key] = first
+            findings.append({"key": key, "type": "new_mac", "severity": "warning",
+                             "name": ip, "ip": ip, "group": "أمن الشبكة",
+                             "message": f"جهاز/عنوان MAC جديد في نطاق حساس: {ip}",
+                             "detail": f"MAC: {mac} | المصدر: {source} | النطاق حساس",
+                             "since": first})
+            last_n = float(new_macs.get(key + ":notify") or 0)
+            if now - last_n >= cooldown:
+                notify(f"🛡️ جهاز جديد غير معروف في نطاق حساس\nIP: {ip}\nMAC: {mac}\nالمصدر: {source}", "security")
+                log_event(now, ip, ip, "new_mac")
+                new_macs[key + ":notify"] = now
+
+    # تنظيف حالات لم تعد موجودة
+    active_keys = {f["key"] for f in findings}
+    for k in list(conflicts.keys()):
+        if k not in active_keys:
+            conflicts.pop(k, None)
+
+    SECURITY_STATE["findings"] = findings
+    return findings
 
 
 def discover_loop():

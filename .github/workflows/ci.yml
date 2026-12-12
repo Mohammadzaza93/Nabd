@@ -156,6 +156,9 @@ jobs:
       - name: Root cause alert suppression
         run: python -m pytest tests/test_root_cause.py -q
 
+      - name: Security IP/MAC detection
+        run: python -m pytest tests/test_security_scan.py -q
+
       - name: Database routes (blueprint)
         run: python tests/test_db_api.py
 

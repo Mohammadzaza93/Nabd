@@ -201,6 +201,15 @@ def _normalize_config(cfg):
     rb_ssh["timeout"] = _as_range(rb_ssh.get("timeout", 6.0), 6.0, 1, 60)
     rb_ssh["strict_host_key"] = bool(rb_ssh.get("strict_host_key", False))
 
+    sec = cfg.get("security") or {}
+    cfg["security"] = sec
+    sec["enabled"] = bool(sec.get("enabled", True))
+    sec["sensitive_subnets"] = [str(x).strip() for x in (sec.get("sensitive_subnets") or []) if str(x).strip()]
+    sec["ignore_macs"] = [str(x).strip().lower() for x in (sec.get("ignore_macs") or []) if str(x).strip()]
+    sec["alert_new_mac"] = bool(sec.get("alert_new_mac", True))
+    sec["alert_ip_conflict"] = bool(sec.get("alert_ip_conflict", True))
+    sec["cooldown_minutes"] = _as_int(sec.get("cooldown_minutes", 30), 30, 1)
+
     met = cfg.get("metrics") or {}
     cfg["metrics"] = met
     met["enabled"] = bool(met.get("enabled", True))

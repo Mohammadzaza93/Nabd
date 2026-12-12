@@ -26,6 +26,7 @@ class AlertService:
         as_int,
         as_range,
         dev_limit,
+        security_findings=None,
     ):
         self._db_exec = db_exec
         self._devices_snapshot = devices_snapshot
@@ -36,6 +37,7 @@ class AlertService:
         self._as_int = as_int
         self._as_range = as_range
         self._dev_limit = dev_limit
+        self._security_findings = security_findings
 
     def active_alerts(self):
         """يجمع المشاكل الحالية من ping وSNMP في قائمة مركز التنبيهات."""
@@ -218,6 +220,22 @@ class AlertService:
                     "custom_sensor", "مستشعر مخصص: " + str(r.get("name")),
                     st.get("at") or now,
                     f"القيمة: {shown} | الحالة: {r.get('state')}")
+
+        # تنبيهات أمنية (تعارض IP / أجهزة جديدة في نطاق حساس)
+        sec = []
+        try:
+            if callable(self._security_findings):
+                sec = self._security_findings() or []
+        except Exception:
+            sec = []
+        for f in sec:
+            key = str(f.get("key") or "")
+            name = str(f.get("name") or f.get("ip") or "security")
+            ip = str(f.get("ip") or "-")
+            dev = {"name": name, "ip": ip, "group": f.get("group") or "أمن الشبكة"}
+            add(key, dev, f.get("severity") or "warning", f.get("type") or "security",
+                str(f.get("message") or "تنبيه أمني"), f.get("since") or now,
+                str(f.get("detail") or ""))
 
         order = {"critical": 0, "warning": 1, "info": 2}
         alerts.sort(key=lambda a: (order.get(a["severity"], 9), -a["duration"], a["name"]))
