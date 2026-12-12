@@ -30,7 +30,8 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
              get_workers, get_snmp_on, get_dash_pw, get_ping_tracker, page,
              service_quality_get=None,
              get_publisher=None, get_basic_auth_enabled=None, get_tls_active=None,
-             get_mfa_secret=None, mfa_secret_from_env=None):
+             get_mfa_secret=None, mfa_secret_from_env=None,
+             get_report_branding=None):
     """سجّل مسارات observability ويعيد الـ Blueprint.
 
     التبعيات المستقرة (LOCK, DEVS, NET, ...) تُحقن بأسمائها الأصلية، والمتغيّرة
@@ -298,6 +299,9 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
             s = rep.get("summary") or {}
             rows = rep.get("devices") or []
             top = rep.get("top_down") or []
+            branding = (get_report_branding() if callable(get_report_branding) else {}) or {}
+            org_name = str(branding.get("org_name") or "نبض").strip() or "نبض"
+            logo_url = str(branding.get("logo_url") or "").strip()
             def esc(v):
                 return str(v if v is not None else "—").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             def pct(v): return "—" if v is None else f"{v}%"
@@ -314,8 +318,9 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
                 top_tr.append("<tr>" + "".join(f"<td>{esc(x)}</td>" for x in [
                     d.get("name"), d.get("group"), d.get("outages"), sec(d.get("downtime")),
                     sec(d.get("mttr")), pct(d.get("pct"))]) + "</tr>")
+            logo_html = f'<img src="{esc(logo_url)}" alt="logo" style="height:52px;max-width:180px;object-fit:contain">' if logo_url else ''
             html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8>
-<title>تقرير SLA - نبض</title>
+<title>تقرير SLA - {esc(org_name)}</title>
 <style>
 body{{font-family:Tahoma,Arial,sans-serif;margin:24px;color:#111;background:#fff}}
 h1{{margin:0 0 6px;font-size:22px}} .mut{{color:#555;font-size:13px;margin-bottom:16px}}
@@ -327,11 +332,12 @@ th,td{{border:1px solid #d6dce5;padding:6px 8px;text-align:right;white-space:now
 th{{background:#f3f6fa}} tr:nth-child(even){{background:#fafbfd}}
 @media print{{.no-print{{display:none}} body{{margin:10mm}}}}
 .bar{{margin:10px 0}}
+.brand{{display:flex;align-items:center;gap:14px;margin-bottom:8px}}
 button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff;cursor:pointer}}
 </style></head><body>
 <div class="no-print bar"><button onclick="window.print()">حفظ كـ PDF / طباعة</button></div>
-<h1>تقرير توفر الخدمة (SLA) — نبض</h1>
-<div class=mut>المدة: {esc(rng)} · تم الإنشاء: {esc(now)} · الفترة: {esc(datetime.fromtimestamp(rep.get('since',0)).strftime('%Y-%m-%d %H:%M'))} → {esc(datetime.fromtimestamp(rep.get('until',0)).strftime('%Y-%m-%d %H:%M'))}</div>
+<div class="brand">{logo_html}<div><h1>تقرير توفر الخدمة (SLA) — {esc(org_name)}</h1>
+<div class=mut>المدة: {esc(rng)} · تم الإنشاء: {esc(now)} · الفترة: {esc(datetime.fromtimestamp(rep.get('since',0)).strftime('%Y-%m-%d %H:%M'))} → {esc(datetime.fromtimestamp(rep.get('until',0)).strftime('%Y-%m-%d %H:%M'))}</div></div></div>
 <div class=cards>
   <div class=card>الأجهزة<b>{esc(s.get('devices',0))}</b></div>
   <div class=card>المراقَبة<b>{esc(s.get('monitored',0))}</b></div>

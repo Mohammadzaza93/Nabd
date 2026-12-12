@@ -206,6 +206,11 @@ passive_monitoring:
     port: 1620   # استخدم 162 إذا كانت الصلاحيات تسمح
   alert_keywords: ["link down", "link up", "login failed", "failure", "critical", "error"]
 
+# تقارير الإدارة
+reports:
+  org_name: ""    # اسم المؤسسة الذي يظهر في تقرير SLA/PDF
+  logo_url: ""    # رابط/مسار شعار (اختياري) يظهر في التقرير
+
 # قاعدة البيانات والنسخ الاحتياطي المحلي (مجاني بالكامل)
 database:
   driver: sqlite   # sqlite (بلا تثبيت) أو postgres (مجاني مفتوح المصدر)

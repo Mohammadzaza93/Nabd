@@ -296,6 +296,11 @@ def _normalize_config(cfg):
     traps["port"] = _as_int(traps.get("port", 1620), 1620, 1)
     pm["alert_keywords"] = [str(x).strip().lower() for x in (pm.get("alert_keywords") or ["link down", "link up", "login failed", "failure", "critical", "error"]) if str(x).strip()][:30]
 
+    rep = cfg.get("reports") or {}
+    cfg["reports"] = rep
+    rep["org_name"] = str(rep.get("org_name") or "").strip()[:120]
+    rep["logo_url"] = str(rep.get("logo_url") or "").strip()[:500]
+
     met = cfg.get("metrics") or {}
     cfg["metrics"] = met
     met["enabled"] = bool(met.get("enabled", True))
