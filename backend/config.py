@@ -301,6 +301,14 @@ def _normalize_config(cfg):
     rep["org_name"] = str(rep.get("org_name") or "").strip()[:120]
     rep["logo_url"] = str(rep.get("logo_url") or "").strip()[:500]
 
+    agents = cfg.get("agents") or {}
+    cfg["agents"] = agents
+    agents["enabled"] = bool(agents.get("enabled", False))
+    tokens = agents.get("tokens") or []
+    if isinstance(tokens, str):
+        tokens = [tokens]
+    agents["tokens"] = [str(t).strip() for t in tokens if str(t).strip()][:50]
+
     met = cfg.get("metrics") or {}
     cfg["metrics"] = met
     met["enabled"] = bool(met.get("enabled", True))

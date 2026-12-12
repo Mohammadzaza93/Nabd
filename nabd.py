@@ -1811,6 +1811,82 @@ def domain_only_marker(t):
 
 
 
+AGENT_STATE = {"agents": {}, "last": None}
+
+
+def _agent_token_ok(req):
+    cfg = (CFG.get('agents') or {}) if isinstance(CFG, dict) else {}
+    tokens = [str(t).strip() for t in (cfg.get('tokens') or []) if str(t).strip()]
+    if not tokens:
+        return False
+    authz = req.headers.get('Authorization', '')
+    cand = ''
+    if authz.lower().startswith('bearer '):
+        cand = authz.split(' ', 1)[1].strip()
+    if not cand:
+        cand = str(req.headers.get('X-Nabd-Agent-Token') or '').strip()
+    return cand in tokens
+
+
+def agents_status():
+    cfg = (CFG.get('agents') or {}) if isinstance(CFG, dict) else {}
+    return {"ok": True, "enabled": bool(cfg.get('enabled')), "agents": AGENT_STATE.get('agents', {}), "last": AGENT_STATE.get('last')}
+
+
+def agent_ingest(req, data):
+    cfg = (CFG.get('agents') or {}) if isinstance(CFG, dict) else {}
+    if not cfg.get('enabled'):
+        return {"ok": False, "error": "agents disabled"}, 403
+    if not _agent_token_ok(req):
+        return {"ok": False, "error": "unauthorized"}, 401
+    agent_name = str(data.get('agent') or req.headers.get('X-Nabd-Agent-Name') or 'agent').strip()[:80] or 'agent'
+    items = data.get('devices') or data.get('results') or []
+    if not isinstance(items, list):
+        return {"ok": False, "error": "devices must be a list"}, 400
+    now = time.time()
+    updated = 0
+    unknown = []
+    with LOCK:
+        by_ip = {str(d.get('ip') or '').strip(): d for d in DEVS.values()}
+        for it in items[:2000]:
+            if not isinstance(it, dict):
+                continue
+            name = str(it.get('name') or '').strip()
+            ip = str(it.get('ip') or '').strip()
+            dev = DEVS.get(name) if name and name in DEVS else by_ip.get(ip)
+            if not dev:
+                unknown.append(name or ip)
+                continue
+            up = bool(it.get('up')) if 'up' in it else str(it.get('status') or '').lower() in ('up', 'ok', 'online')
+            rtt = it.get('rtt_ms')
+            try:
+                rtt = float(rtt) if rtt is not None else None
+            except Exception:
+                rtt = None
+            dev['raw'] = 'up' if up else 'down'
+            dev['eff'] = 'up' if up else 'down'
+            dev['rtt'] = rtt
+            dev['last_seen'] = now
+            dev['agent'] = agent_name
+            if up:
+                dev['last_ok'] = now
+            else:
+                dev['last_fail'] = now
+            updated += 1
+    AGENT_STATE.setdefault('agents', {})[agent_name] = {
+        'last_seen': now,
+        'updated': updated,
+        'unknown': len(unknown),
+        'remote_addr': req.remote_addr,
+    }
+    AGENT_STATE['last'] = now
+    try:
+        bump_status()
+    except Exception:
+        pass
+    return {"ok": True, "agent": agent_name, "updated": updated, "unknown": unknown[:20]}
+
+
 def topology_discover():
     try:
         from backend.services import topology as _topology_svc
@@ -2335,7 +2411,8 @@ def _auth():
     g.role = auth.ADMIN
     if request.endpoint in ("observability.healthz", "observability.favicon",
                             "pwa.manifest", "pwa.service_worker",
-                            "pwa.icon", "pwa.icon_maskable"):
+                            "pwa.icon", "pwa.icon_maskable",
+                            "agents_ingest.api_agent_ingest"):
         return None
     if not _trusted_request_host():
         return Response("اسم المضيف غير مسموح به", 421)
@@ -2559,6 +2636,9 @@ def _register_nabd_blueprints(app, runtime=None):
 
     from backend.api.topology import register as register_topology
     register_topology(app, guard=_write_guard, discover=topology_discover, apply_links=topology_apply_links, status_get=topology_status)
+
+    from backend.api.agents import register as register_agents
+    register_agents(app, ingest=agent_ingest, status_get=agents_status)
 
     from backend.api.devices import register as register_devices
     register_devices(app, db_exec=db_exec, add_device=add_device,

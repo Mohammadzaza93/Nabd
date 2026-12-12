@@ -211,6 +211,11 @@ reports:
   org_name: ""    # اسم المؤسسة الذي يظهر في تقرير SLA/PDF
   logo_url: ""    # رابط/مسار شعار (اختياري) يظهر في التقرير
 
+# وكلاء الفحص الموزعين (Remote Agents) - اختياري
+agents:
+  enabled: false
+  tokens: []      # مثال: ["secret-branch-1"] (رمز لكل وكيل/فرع)
+
 # قاعدة البيانات والنسخ الاحتياطي المحلي (مجاني بالكامل)
 database:
   driver: sqlite   # sqlite (بلا تثبيت) أو postgres (مجاني مفتوح المصدر)
