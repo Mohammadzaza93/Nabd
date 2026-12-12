@@ -492,6 +492,16 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div id="cfgbk-list" class="alerts"></div>
 
     <div class="viewhead" style="margin-top:12px">
+      <h3 style="margin:0">انتهاء SSL/النطاقات</h3>
+      <span class="hint">يفحص شهادات HTTPS وتواريخ انتهاء النطاقات ويُنذر قبل الانتهاء</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn mini" id="expiry-run">فحص الآن</button>
+      <button type="button" class="btn ghost mini" id="expiry-refresh">تحديث</button>
+    </div>
+    <div id="expiry-msg" class="msg" hidden></div>
+    <div id="expiry-list" class="alerts"></div>
+
+    <div class="viewhead" style="margin-top:12px">
       <h3 style="margin:0">الإعدادات</h3>
       <span class="hint" id="db-dir-hint"></span>
       <span class="spacer"></span>

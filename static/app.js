@@ -124,7 +124,7 @@ function setView(v){
   else if (v === "events"){ if (!state.history) loadHistory(); else renderHistory(); }
   else if (v === "audit"){ if (!state.audit) loadAudit(); else renderAudit(); }
   else if (v === "health"){ loadHealth(); }
-  else if (v === "db"){ if (!state.db) loadDb(); else { renderDb(); loadConfigBackups(); } }
+  else if (v === "db"){ if (!state.db) loadDb(); else { renderDb(); loadConfigBackups(); loadExpiryStatus(); } }
   else if (v === "map") renderMap();
   else if (v === "incidents") loadIncidents();
   else if (v === "clients") loadClients();
@@ -952,6 +952,7 @@ async function loadDb(){
     state.dbAt = Date.now();
     renderDb();
     loadConfigBackups();
+    loadExpiryStatus();
   } catch(e){ msg("db-msg", "تعذر جلب معلومات قاعدة البيانات: " + e.message, "err"); }
 }
 function renderDb(){
@@ -2562,7 +2563,32 @@ async function loadConfigBackups(){
     }
   }catch(e){ box.replaceChildren(mk('div','msg bad','تعذر تحميل نسخ الإعدادات')); }
 }
-$("db-refresh").addEventListener("click", ()=>{ loadDb(); loadConfigBackups(); });
+
+async function loadExpiryStatus(){
+  const box=$("expiry-list"); if(!box) return;
+  try{
+    const j=await fetch('/api/expiry/status',{cache:'no-store'}).then(r=>r.json());
+    box.replaceChildren();
+    const items=(j.items)||[];
+    if(!items.length){ box.appendChild(mk('div','hint','لا توجد أهداف لفحص SSL/النطاق. أضف expiry_monitor.targets في الإعدادات.')); return; }
+    for(const it of items){
+      const days = it.ssl_days_left ?? it.domain_days_left;
+      const warn = (typeof days === 'number' && days <= 7) ? 'critical' : (typeof days === 'number' && days <= 30 ? 'warning' : 'info');
+      const card=mk('div','alert ' + (warn==='critical'?'danger':warn));
+      card.appendChild(mk('span','sev ' + (warn==='critical'?'danger':warn), warn==='critical'?'حرج':(warn==='warning'?'تحذير':'OK')));
+      const body=mk('div','msg');
+      body.appendChild(mk('b','', it.name || it.host || '-'));
+      const parts=[];
+      if(it.ssl_days_left!=null) parts.push('SSL: '+Math.round(it.ssl_days_left)+' يوم' + (it.ssl_expires?(' ('+it.ssl_expires+')'):''));
+      if(it.domain_days_left!=null) parts.push('Domain: '+Math.round(it.domain_days_left)+' يوم' + (it.domain_expires?(' ('+it.domain_expires+')'):''));
+      if(it.ssl_error) parts.push('SSL خطأ: '+it.ssl_error);
+      if(it.domain_error) parts.push('WHOIS: '+it.domain_error);
+      body.appendChild(mk('div','meta', parts.join(' · ') || 'لا توجد بيانات بعد'));
+      card.appendChild(body); box.appendChild(card);
+    }
+  }catch(e){ box.replaceChildren(mk('div','msg bad','تعذر تحميل حالة SSL/النطاقات')); }
+}
+$("db-refresh").addEventListener("click", ()=>{ loadDb(); loadConfigBackups(); loadExpiryStatus(); });
 $("db-backup-now").addEventListener("click", dbBackupNow);
 if ($("cfgbk-run")) $("cfgbk-run").addEventListener("click", async()=>{
   msg("cfgbk-msg","جارٍ نسخ إعدادات الأجهزة...","");
@@ -2574,6 +2600,12 @@ if ($("cfgbk-run")) $("cfgbk-run").addEventListener("click", async()=>{
   }catch(e){ msg("cfgbk-msg", e.message, "err"); }
 });
 if ($("cfgbk-refresh")) $("cfgbk-refresh").addEventListener("click", loadConfigBackups);
+if ($("expiry-run")) $("expiry-run").addEventListener("click", async()=>{
+  msg("expiry-msg","جارٍ فحص الشهادات/النطاقات...","");
+  try{ await postJSON("/api/expiry/run", {}); msg("expiry-msg","تم الفحص.","ok"); loadExpiryStatus(); }
+  catch(e){ msg("expiry-msg", e.message, "err"); }
+});
+if ($("expiry-refresh")) $("expiry-refresh").addEventListener("click", loadExpiryStatus);
 $("db-restore-test").addEventListener("click", async () => {
   msg("db-msg", "جارٍ اختبار الاستعادة…", "");
   try {
