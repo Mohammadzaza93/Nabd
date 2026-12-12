@@ -2893,6 +2893,179 @@ def _snmp_trap_listener():
                 pass
 
 
+TG_CMD_OFFSET = 0
+TG_CMD_LOCK = threading.Lock()
+
+
+def _tg_api(method, payload=None, timeout=20):
+    token = str((CFG.get('telegram') or {}).get('token') or '').strip()
+    if not token:
+        return None
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{token}/{method}", data=payload or {}, timeout=timeout)
+        return r.json()
+    except Exception:
+        return None
+
+
+def _tg_send_chat(chat_id, text):
+    return _tg_api('sendMessage', {
+        'chat_id': str(chat_id),
+        'text': str(text)[:3900],
+        'disable_web_page_preview': 'true'
+    }, timeout=15)
+
+
+def _parse_duration_seconds(token, default=3600):
+    t = str(token or '').strip().lower()
+    if not t:
+        return default
+    try:
+        if t.endswith('h'):
+            return max(60, int(float(t[:-1]) * 3600))
+        if t.endswith('m'):
+            return max(60, int(float(t[:-1]) * 60))
+        if t.endswith('d'):
+            return max(60, int(float(t[:-1]) * 86400))
+        return max(60, int(float(t)) * 60)
+    except Exception:
+        return default
+
+
+def _find_device_by_name_or_ip(q):
+    q = str(q or '').strip().lower()
+    if not q:
+        return None
+    with LOCK:
+        for d in DEVS.values():
+            if str(d.get('name') or '').strip().lower() == q or str(d.get('ip') or '').strip().lower() == q:
+                return dict(d)
+        for d in DEVS.values():
+            if q in str(d.get('name') or '').strip().lower():
+                return dict(d)
+    return None
+
+
+def _handle_tg_command(chat_id, text):
+    parts = str(text or '').strip().split()
+    if not parts:
+        return
+    cmd = parts[0].split('@')[0].lower()
+    args = parts[1:]
+    if cmd in ('/start', '/help'):
+        _tg_send_chat(chat_id,
+            "أوامر نبض:\n/status — ملخص الحالة\n/ping <name|ip> — فحص جهاز الآن\n/mute <name|ip> <1h|30m> — صيانة مؤقتة\n/unmute <name|ip> — إلغاء الصيانة")
+        return
+    if cmd == '/status':
+        with LOCK:
+            devs = [dict(d) for d in DEVS.values()]
+        up = sum(1 for d in devs if d.get('eff') == 'up')
+        down = [d for d in devs if d.get('eff') in ('down', 'unreachable')]
+        total = len(devs)
+        avail = (up / total * 100.0) if total else 0.0
+        lines = [f"📊 حالة نبض: {up}/{total} متاح ({avail:.1f}%)", f"المتوقف/غير متاح: {len(down)}"]
+        for d in down[:10]:
+            lines.append(f"- {d.get('name')} ({d.get('ip')})")
+        if len(down) > 10:
+            lines.append(f"... و {len(down)-10} آخرين")
+        _tg_send_chat(chat_id, "\n".join(lines))
+        return
+    if cmd == '/ping':
+        if not args:
+            _tg_send_chat(chat_id, "الاستخدام: /ping <name|ip>")
+            return
+        target = ' '.join(args).strip()
+        d = _find_device_by_name_or_ip(target)
+        ip = d.get('ip') if d else target
+        name = d.get('name') if d else target
+        try:
+            up, rtt_ms, loss, _minr, _maxr, _avg, _jitter = ping(ip)
+        except Exception:
+            up, rtt_ms, loss = False, None, 100
+        if not up:
+            _tg_send_chat(chat_id, f"❌ {name} ({ip}) لا يستجيب (loss={loss}%)")
+        else:
+            _tg_send_chat(chat_id, f"✅ {name} ({ip}) يعمل — {float(rtt_ms or 0):.0f} ms (loss={loss}%)")
+        return
+    if cmd in ('/mute', '/maintenance'):
+        if not args:
+            _tg_send_chat(chat_id, "الاستخدام: /mute <name|ip> <1h|30m|2d>")
+            return
+        dur_tok = args[-1] if len(args) > 1 else '1h'
+        name_q = ' '.join(args[:-1]).strip() if len(args) > 1 else args[0]
+        d = _find_device_by_name_or_ip(name_q)
+        if not d:
+            d = _find_device_by_name_or_ip(' '.join(args))
+            dur_tok = '1h'
+        if not d:
+            _tg_send_chat(chat_id, "لم أجد الجهاز. استخدم الاسم أو IP.")
+            return
+        secs = _parse_duration_seconds(dur_tok, 3600)
+        until = time.time() + secs
+        with LOCK:
+            dev = DEVS.get(d['name'])
+            if dev:
+                dev['maint_until'] = until
+        try:
+            db_exec("INSERT INTO maintenance_windows(name,ip,starts_at,ends_at,reason,created_at) VALUES(?,?,?,?,?,?)",
+                    (d['name'], d.get('ip', ''), time.time(), until, 'telegram mute', time.time()))
+        except Exception:
+            pass
+        try:
+            DBM.upsert('maintenance', {'name': d['name'], 'until': until}, conflict='name')
+        except Exception:
+            pass
+        _tg_send_chat(chat_id, f"🔕 تم وضع {d['name']} في صيانة لمدة {int(secs/60)} دقيقة.")
+        return
+    if cmd == '/unmute':
+        if not args:
+            _tg_send_chat(chat_id, "الاستخدام: /unmute <name|ip>")
+            return
+        d = _find_device_by_name_or_ip(' '.join(args))
+        if not d:
+            _tg_send_chat(chat_id, "لم أجد الجهاز.")
+            return
+        with LOCK:
+            dev = DEVS.get(d['name'])
+            if dev:
+                dev['maint_until'] = 0
+        try:
+            db_exec("DELETE FROM maintenance WHERE name=?", (d['name'],))
+        except Exception:
+            pass
+        _tg_send_chat(chat_id, f"🔔 تم إلغاء صيانة {d['name']}.")
+        return
+
+
+def tg_command_loop():
+    global TG_CMD_OFFSET
+    if not (CFG.get('telegram') or {}).get('token'):
+        return
+    allowed = {str(c).strip() for c in (CFG.get('telegram') or {}).get('chat_ids') or [] if str(c).strip()}
+    log('Telegram command loop جاهز')
+    while True:
+        try:
+            token = str((CFG.get('telegram') or {}).get('token') or '').strip()
+            if not token:
+                time.sleep(10); continue
+            r = requests.get(f"https://api.telegram.org/bot{token}/getUpdates",
+                             params={'timeout': 20, 'offset': TG_CMD_OFFSET + 1}, timeout=30)
+            data = r.json() if r.ok else {}
+            for upd in (data.get('result') or []):
+                TG_CMD_OFFSET = max(TG_CMD_OFFSET, int(upd.get('update_id') or 0))
+                msg = upd.get('message') or upd.get('edited_message') or {}
+                text = str(msg.get('text') or '').strip()
+                chat = (msg.get('chat') or {})
+                chat_id = str(chat.get('id') or '').strip()
+                if not text.startswith('/') or not chat_id:
+                    continue
+                if allowed and chat_id not in allowed:
+                    continue
+                _handle_tg_command(chat_id, text)
+        except Exception:
+            time.sleep(5)
+
+
 def start_passive_monitoring():
     pm = (CFG.get('passive_monitoring') or {}) if isinstance(CFG, dict) else {}
     if not pm.get('enabled'):
@@ -4302,6 +4475,7 @@ def main():
     threading.Thread(target=discover_loop, daemon=True, name="discover").start()
     threading.Thread(target=scan_loop, daemon=True, name="scan").start()
     threading.Thread(target=snmp_loop, daemon=True, name="snmp").start()
+    threading.Thread(target=tg_command_loop, daemon=True, name="telegram-commands").start()
     try:
         start_passive_monitoring()
     except Exception as e:
