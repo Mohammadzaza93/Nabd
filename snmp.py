@@ -240,6 +240,7 @@ class SNMPClient:
         self._req_id = 0
         self._lock = threading.Lock()
         self._sock = None
+        self._sock_family = None
 
     # ------------------------------------------------------------- الإرسال
     def _inc_id(self):
@@ -283,13 +284,23 @@ class SNMPClient:
         msg = _tlv(0x30, _enc_int(self.version) + _enc_octets(self.community) + pdu)
         return req_id, msg
 
-    def _socket(self):
-        if self._sock is None:
-            family = socket.AF_INET6 if ":" in self.host else socket.AF_INET
+    def _socket_for_family(self, family):
+        sock = self._sock
+        if sock is None or getattr(self, '_sock_family', None) != family:
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
             sock = socket.socket(family, socket.SOCK_DGRAM)
             sock.settimeout(self.timeout)
             self._sock = sock
+            self._sock_family = family
         return self._sock
+
+    def _socket(self):
+        family = socket.AF_INET6 if ":" in self.host else socket.AF_INET
+        return self._socket_for_family(family)
 
     def close(self):
         if self._sock is not None:
@@ -297,20 +308,34 @@ class SNMPClient:
                 self._sock.close()
             finally:
                 self._sock = None
+                self._sock_family = None
 
-    def _recv_response(self, req_id):
+    def _resolve_target(self):
+        # Resolve once and use the same address for send/receive validation.
+        infos = socket.getaddrinfo(self.host, self.port, socket.AF_UNSPEC, socket.SOCK_DGRAM)
+        if not infos:
+            raise SNMPError(f"تعذر حل عنوان SNMP: {self.host}")
+        family, _stype, _proto, _canon, sockaddr = infos[0]
+        ip = str(sockaddr[0])
+        port = int(sockaddr[1])
+        return family, ip, port
+
+    def _recv_response(self, req_id, expected_ip=None, expected_port=None):
         sock = self._socket()
         expected_ips = set()
-        try:
-            for info in socket.getaddrinfo(self.host, self.port, socket.AF_UNSPEC, socket.SOCK_DGRAM):
-                ip = (info[4] or [None])[0]
-                if ip:
-                    expected_ips.add(str(ip))
-        except Exception:
-            pass
-        # Fallback: allow literal host match
-        if not expected_ips:
-            expected_ips.add(str(self.host))
+        if expected_ip:
+            expected_ips.add(str(expected_ip))
+        else:
+            try:
+                for info in socket.getaddrinfo(self.host, self.port, socket.AF_UNSPEC, socket.SOCK_DGRAM):
+                    ip = (info[4] or [None])[0]
+                    if ip:
+                        expected_ips.add(str(ip))
+            except Exception:
+                pass
+            if not expected_ips:
+                expected_ips.add(str(self.host))
+        exp_port = int(expected_port if expected_port is not None else self.port)
         while True:
             data, addr = sock.recvfrom(65535)
             try:
@@ -320,7 +345,7 @@ class SNMPClient:
                 continue
             if expected_ips and src_ip not in expected_ips:
                 continue
-            if src_port != int(self.port):
+            if src_port != exp_port:
                 continue
             tag, msg, _ = _parse_tlv(data, 0)
             if tag != 0x30:
@@ -353,8 +378,10 @@ class SNMPClient:
         last_error = None
         for _attempt in range(self.retries + 1):
             try:
-                self._socket().sendto(packet, (self.host, self.port))
-                err, vbs = self._recv_response(req_id)
+                family, target_ip, target_port = self._resolve_target()
+                sock = self._socket_for_family(family)
+                sock.sendto(packet, (target_ip, target_port))
+                err, vbs = self._recv_response(req_id, expected_ip=target_ip, expected_port=target_port)
             except socket.timeout:
                 last_error = SNMPTimeout(
                     f"لا استجابة SNMP من {self.host}:{self.port}")
