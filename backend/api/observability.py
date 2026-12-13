@@ -440,12 +440,23 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
             return f'<span style="display:inline-block;padding:4px 10px;border-radius:999px;background:{color}22;color:{color};font-weight:700">{label}</span>'
         rows = []
         for sv in p["services"]:
-            rows.append(f"<tr><td style='padding:12px 10px;border-bottom:1px solid #263041'>{sv['label']}</td><td style='padding:12px 10px;border-bottom:1px solid #263041'>{pill(sv['state'])}</td><td style='padding:12px 10px;border-bottom:1px solid #263041'>{sv['up']}/{sv['total']} متاح</td></tr>")
+            rows.append(f"<tr><td style='padding:13px 10px;border-bottom:1px solid #243247'>{sv['label']}</td><td style='padding:13px 10px;border-bottom:1px solid #243247'>{pill(sv['state'])}</td><td style='padding:13px 10px;border-bottom:1px solid #243247;color:#9aacbf'>{sv['up']}/{sv['total']} متاح</td></tr>")
         html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content=30><title>حالة الخدمة - نبض</title>
-<style>body{{margin:0;background:#0f1722;color:#e7eef7;font-family:Tahoma,Arial,sans-serif}}.wrap{{max-width:900px;margin:40px auto;padding:0 16px}}.card{{background:#151d2a;border:1px solid #263041;border-radius:16px;padding:20px}}table{{width:100%;border-collapse:collapse;margin-top:14px}}.mut{{color:#9fb0c5}}h1{{margin:0 0 8px;font-size:28px}}</style></head>
-<body><div class=wrap><div class=card><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><div><h1>حالة الخدمات</h1><div class=mut>صفحة عامة مبسطة — بدون تفاصيل حساسة</div></div><div>{pill(p['overall'])}</div></div>
-<table><thead><tr><th style='text-align:right;padding:10px;color:#9fb0c5'>الخدمة</th><th style='text-align:right;padding:10px;color:#9fb0c5'>الحالة</th><th style='text-align:right;padding:10px;color:#9fb0c5'>الملخص</th></tr></thead><tbody>{''.join(rows) or '<tr><td colspan=3 class=mut style="padding:14px">لا توجد بيانات</td></tr>'}</tbody></table>
-<div class=mut style="margin-top:14px">آخر تحديث: {time.strftime('%Y-%m-%d %H:%M:%S')}</div></div></div></body></html>"""
+<style>
+body{{margin:0;min-height:100vh;background:radial-gradient(ellipse 60% 45% at 15% 0%,rgba(74,141,247,.16),transparent 60%),linear-gradient(180deg,#0a1018,#101925);color:#edf3fb;font-family:system-ui,"Segoe UI",Tahoma,Arial,sans-serif}}
+.wrap{{max-width:940px;margin:42px auto;padding:0 18px}}
+.card{{background:#141d2a;border:1px solid #2a3a52;border-radius:22px;padding:26px;box-shadow:0 20px 50px rgba(0,0,0,.25)}}
+.head{{display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:18px}}
+.brand{{display:flex;align-items:center;gap:12px}}
+.logo{{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,#4a8df7,#7c6cff);color:#fff;font-weight:800}}
+table{{width:100%;border-collapse:collapse;margin-top:8px}}
+th{{text-align:right;padding:12px 10px;color:#9aacbf;font-size:12px;border-bottom:1px solid #2a3a52}}
+.mut{{color:#9aacbf}} h1{{margin:0 0 4px;font-size:30px}} .sub{{color:#9aacbf;font-size:13px}}
+.foot{{margin-top:16px;color:#9aacbf;font-size:12px}}
+</style></head>
+<body><div class=wrap><div class=card><div class=head><div class=brand><div class=logo>ن</div><div><h1>حالة الخدمات</h1><div class=sub>صفحة عامة مبسطة — بدون تفاصيل حساسة</div></div></div><div>{pill(p['overall'])}</div></div>
+<table><thead><tr><th>الخدمة</th><th>الحالة</th><th>الملخص</th></tr></thead><tbody>{''.join(rows) or '<tr><td colspan=3 class=mut style="padding:14px">لا توجد بيانات</td></tr>'}</tbody></table>
+<div class=foot>آخر تحديث: {time.strftime('%Y-%m-%d %H:%M:%S')} · يتم التحديث تلقائيًا</div></div></div></body></html>"""
         return Response(html, mimetype="text/html; charset=utf-8")
 
     @bp.route("/healthz")
