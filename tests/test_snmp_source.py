@@ -127,3 +127,70 @@ def test_recv_response_parses_real_packet_and_filters_source(monkeypatch):
     assert vbs[0][0] == '1.3.6.1.2.1.1.1.0'
     assert vbs[0][1] == 'sysname'
     assert sock.packets == []
+
+
+def _parse_request_req_id(data):
+    tag, msg, _ = snmp._parse_tlv(data, 0)
+    assert tag == 0x30
+    pos = 0
+    _t, _v, pos = snmp._parse_tlv(msg, pos)   # version
+    _t, _v, pos = snmp._parse_tlv(msg, pos)   # community
+    ptag, pdu, _ = snmp._parse_tlv(msg, pos)
+    assert ptag in (snmp.PDU_GET, snmp.PDU_GETNEXT)
+    p = 0
+    _t, rid_raw, p = snmp._parse_tlv(pdu, p)
+    return snmp._decode_int(rid_raw)
+
+
+def test_snmp_udp_loopback_end_to_end():
+    """Real UDP socket pair: send a GET, parse the REAL response packet."""
+    import threading
+
+    server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    server.bind(('127.0.0.1', 0))
+    server.settimeout(5.0)
+    port = server.getsockname()[1]
+    errors = []
+
+    def responder():
+        try:
+            data, addr = server.recvfrom(65535)
+            req_id = _parse_request_req_id(data)
+            varbind = snmp._tlv(
+                0x30,
+                snmp._enc_oid('1.3.6.1.2.1.1.1.0') + snmp._enc_octets('loopback-router'),
+            )
+            pdu = snmp._tlv(
+                snmp.PDU_RESPONSE,
+                snmp._enc_int(req_id) + snmp._enc_int(0) + snmp._enc_int(0)
+                + snmp._tlv(0x30, varbind),
+            )
+            resp = snmp._tlv(0x30, snmp._enc_int(1) + snmp._enc_octets('public') + pdu)
+            server.sendto(resp, addr)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    thread = threading.Thread(target=responder, daemon=True)
+    thread.start()
+    client = snmp.SNMPClient('127.0.0.1', community='public', port=port,
+                             timeout=2.0, retries=0)
+    try:
+        values = client.get(['1.3.6.1.2.1.1.1.0'])
+    finally:
+        client.close()
+        thread.join(timeout=5.0)
+        server.close()
+    assert not errors, errors
+    assert values.get('1.3.6.1.2.1.1.1.0') == 'loopback-router'
+
+
+def test_require_v3_policy_refuses_v2c_downgrade():
+    import pytest
+
+    with pytest.raises(snmp.SNMPAuthError):
+        snmp.SNMPClient('127.0.0.1', 'public', require_v3=True)
+    # v3 explicitly permitted would not be constructed by this class; policy passes.
+    assert snmp.enforce_version_policy(require_v3=True, version=3) is True
+    with pytest.raises(snmp.SNMPAuthError):
+        snmp.enforce_version_policy(require_v3=False, version=1, allow_v2c=False)
+

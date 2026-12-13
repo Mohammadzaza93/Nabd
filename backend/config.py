@@ -151,6 +151,8 @@ def _normalize_config(cfg):
     cfg["snmp"] = snmp
     snmp["enabled"] = bool(snmp.get("enabled", True))
     snmp["community"] = str(snmp.get("community") or "public").strip() or "public"
+    snmp["require_v3"] = bool(snmp.get("require_v3", False))
+    snmp["allow_v2c_fallback"] = bool(snmp.get("allow_v2c_fallback", True))
     snmp["port"] = _as_int(snmp.get("port", 161), 161, 1)
     snmp["timeout"] = _as_range(snmp.get("timeout", 1.5), 1.5, 0.2, 15)
     snmp["retries"] = _as_int(snmp.get("retries", 1), 1, 0)
@@ -277,6 +279,9 @@ def _normalize_config(cfg):
     ssh["password"] = str(ssh.get("password") or "")
     ssh["port"] = _as_int(ssh.get("port", 22), 22, 1)
     ssh["timeout"] = _as_int(ssh.get("timeout", 15), 15, 3)
+    ssh["strict_host_key"] = bool(ssh.get("strict_host_key", True))
+    ssh["known_hosts"] = str(ssh.get("known_hosts") or "").strip()[:500]
+    ssh["allow_insecure_host_key"] = bool(ssh.get("allow_insecure_host_key", False))
     cmds = cb.get("commands") or {}
     cb["commands"] = {
         "mikrotik": str(cmds.get("mikrotik") or "/export show-sensitive"),
@@ -366,6 +371,9 @@ def _normalize_config(cfg):
     ar["dry_run"] = bool(ar.get("dry_run", False))
     ar["strict_host_key"] = bool(ar.get("strict_host_key", True))
     ar["allow_insecure_host_key"] = bool(ar.get("allow_insecure_host_key", False))
+    ar["allow_unverified_poe_port"] = bool(ar.get("allow_unverified_poe_port", False))
+    ar["live_poe_inventory"] = bool(ar.get("live_poe_inventory", False))
+    ar["lock_ttl_seconds"] = _as_int(ar.get("lock_ttl_seconds", 600), 600, 30)
     ar["known_hosts"] = str(ar.get("known_hosts") or "").strip()[:500]
     allowed_actions = ar.get("allowed_actions") or ["webhook", "reboot", "poe_cycle"]
     if isinstance(allowed_actions, list):
@@ -382,6 +390,7 @@ def _normalize_config(cfg):
         "timeout": _as_int(ssh.get("timeout", 15), 15, 3),
         "strict_host_key": bool(ssh.get("strict_host_key", ar["strict_host_key"])),
         "known_hosts": str(ssh.get("known_hosts") or ar["known_hosts"] or "").strip()[:500],
+        "allow_insecure_host_key": bool(ssh.get("allow_insecure_host_key", ar["allow_insecure_host_key"])),
     }
     rules = ar.get("rules") or []
     clean_rules = []

@@ -220,6 +220,8 @@ def reboot_options(cfg):
                       or str(ssh.get("command") or "reboot")).strip()
     ssh["timeout"] = _to_float(ssh.get("timeout", 6.0), 6.0, 1.0)
     ssh["strict_host_key"] = _truthy(ssh.get("strict_host_key"), True)
+    ssh["known_hosts"] = str(ssh.get("known_hosts") or "").strip()
+    ssh["allow_insecure_host_key"] = _truthy(ssh.get("allow_insecure_host_key"), False)
 
     return {
         "enabled": _truthy(env.get("NABD_REBOOT_ENABLED"), _truthy(raw.get("enabled"))),
@@ -314,12 +316,16 @@ def perform_reboot(device, method, opts, snmp_client_cls=None):
         import paramiko
     except ImportError:
         raise ToolError("مكتبة paramiko غير مثبتة على الخادم") from None
+    from backend.services.ssh_policy import (
+        SSHPolicyError, configure_paramiko, resolve_policy,
+    )
     client = paramiko.SSHClient()
     try:
-        client.load_system_host_keys()
-        policy = (paramiko.RejectPolicy() if ssh["strict_host_key"]
-                  else paramiko.AutoAddPolicy())
-        client.set_missing_host_key_policy(policy)
+        policy = resolve_policy(ssh)
+        try:
+            configure_paramiko(client, policy, paramiko, load_system=True)
+        except SSHPolicyError as e:
+            raise ToolError("سياسة SSH غير آمنة: " + str(e)[:180]) from e
         client.connect(
             target, port=ssh["port"], username=ssh["user"],
             password=ssh["password"], timeout=ssh["timeout"],

@@ -191,7 +191,10 @@ def register(app, *, DEVS, LOCK, RUNTIME, SYS_OIDS, SAMPLE_RANGES, db_exec, log,
             return jsonify({"ok": False, "error": "عنوان IP غير صالح"}), 400
         started = time.time()
         try:
-            client = SNMPClient(ip, community, port=port, timeout=timeout, retries=retries)
+            _snmp_cfg = get_snmp() or {}
+            client = SNMPClient(ip, community, port=port, timeout=timeout, retries=retries,
+                                require_v3=bool(_snmp_cfg.get("require_v3", False)),
+                                allow_v2c=bool(_snmp_cfg.get("allow_v2c_fallback", True)))
             vals = client.get(list(SYS_OIDS.values()))
             descr = vals.get(SYS_OIDS["descr"])
             obj = vals.get(SYS_OIDS["objectid"])

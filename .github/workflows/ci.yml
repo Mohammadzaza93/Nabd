@@ -183,6 +183,33 @@ jobs:
       - name: Remote agents security test
         run: python -m pytest tests/test_agents_security.py -q
 
+      - name: Remediation lock / idempotency test
+        run: python -m pytest tests/test_remediation_lock.py -q
+
+      - name: Audit outbox durability test
+        run: python -m pytest tests/test_audit_outbox.py -q
+
+      - name: PoE inventory verification test
+        run: python -m pytest tests/test_poe_inventory.py -q
+
+      - name: SSH host-key policy test
+        run: python -m pytest tests/test_ssh_policy.py -q
+
+      - name: Authorization matrix test
+        run: python -m pytest tests/test_authz_matrix.py -q
+
+      - name: SAST (bandit — high severity)
+        continue-on-error: true
+        run: |
+          python -m pip install bandit
+          bandit -q -ll -r backend snmp.py snmpv3.py nabd.py
+
+      - name: Dependency audit (pip-audit)
+        continue-on-error: true
+        run: |
+          python -m pip install pip-audit
+          pip-audit -r requirements.txt --progress-spinner off
+
       - name: Validate compose files
         run: |
           POSTGRES_PASSWORD=ci-test NABD_DASH_PASSWORD=ci-test docker compose config --quiet
