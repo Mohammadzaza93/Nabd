@@ -1,4 +1,4 @@
-
+﻿
 "use strict";
 const $ = (id) => document.getElementById(id);
 const LBL = {up:"يعمل", down:"متوقف", unreachable:"لا يمكن الوصول", unknown:"قيد الفحص"};
@@ -761,16 +761,240 @@ $("tb").addEventListener("click", (e) => {
   }
 });
 
+const KIND_OPTIONS = [
+  ["device", "جهاز عام"], ["router", "راوتر"], ["switch", "سويتش"],
+  ["ap", "نقطة وصول"], ["wifi", "واي فاي"], ["server", "سيرفر"],
+  ["camera", "كاميرا"], ["nvr", "NVR"], ["dvr", "DVR"],
+  ["printer", "طابعة"], ["pc", "كمبيوتر"], ["ups", "UPS"],
+  ["internet", "إنترنت"], ["isp", "مزود الخدمة"], ["mikrotik", "MikroTik"]
+];
+const GROUP_OPTIONS = ["عام", "السيرفرات", "الكاميرات", "السويتشات", "الراوتر",
+  "الطابعات", "الواي فاي", "أجهزة", "مكتشف"];
 function fillList(id, values){
   const el = $(id);
   el.replaceChildren();
   for (const v of values){
-    if (!v) continue;
+    const [value, label] = Array.isArray(v) ? v : [v, ""];
+    if (!value) continue;
     const o = document.createElement("option");
-    o.value = v;
+    o.value = value;
+    if (label) o.label = label;
     el.appendChild(o);
   }
 }
+
+/* ── قوائم منسدلة مصممة لحقلَي النوع والمجموعة ─────────────────────────── */
+const COMBO = {};
+
+function comboOptions(which){
+  const ds = (state.data && state.data.devices) || [];
+  if (which === "kind"){
+    const m = new Map(KIND_OPTIONS);
+    for (const d of ds) if (d.kind && !m.has(d.kind)) m.set(d.kind, d.kind);
+    return [...m].map(([value, label]) => ({value, label, code: value.toUpperCase()}));
+  }
+  const counts = new Map();
+  for (const d of ds){
+    const g = d.group || "عام";
+    counts.set(g, (counts.get(g) || 0) + 1);
+  }
+  const names = [...GROUP_OPTIONS];
+  for (const g of counts.keys()) if (!names.includes(g)) names.push(g);
+  return names.map(value => ({value, label: value, count: counts.get(value) || 0}));
+}
+
+function comboValue(which){
+  const st = COMBO[which];
+  if (!st) return "";
+  const raw = String(st.input.value || "").trim();
+  if (st.input.dataset.code) return st.input.dataset.code;
+  if (!raw) return "";
+  const hit = comboOptions(which).find(o => o.label === raw || o.value === raw);
+  return hit ? hit.value : raw;
+}
+
+function comboSet(which, raw){
+  const st = COMBO[which];
+  if (!st) return;
+  const code = String(raw || "").trim();
+  st.typed = false;
+  st.input.dataset.code = "";
+  if (!code){ st.input.value = ""; return; }
+  const hit = comboOptions(which).find(o => o.value === code);
+  st.input.value = hit ? hit.label : code;
+  if (which === "kind") st.input.dataset.code = hit ? hit.value : code;
+}
+
+function comboPlace(st){
+  const r = st.wrap.getBoundingClientRect();
+  const mh = st.menu.offsetHeight || 240;
+  const below = window.innerHeight - r.bottom - 10;
+  const top = (below >= mh || r.top < mh) ? (r.bottom + 6) : (r.top - mh - 6);
+  st.menu.style.left = r.left + "px";
+  st.menu.style.width = r.width + "px";
+  st.menu.style.top = Math.max(8, top) + "px";
+}
+
+function comboRender(which){
+  const st = COMBO[which];
+  const q = st.typed ? st.input.value.trim().toLowerCase() : "";
+  const current = comboValue(which);
+  const items = comboOptions(which).filter(o => !q ||
+    (o.label + " " + o.value + " " + (o.code || "")).toLowerCase().includes(q));
+  st.items = items;
+  st.active = -1;
+  const frag = document.createDocumentFragment();
+  items.forEach((o, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "combo-opt";
+    b.id = st.menu.id + "-opt-" + i;
+    b.dataset.value = o.value;
+    b.setAttribute("role", "option");
+    b.setAttribute("aria-selected", String(o.value === current));
+    if (which === "group"){
+      const dot = document.createElement("span");
+      dot.className = "combo-dot";
+      b.appendChild(dot);
+    } else {
+      const code = document.createElement("span");
+      code.className = "combo-code";
+      code.textContent = o.code || "—";
+      b.appendChild(code);
+    }
+    const label = document.createElement("span");
+    label.className = "combo-label";
+    label.textContent = o.label;
+    b.appendChild(label);
+    if (which === "group" && o.count){
+      const cnt = document.createElement("span");
+      cnt.className = "combo-count";
+      cnt.textContent = String(o.count);
+      cnt.title = o.count + " جهاز في هذه المجموعة";
+      b.appendChild(cnt);
+    }
+    const check = document.createElement("span");
+    check.className = "combo-check";
+    check.textContent = "✓";
+    b.appendChild(check);
+    frag.appendChild(b);
+  });
+  if (!items.length){
+    const hint = document.createElement("span");
+    hint.className = "combo-hint";
+    const typed = st.input.value.trim();
+    hint.textContent = typed ? "لا نتائج — ستُحفظ «" + typed + "» كما كتبت" : "لا توجد خيارات";
+    frag.appendChild(hint);
+  }
+  st.menu.replaceChildren(frag);
+}
+
+function comboClose(which){
+  const st = COMBO[which];
+  if (!st) return;
+  st.menu.hidden = true;
+  st.wrap.classList.remove("open");
+  st.input.setAttribute("aria-expanded", "false");
+  st.input.removeAttribute("aria-activedescendant");
+  st.active = -1;
+}
+
+function comboOpen(which){
+  const st = COMBO[which];
+  if (!st) return;
+  for (const k in COMBO) if (k !== which) comboClose(k);
+  comboRender(which);
+  st.menu.hidden = false;
+  st.wrap.classList.add("open");
+  st.input.setAttribute("aria-expanded", "true");
+  comboPlace(st);
+}
+
+function comboPick(which, value){
+  const st = COMBO[which];
+  if (!st) return;
+  const hit = comboOptions(which).find(o => o.value === value);
+  if (!hit) return;
+  st.typed = false;
+  st.input.value = hit.label;
+  st.input.dataset.code = which === "kind" ? hit.value : "";
+  comboClose(which);
+}
+
+function comboSetup(which, inputId, menuId){
+  const input = $(inputId);
+  const menu = $(menuId);
+  if (!input || !menu) return;
+  const wrap = input.closest(".combo");
+  const st = {input, menu, wrap, items: [], active: -1, typed: false};
+  COMBO[which] = st;
+
+  input.addEventListener("focus", () => comboOpen(which));
+  input.addEventListener("click", () => { if (st.menu.hidden) comboOpen(which); });
+  input.addEventListener("input", () => {
+    st.typed = true;
+    if (which === "kind") input.dataset.code = "";
+    comboOpen(which);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp"){
+      e.preventDefault();
+      if (st.menu.hidden) comboOpen(which);
+      if (!st.items.length) return;
+      const dir = e.key === "ArrowDown" ? 1 : -1;
+      st.active = st.active < 0 ? (dir > 0 ? 0 : st.items.length - 1)
+        : (st.active + dir + st.items.length) % st.items.length;
+      const opts = st.menu.querySelectorAll(".combo-opt");
+      opts.forEach((el, i) => el.classList.toggle("active", i === st.active));
+      const act = opts[st.active];
+      if (act){
+        input.setAttribute("aria-activedescendant", act.id);
+        act.scrollIntoView({block: "nearest"});
+      }
+      return;
+    }
+    if (e.key === "Escape"){
+      if (!st.menu.hidden){ e.preventDefault(); e.stopPropagation(); comboClose(which); }
+      return;
+    }
+    if (e.key === "Tab"){ comboClose(which); return; }
+    if (e.key === "Enter" && !st.menu.hidden){
+      const opts = st.menu.querySelectorAll(".combo-opt");
+      const act = st.active >= 0 ? opts[st.active] : null;
+      e.preventDefault();
+      if (act) comboPick(which, act.dataset.value);
+      else comboClose(which);
+    }
+  });
+  const caret = wrap.querySelector(".combo-caret");
+  if (caret) caret.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (st.menu.hidden) comboOpen(which); else comboClose(which);
+    input.focus();
+  });
+  menu.addEventListener("mousedown", (e) => e.preventDefault());
+  menu.addEventListener("click", (e) => {
+    const b = e.target.closest(".combo-opt");
+    if (b) comboPick(which, b.dataset.value);
+  });
+}
+
+comboSetup("kind", "f-kind", "menu-kind");
+comboSetup("group", "f-group", "menu-group");
+$("dlg").addEventListener("close", () => { comboClose("kind"); comboClose("group"); });
+document.addEventListener("pointerdown", (e) => {
+  for (const k in COMBO){
+    const st = COMBO[k];
+    if (!st.menu.hidden && !st.wrap.contains(e.target)) comboClose(k);
+  }
+});
+window.addEventListener("resize", () => {
+  for (const k in COMBO) if (!COMBO[k].menu.hidden) comboPlace(COMBO[k]);
+});
+document.addEventListener("scroll", () => {
+  for (const k in COMBO) if (!COMBO[k].menu.hidden) comboPlace(COMBO[k]);
+}, true);
 function setFormError(msg){
   const e = $("derr");
   if (msg){ e.hidden = false; e.textContent = msg; }
@@ -831,8 +1055,8 @@ function openForm(dev){
   $("dtitle").textContent = dev ? "تعديل جهاز" : "إضافة جهاز";
   $("f-name").value = dev ? dev.name : "";
   $("f-ip").value = dev ? dev.ip : "";
-  $("f-kind").value = dev ? (dev.kind || "device") : "device";
-  $("f-group").value = dev ? (dev.group || "") : "عام";
+  comboSet("kind", dev ? (dev.kind || "device") : "");
+  comboSet("group", dev ? (dev.group || "") : "");
   $("f-parent").value = dev ? (dev.parent || "") : "";
   $("f-parent-port").value = dev ? (dev.parent_port || "") : "";
   if ($("f-agent")) $("f-agent").value = dev ? (dev.agent || "") : "";
@@ -854,8 +1078,9 @@ function openForm(dev){
   renderSensorRows(lim.sensors || []);
   setFormError("");
   const ds = (state.data && state.data.devices) || [];
-  fillList("dl-groups", Array.from(new Set(ds.map(x => x.group).filter(Boolean))).sort());
   fillList("dl-parents", ds.map(x => x.name).filter(n => !dev || n !== dev.name).sort());
+  comboClose("kind");
+  comboClose("group");
   $("dlg").showModal();
   setTimeout(() => $("f-name").focus(), 30);
 }
@@ -864,8 +1089,8 @@ async function saveDevice(ev){
   const body = {
     name: $("f-name").value.trim(),
     ip: $("f-ip").value.trim(),
-    kind: $("f-kind").value.trim() || "device",
-    group: $("f-group").value.trim() || "عام",
+    kind: comboValue("kind") || "device",
+    group: comboValue("group") || "عام",
     parent: $("f-parent").value.trim(),
     parent_port: $("f-parent-port").value.trim(),
     agent: $("f-agent") ? $("f-agent").value.trim() : "",
@@ -1853,7 +2078,9 @@ function drawHistoryChart(points, defs, title){
   const legend = mk("div", "legend");
   for (const d of defs){
     const s = mk("span");
-    s.innerHTML = '<i style="background:' + d.color + '"></i>' + d.label;
+    const dot = mk("i");
+    dot.style.background = d.color;
+    s.append(dot, document.createTextNode(String(d.label == null ? "" : d.label)));
     legend.appendChild(s);
   }
   wrap.appendChild(legend);
@@ -3629,7 +3856,7 @@ function mapLayout(devs){
   const roots = devs.filter(d => !isChild.has(d.name)).map(d => d.name)
     .sort((a,b)=>((byName.get(a)?.group||"") .localeCompare((byName.get(b)?.group||""),"ar") || a.localeCompare(b,"ar")));
   const narrow = $("mapwrap").clientWidth < 700;
-  const nodeW = 150, nodeH = 44, gapX = 70, gapY = 16, padX = 50, padY = 40;
+  const nodeW = 168, nodeH = 50, gapX = 72, gapY = 18, padX = 50, padY = 40;
   const maxRows = narrow ? 10 : 14; // wrap a level into multiple columns when long
   const pos = {};
   const seen = new Set();
@@ -4270,7 +4497,9 @@ function renderMap(){
   });
   wrap.replaceChildren();
   if (!devs.length){
-    wrap.appendChild(mk("div", "hint", "لا توجد أجهزة مطابقة للفلاتر على الخريطة."));
+    const empty = mk("div", "hint", "لا توجد أجهزة مطابقة للفلاتر على الخريطة.");
+    empty.style.margin = "18px";
+    wrap.appendChild(empty);
     $("map-hint").textContent = "المعروض: 0 من " + all.length + " — غيّر الفلاتر لعرض الأجهزة.";
     return;
   }
@@ -4279,27 +4508,116 @@ function renderMap(){
   const W = L.W, H = L.H;
   const svg = svgNode("svg", {viewBox: "0 0 " + W + " " + H, role: "img",
     "aria-label": "خريطة الشبكة"});
+  const defs = svgNode("defs", {});
+  const pattern = svgNode("pattern", {id:"mapGrid", width:"36", height:"36", patternUnits:"userSpaceOnUse"});
+  pattern.appendChild(svgNode("path", {d:"M 36 0 L 0 0 0 36", fill:"none", stroke:"var(--line)", "stroke-width":"1", opacity:".55"}));
+  defs.appendChild(pattern);
+  const shadow = svgNode("filter", {id:"nodeShadow", x:"-10%", y:"-15%", width:"130%", height:"160%"});
+  shadow.appendChild(svgNode("feDropShadow", {dx:"0", dy:"5", stdDeviation:"5", "flood-color":"#000", "flood-opacity":".28"}));
+  defs.appendChild(shadow);
+  const glow = svgNode("filter", {id:"badGlow", x:"-20%", y:"-30%", width:"150%", height:"180%"});
+  glow.appendChild(svgNode("feDropShadow", {dx:"0", dy:"0", stdDeviation:"6", "flood-color":"#ff6b63", "flood-opacity":".35"}));
+  defs.appendChild(glow);
+  svg.appendChild(defs);
+  svg.appendChild(svgNode("rect", {x:"0", y:"0", width:W, height:H, fill:"transparent"}));
   const g = svgNode("g", {});
   svg.appendChild(g);
   if (!state.mapView) state.mapView = {x: 0, y: 0, k: 1};
   const view = state.mapView;
-  const applyView = () => g.setAttribute("transform",
-    "translate(" + view.x + " " + view.y + ") scale(" + view.k + ")");
+  const updateZoomLabel = () => { const zl = $("map-zoom-label"); if (zl) zl.textContent = Math.round(view.k * 100) + "%"; };
+  const applyView = () => { g.setAttribute("transform",
+    "translate(" + view.x + " " + view.y + ") scale(" + view.k + ")"); updateZoomLabel(); };
   applyView();
+  g.appendChild(svgNode("rect", {x:"0", y:"0", width:W, height:H, fill:"url(#mapGrid)", opacity:".55"}));
+
+  // مجموعات بصرية
+  const byGroup = new Map();
+  for (const d of devs){
+    const p = L.pos[d.name];
+    if (!p) continue;
+    const gname = d.group || "عام";
+    if (!byGroup.has(gname)) byGroup.set(gname, []);
+    byGroup.get(gname).push({d, p});
+  }
+  const gPalette = ["#5aa2ff","#3ecf72","#b18cff","#e8ad33","#ff8f6b","#4fd1c5","#f472b6","#94a3b8"];
+  const groupBoxes = new Map();
+  let gi = 0;
+  function groupBounds(items){
+    const pad = 18;
+    const xs = items.map(it => it.p.x), ys = items.map(it => it.p.y);
+    return {
+      x: Math.min(...xs) - L.nodeW/2 - pad,
+      y: Math.min(...ys) - L.nodeH/2 - pad - 18,
+      r: Math.max(...xs) + L.nodeW/2 + pad,
+      b: Math.max(...ys) + L.nodeH/2 + pad
+    };
+  }
+  function refreshGroupBox(gname){
+    const box = groupBoxes.get(gname);
+    if (!box) return;
+    const b = groupBounds(box.items);
+    box.rect.setAttribute("x", b.x);
+    box.rect.setAttribute("y", b.y);
+    box.rect.setAttribute("width", b.r - b.x);
+    box.rect.setAttribute("height", b.b - b.y);
+    box.label.setAttribute("x", b.r - 12);
+    box.label.setAttribute("y", b.y + 14);
+  }
+  for (const [gname, items] of byGroup){
+    if (!items.length) continue;
+    const b = groupBounds(items);
+    const gc = gPalette[gi % gPalette.length]; gi++;
+    const rect = svgNode("rect", {x:b.x, y:b.y, width:b.r-b.x, height:b.b-b.y,
+      rx:16, ry:16, fill:gc, "fill-opacity":".055", stroke:gc, "stroke-opacity":".24", "stroke-width":"1.2"});
+    g.appendChild(rect);
+    const label = svgNode("text", {x:b.r - 12, y:b.y + 14, fill:gc, "font-size":"11", "font-weight":"700",
+      "text-anchor":"end", opacity:".92"});
+    label.textContent = gname + " (" + items.length + ")";
+    g.appendChild(label);
+    groupBoxes.set(gname, {rect, label, items});
+  }
+
   for (const n of Object.keys(L.pos)){
     const d = devs.find(x => x.name === n);
     if (!d || !d.parent) continue;
     const pp = L.pos[d.parent], p = L.pos[n];
     if (!pp || !p) continue;
     const base = MAP_COLORS[d.eff] || "var(--off)";
-    // horizontal tree: connect right side of parent -> left side of child
+    const bad = d.eff === "down" || d.eff === "unreachable";
     const x1 = pp.x + L.nodeW / 2, y1 = pp.y, x2 = p.x - L.nodeW / 2, y2 = p.y;
     const mx = (x1 + x2) / 2;
-    g.appendChild(svgNode("path", {
-      d: "M " + x1 + " " + y1 + " C " + mx + " " + y1 + " " + mx + " " + y2 +
-         " " + x2 + " " + y2,
-      fill: "none", stroke: base, "stroke-opacity": ".38", "stroke-width": 1.5}));
+    const linkAttrs = {
+      d: "M " + x1 + " " + y1 + " C " + mx + " " + y1 + " " + mx + " " + y2 + " " + x2 + " " + y2,
+      fill: "none", stroke: base, "stroke-opacity": bad ? ".78" : ".34",
+      "stroke-width": bad ? 2.4 : 1.6, "stroke-linecap": "round"};
+    if (bad) linkAttrs.class = "map-link-bad";
+    g.appendChild(svgNode("path", linkAttrs));
+    g.appendChild(svgNode("circle", {cx: x2 - 2, cy: y2, r: bad ? 3 : 2.2, fill: base, opacity: bad ? ".9" : ".45"}));
   }
+
+  const KIND_ICON = {
+    router:"M2 8.5A2.5 2.5 0 0 1 4.5 6h7A2.5 2.5 0 0 1 14 8.5v.5H2zM3 10h10v2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zm2.2 1.2h.01M8 11.2h.01M10.5 11.2h.01M8 6V3M5.5 4.5 8 3l2.5 1.5",
+    switch:"M2 4h12v4H2zM2 9h12v4H2zM4.5 6h.01M7 6h.01M9.5 6h.01M4.5 11h.01M7 11h.01M9.5 11h.01",
+    server:"M2 3h12v4H2zM2 9h12v4H2zM5 5h.01M5 11h.01M8 5h3M8 11h3",
+    camera:"M2 5h8v6H2zM10 7l4-2v6l-4-2zM5 13v1M7 13v1",
+    dvr:"M2 4h12v7H2zM5 13h6M8 11v2M5 7h.01M7.5 7h.01",
+    nvr:"M2 4h12v7H2zM5 13h6M8 11v2M5 7h.01M7.5 7h.01M10 6.5l2 1-2 1z",
+    printer:"M4 3h8v3H4zM3 6h10v5H3zM5 9h6v4H5z",
+    pc:"M3 3h10v7H3zM7 10v2M5 13h6",
+    ap:"M8 12h.01M5.5 9.5a4 4 0 0 1 5 0M3.2 7.2a7 7 0 0 1 9.6 0M8 12V9",
+    wifi:"M8 12h.01M5.5 9.5a4 4 0 0 1 5 0M3.2 7.2a7 7 0 0 1 9.6 0M8 12V9",
+    internet:"M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM2 8h12M8 2c2 1.5 2 10.5 0 12M8 2C6 3.5 6 12.5 8 14",
+    isp:"M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM2 8h12M8 2c2 1.5 2 10.5 0 12M8 2C6 3.5 6 12.5 8 14",
+    ups:"M4 3h8v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM7 5l-1 3h2l-1 3M6 13v1M10 13v1",
+    device:"M3 4h10v6H3zM6 12h4M8 10v2"
+  };
+  function kindIcon(kind){
+    const k = String(kind || "").toLowerCase();
+    if (k === "mikrotik" || k === "routeros") return KIND_ICON.router;
+    if (k === "ubiquiti" || k === "ubnt" || k === "wireless") return KIND_ICON.ap;
+    return KIND_ICON[k] || KIND_ICON.device;
+  }
+
   for (const d of devs){
     const p = L.pos[d.name];
     if (!p) continue;
@@ -4310,20 +4628,40 @@ function renderMap(){
       transform: "translate(" + p.x + " " + p.y + ")"});
     const title = svgNode("title", {});
     title.textContent = d.name + " · " + (LBL[d.eff] || d.eff) +
-      (maint ? " · صيانة" : "") + " · " + d.ip;
+      (maint ? " · صيانة" : "") + " · " + d.ip + (d.group ? " · " + d.group : "");
     node.appendChild(title);
-    node.appendChild(svgNode("rect", {x: -half, y: -L.nodeH / 2, width: L.nodeW,
-      height: L.nodeH, rx: 10, ry: 10, fill: "var(--surface2)", stroke: color,
-      "stroke-opacity": ".9"}));
-    node.appendChild(svgNode("circle", {cx: -half + 14, cy: -7, r: 4.5, fill: color}));
-    const showLabels = (state.mapView ? state.mapView.k : 1) >= 0.65;
-    const showSub = (state.mapView ? state.mapView.k : 1) >= 0.9;
-    const t1 = svgNode("text", {x: -half + 26, y: showSub ? -2 : 3, fill: "var(--tx)", "font-size": 12});
-    t1.textContent = showLabels ? (d.name.length > 16 ? d.name.slice(0, 15) + "…" : d.name) : "";
-    const sub = (d.ip || "") + (d.group ? " · " + d.group : "");
-    const t2 = svgNode("text", {x: -half + 26, y: 14, fill: "var(--mut)", "font-size": 9.5});
-    t2.textContent = showSub ? (sub.length > 24 ? sub.slice(0, 23) + "…" : sub) : "";
+
+    const card = svgNode("rect", {x: -half, y: -L.nodeH / 2, width: L.nodeW,
+      height: L.nodeH, rx: 12, ry: 12, fill: "var(--surface2)", stroke: "var(--line2)",
+      "stroke-width": "1", class: "node-card", filter: (d.eff === "down" ? "url(#badGlow)" : "url(#nodeShadow)")});
+    node.appendChild(card);
+    node.appendChild(svgNode("rect", {x: half - 5, y: -L.nodeH / 2 + 5, width: 4,
+      height: L.nodeH - 10, rx: 2, fill: color, opacity: ".95", class: "node-accent"}));
+
+    const iconX = -half + 18, iconY = -1;
+    if (d.eff === "down" || d.eff === "unreachable"){
+      node.appendChild(svgNode("circle", {cx: iconX, cy: iconY, r: 10, fill: color, class: "node-pulse"}));
+    }
+    node.appendChild(svgNode("rect", {x: iconX - 12, y: iconY - 12, width: 24, height: 24, rx: 7,
+      fill: color, opacity: ".13"}));
+    node.appendChild(svgNode("rect", {x: iconX - 12, y: iconY - 12, width: 24, height: 24, rx: 7,
+      fill: "none", stroke: color, "stroke-opacity": ".28"}));
+    const icon = svgNode("g", {transform: "translate(" + (iconX - 8) + " " + (iconY - 8) + ")",
+      fill: "none", stroke: color, "stroke-width": "1.35", "stroke-linecap": "round", "stroke-linejoin": "round"});
+    icon.appendChild(svgNode("path", {d: kindIcon(d.kind)}));
+    node.appendChild(icon);
+    node.appendChild(svgNode("circle", {cx: half - 14, cy: -L.nodeH / 2 + 12, r: 3, fill: color}));
+
+    const showLabels = (state.mapView ? state.mapView.k : 1) >= 0.62;
+    const showSub = (state.mapView ? state.mapView.k : 1) >= 0.85;
+    const kind = ({router:"راوتر",switch:"سويتش",camera:"كاميرا",server:"سيرفر",printer:"طابعة",pc:"كمبيوتر",ap:"AP",wifi:"Wi-Fi",internet:"إنترنت",ups:"UPS",nvr:"NVR",dvr:"DVR"}[(d.kind||"").toLowerCase()] || "");
+    const t1 = svgNode("text", {x: -half + 38, y: showSub ? -3 : 3, fill: "var(--tx)", "font-size": "12", "font-weight": "700"});
+    t1.textContent = showLabels ? (d.name.length > 14 ? d.name.slice(0, 13) + "…" : d.name) : "";
+    const sub = (d.ip || "") + (kind ? " · " + kind : (d.group ? " · " + d.group : ""));
+    const t2 = svgNode("text", {x: -half + 38, y: 14, fill: "var(--mut)", "font-size": "9.5"});
+    t2.textContent = showSub ? (sub.length > 22 ? sub.slice(0, 21) + "…" : sub) : "";
     node.append(t1, t2);
+
     let dragging = false, moved = 0, startLocal = null, orig = null;
     node.addEventListener("pointerdown", (ev) => {
       ev.stopPropagation();
@@ -4343,6 +4681,7 @@ function renderMap(){
       p.y = orig.y + (cur.y - startLocal.y);
       moved = Math.max(moved, Math.abs(cur.x - startLocal.x) + Math.abs(cur.y - startLocal.y));
       node.setAttribute("transform", "translate(" + p.x + " " + p.y + ")");
+      refreshGroupBox(d.group || "عام");
     });
     const endDrag = () => {
       if (!dragging) return;
@@ -4362,6 +4701,7 @@ function renderMap(){
     node.addEventListener("pointercancel", endDrag);
     g.appendChild(node);
   }
+
   let panning = false, panStart = null, panView = null, panMoved = 0;
   svg.addEventListener("pointerdown", (ev) => {
     if (ev.button !== 0) return;
@@ -4400,6 +4740,36 @@ function renderMap(){
   wrap.appendChild(svg);
   const counts = {up: 0, down: 0, unreachable: 0, unknown: 0};
   for (const d of devs) counts[d.eff] = (counts[d.eff] || 0) + 1;
+  const statsEl = $("map-stats");
+  if (statsEl){
+    const items = [
+      ["all", "الكل", devs.length, "var(--info)"],
+      ["up", "يعمل", counts.up || 0, "var(--ok)"],
+      ["down", "متوقف", counts.down || 0, "var(--bad)"],
+      ["unreachable", "لا يصل", counts.unreachable || 0, "var(--warn)"],
+      ["unknown", "فحص", counts.unknown || 0, "var(--off)"]
+    ];
+    statsEl.replaceChildren(...items.map(([val, label, n, color]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "map-stat click" + ((state.mapStatus === val) ? " active" : "");
+      const dot = document.createElement("i");
+      dot.style.background = color;
+      const txt = document.createElement("span");
+      txt.textContent = label + " ";
+      const num = document.createElement("b");
+      num.textContent = String(n);
+      txt.appendChild(num);
+      b.append(dot, txt);
+      b.addEventListener("click", () => {
+        state.mapStatus = val;
+        const sel = $("map-status");
+        if (sel) sel.value = val;
+        renderMap();
+      });
+      return b;
+    }));
+  }
   $("map-hint").textContent = "المعروض: " + devs.length + " من " + all.length +
     " · يعمل: " + (counts.up || 0) + " · متوقف: " + (counts.down || 0) +
     " · لا يمكن الوصول: " + (counts.unreachable || 0) +
