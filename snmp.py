@@ -320,8 +320,8 @@ class SNMPClient:
         port = int(sockaddr[1])
         return family, ip, port
 
-    def _recv_response(self, req_id, expected_ip=None, expected_port=None):
-        sock = self._socket()
+    def _recv_response(self, req_id, expected_ip=None, expected_port=None, sock=None):
+        sock = sock or self._sock or self._socket()
         expected_ips = set()
         if expected_ip:
             expected_ips.add(str(expected_ip))
@@ -381,7 +381,7 @@ class SNMPClient:
                 family, target_ip, target_port = self._resolve_target()
                 sock = self._socket_for_family(family)
                 sock.sendto(packet, (target_ip, target_port))
-                err, vbs = self._recv_response(req_id, expected_ip=target_ip, expected_port=target_port)
+                err, vbs = self._recv_response(req_id, expected_ip=target_ip, expected_port=target_port, sock=sock)
             except socket.timeout:
                 last_error = SNMPTimeout(
                     f"لا استجابة SNMP من {self.host}:{self.port}")

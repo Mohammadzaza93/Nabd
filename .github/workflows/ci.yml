@@ -67,6 +67,9 @@ jobs:
       - name: SNMP OID decode test
         run: python -m pytest tests/test_snmp_oid.py -q
 
+      - name: SNMP source pinning test
+        run: python -m pytest tests/test_snmp_source.py -q
+
       - name: SNMP fuzz test
         run: python -m pytest tests/test_snmp_fuzz.py -q
 
