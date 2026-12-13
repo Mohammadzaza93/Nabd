@@ -14,15 +14,18 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import queue
 import re
 import smtplib
+import socket
 import ssl
 import time
 from collections import deque
 from email.message import EmailMessage
+from urllib.parse import urlsplit
 
 
 class NotificationService:
@@ -297,6 +300,28 @@ class NotificationService:
             else:
                 time.sleep(min(120, 15 * tries))
 
+    def _unsafe_webhook_url(self, url):
+        try:
+            p = urlsplit(url)
+        except Exception:
+            return "رابط Webhook غير صالح"
+        host = (p.hostname or "").strip().lower()
+        if not host:
+            return "رابط Webhook غير صالح"
+        if host == "localhost" or host.endswith(".local"):
+            return "رابط Webhook غير مسموح (وجهة داخلية/محلية)"
+        try:
+            port = p.port or (443 if p.scheme == "https" else 80)
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except Exception:
+            return "تعذر التحقق من وجهة Webhook"
+        for info in infos:
+            ip = ipaddress.ip_address(info[4][0])
+            if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                    or ip.is_multicast or ip.is_unspecified):
+                return "رابط Webhook غير مسموح (وجهة داخلية/محلية)"
+        return None
+
     # ------------------------------------------------------------ Webhook
     def webhook_send(self, text, kind="info", url=None, secret=None):
         """يرسل حدثاً JSON إلى Webhook. يعيد ok/drop/retry أو نص الخطأ للاختبار."""
@@ -304,6 +329,9 @@ class NotificationService:
         url = str(url if url is not None else wh.get("url") or "").strip()
         if not url.startswith(("http://", "https://")) or len(url) > 2000:
             return "رابط Webhook غير صالح (يجب أن يبدأ بـ http:// أو https://)"
+        unsafe = self._unsafe_webhook_url(url)
+        if unsafe:
+            return unsafe
         secret = str(secret if secret is not None else wh.get("secret") or "")
         version = self._get_version()
         payload = {
@@ -350,6 +378,9 @@ class NotificationService:
                        "text": str(text)[:3900].replace("\n", "\n\n")}
         if not url.startswith(("http://", "https://")) or len(url) > 2000:
             return "drop (رابط غير مضبوط)"
+        unsafe = self._unsafe_webhook_url(url)
+        if unsafe:
+            return f"drop ({unsafe})"
         try:
             r = self.hook_session.post(url, json=payload, timeout=12)
         except Exception:

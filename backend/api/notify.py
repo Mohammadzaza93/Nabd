@@ -52,8 +52,7 @@ def register(app, *, _write_guard, now_str, tg_send, webhook_ready,
         guard = _write_guard()
         if guard:
             return guard
-        data = request.get_json(silent=True) or {}
-        token = str(data.get("token") or "").strip() or get_token()
+        token = str(get_token() or "").strip()
         if not token or token.startswith("PUT_"):
             return jsonify({"ok": False, "error": "ضع توكن البوت أولاً"}), 400
         try:

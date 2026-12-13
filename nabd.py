@@ -999,6 +999,11 @@ def _dev_num(row, key, default=0.0):
         return default
 
 
+# أسماء المستشعرات تُعرض في الواجهة؛ نمنع رموز HTML هنا أيضًا (دفاع إضافي
+# أمام أي خطأ مستقبلي في الواجهة، وليس بديلًا عن textContent في المتصفح).
+_SENSOR_NAME_BAD = frozenset("<>\"'&`=")
+
+
 def parse_sensors(value, strict=False):
     """يقرأ مستشعرات SNMP المخصصة من JSON ويتجاهل الإدخالات غير الصالحة.
 
@@ -1054,6 +1059,9 @@ def parse_sensors(value, strict=False):
         name = str(item.get("name") or "").strip()[:40]
         if not name:
             skip(f"اسم المستشعر رقم {index} فارغ")
+            continue
+        if any(ch in _SENSOR_NAME_BAD for ch in name) or any(ord(ch) < 32 for ch in name):
+            skip(f"اسم المستشعر رقم {index} يحتوي رموز HTML أو تحكم غير مسموحة")
             continue
         if name.lower() in seen:
             skip(f"اسم المستشعر «{name}» مكرر")
@@ -1747,6 +1755,8 @@ AUTO_REMEDIATION_STATE = {"last": 0.0, "actions": {}, "history": []}
 
 
 def _anomaly_baseline(name, metric, now, lookback_days=14):
+    if metric not in ("rtt", "cpu"):
+        return None
     since = now - lookback_days * 86400
     hour = time.localtime(now).tm_hour
     rows = db_exec(f"SELECT ts, {metric} FROM samples WHERE name=? AND ts>=? AND {metric} IS NOT NULL ORDER BY ts DESC LIMIT 5000", (name, since))
@@ -2128,10 +2138,24 @@ def check_auto_remediation():
                     url = str(rule.get('url') or '').strip()
                     if not url:
                         result = {'ok': False, 'status': 'REJECTED', 'detail': 'webhook url missing'}
+                    elif not url.startswith(('http://', 'https://')) or len(url) > 2000:
+                        result = {'ok': False, 'status': 'REJECTED', 'detail': 'webhook url invalid'}
                     elif decision.dry_run:
                         result = {'ok': True, 'status': 'DRY_RUN', 'detail': f'dry-run: would POST webhook to {url[:120]}'}
                     else:
                         try:
+                            from urllib.parse import urlsplit as _urlsplit
+                            import ipaddress as _ipaddress, socket as _socket
+                            _p = _urlsplit(url)
+                            _host = (_p.hostname or '').strip().lower()
+                            if not _host or _host == 'localhost' or _host.endswith('.local'):
+                                raise ValueError('internal destination blocked')
+                            _port = _p.port or (443 if _p.scheme == 'https' else 80)
+                            for _info in _socket.getaddrinfo(_host, _port, type=_socket.SOCK_STREAM):
+                                _ip = _ipaddress.ip_address(_info[4][0])
+                                if (_ip.is_private or _ip.is_loopback or _ip.is_link_local or _ip.is_reserved
+                                        or _ip.is_multicast or _ip.is_unspecified):
+                                    raise ValueError('internal destination blocked')
                             resp = requests.post(url, json={'source':'nabd','rule':rule.get('name'),'type':atype,'name':name,'ip':ip,'ts':now}, timeout=10)
                             ok = 200 <= resp.status_code < 300
                             result = {'ok': ok, 'status': 'SUCCESS' if ok else 'FAILED', 'detail': f'webhook {resp.status_code}'}
