@@ -8,12 +8,29 @@ from flask import Blueprint, jsonify, request, send_file
 def register(app, *, guard, run_backup, list_backups, get_diff, get_file, status_get):
     bp = Blueprint("config_backup", __name__)
 
+    def _admin_only():
+        # defense in depth; global auth/prefix should already enforce admin
+        try:
+            from flask import g
+            role = getattr(g, 'role', None)
+            if role != 'admin':
+                return jsonify({"ok": False, "error": "صلاحية المدير مطلوبة"}), 403
+        except Exception:
+            return jsonify({"ok": False, "error": "صلاحية المدير مطلوبة"}), 403
+        return None
+
     @bp.route("/api/config-backups/status")
     def api_config_backup_status():
+        blocked = _admin_only()
+        if blocked:
+            return blocked
         return jsonify(status_get())
 
     @bp.route("/api/config-backups")
     def api_config_backups():
+        blocked = _admin_only()
+        if blocked:
+            return blocked
         name = str(request.args.get("name") or "").strip()
         return jsonify({"ok": True, "items": list_backups(name or None)})
 
@@ -30,6 +47,9 @@ def register(app, *, guard, run_backup, list_backups, get_diff, get_file, status
 
     @bp.route("/api/config-backups/diff")
     def api_config_backup_diff():
+        blocked = _admin_only()
+        if blocked:
+            return blocked
         name = str(request.args.get("name") or "").strip()
         a = str(request.args.get("a") or "").strip()
         b = str(request.args.get("b") or "").strip()
@@ -39,6 +59,9 @@ def register(app, *, guard, run_backup, list_backups, get_diff, get_file, status
 
     @bp.route("/api/config-backups/download")
     def api_config_backup_download():
+        blocked = _admin_only()
+        if blocked:
+            return blocked
         name = str(request.args.get("name") or "").strip()
         fname = str(request.args.get("file") or "").strip()
         if not name or not fname:

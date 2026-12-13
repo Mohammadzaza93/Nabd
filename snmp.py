@@ -289,8 +289,22 @@ class SNMPClient:
 
     def _recv_response(self, req_id):
         sock = self._socket()
+        expected_ip = None
+        try:
+            expected_ip = socket.getaddrinfo(self.host, self.port, socket.AF_UNSPEC, socket.SOCK_DGRAM)[0][4][0]
+        except Exception:
+            expected_ip = str(self.host)
         while True:
-            data, _addr = sock.recvfrom(65535)
+            data, addr = sock.recvfrom(65535)
+            try:
+                src_ip = addr[0]
+                src_port = int(addr[1])
+            except Exception:
+                continue
+            if expected_ip and str(src_ip) != str(expected_ip):
+                continue
+            if src_port != int(self.port):
+                continue
             tag, msg, _ = _parse_tlv(data, 0)
             if tag != 0x30:
                 continue

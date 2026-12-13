@@ -1471,12 +1471,25 @@ def _fetch_config_ssh(dev, cmd, cb):
     password = str(ssh.get("password") or "")
     port = _as_int(ssh.get("port", 22), 22, 1)
     timeout = _as_int(ssh.get("timeout", 15), 15, 3)
+    strict = bool(ssh.get("strict_host_key", True))
+    known_hosts = str(ssh.get("known_hosts") or "").strip()
+    allow_insecure = bool(ssh.get("allow_insecure_host_key", False))
     env = dict(os.environ)
+    if strict and not allow_insecure:
+        if not known_hosts:
+            raise RuntimeError("SSH strict_host_key مفعّل لكن known_hosts غير مضبوط (config_backup.ssh.known_hosts)")
+        if not os.path.exists(known_hosts):
+            raise RuntimeError(f"ملف known_hosts غير موجود: {known_hosts}")
+
     # طريقة 1: paramiko إن وجد
     try:
         import paramiko  # type: ignore
         client = paramiko.SSHClient()
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        if strict and not allow_insecure:
+            client.load_host_keys(known_hosts)
+            client.set_missing_host_key_policy(paramiko.RejectPolicy())
+        else:
+            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         client.connect(ip, port=port, username=user, password=password,
                        timeout=timeout, auth_timeout=timeout, banner_timeout=timeout,
                        allow_agent=False, look_for_keys=True)
@@ -1496,11 +1509,13 @@ def _fetch_config_ssh(dev, cmd, cb):
     # طريقة 2: ssh النظام (يعتمد على مفاتيح/agent)
     ssh_bin = shutil.which("ssh")
     if ssh_bin:
-        proc = subprocess.run(
-            [ssh_bin, "-p", str(port), "-o", "BatchMode=yes",
-             "-o", f"ConnectTimeout={timeout}", "-o", "StrictHostKeyChecking=no",
-             f"{user}@{ip}" if user else ip, cmd],
-            capture_output=True, text=True, timeout=timeout + 5, env=env)
+        args = [ssh_bin, "-p", str(port), "-o", "BatchMode=yes", "-o", f"ConnectTimeout={timeout}"]
+        if strict and not allow_insecure:
+            args += ["-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts}"]
+        else:
+            args += ["-o", "StrictHostKeyChecking=no"]
+        args += [f"{user}@{ip}" if user else ip, cmd]
+        proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout + 5, env=env)
         out = (proc.stdout or "").replace("\r\n", "\n")
         err = (proc.stderr or "").strip()
         if proc.returncode == 0 and out.strip():
@@ -1556,7 +1571,6 @@ def config_backup_status():
         "ok": True,
         "enabled": bool(cb.get("enabled")),
         "interval_hours": cb.get("interval_hours", 24),
-        "dir": str(_cfg_backup_dir()),
         "last": CONFIG_BACKUP_STATE.get("last"),
         "last_result": CONFIG_BACKUP_STATE.get("last_result"),
         "items": list_config_backups(),
@@ -1824,7 +1838,114 @@ def check_anomaly_detection(force=False):
     ANOMALY_STATE['items'] = items[:200]
 
 
+def _remediation_audit(rec):
+    try:
+        db_exec("INSERT INTO audit_log(ts,role,ip,action,target,details) VALUES(?,?,?,?,?,?)",
+                (float(rec.get('ts') or time.time()), 'system', str(rec.get('ip') or '-'),
+                 'auto_remediation', str(rec.get('target') or '-'), json.dumps(rec, ensure_ascii=False)[:2000]))
+    except Exception:
+        pass
+    try:
+        log_event(float(rec.get('ts') or time.time()), str(rec.get('target') or 'auto-remediation'), str(rec.get('ip') or '-'), 'auto_remediation')
+    except Exception:
+        pass
+
+
+def _remediation_record(rec, notify_text=None, notify_type='auto_remediation'):
+    AUTO_REMEDIATION_STATE.setdefault('history', []).append(rec)
+    AUTO_REMEDIATION_STATE['history'] = AUTO_REMEDIATION_STATE['history'][-200:]
+    _remediation_audit(rec)
+    if notify_text:
+        try:
+            notify(notify_text, notify_type)
+        except Exception:
+            pass
+
+
+def _remediation_ssh_exec(cfg, host, command, *, timeout=15):
+    """Execute a remediation SSH command with strict host-key verification."""
+    from backend.services.auto_remediation import remediation_ssh_settings
+    import paramiko  # type: ignore
+
+    ssh = remediation_ssh_settings(cfg)
+    user = str(ssh.get('user') or '').strip()
+    password = str(ssh.get('password') or '')
+    port = int(ssh.get('port', 22) or 22)
+    timeout = int(ssh.get('timeout', timeout) or timeout)
+    strict = bool(ssh.get('strict_host_key', True))
+    known_hosts = str(ssh.get('known_hosts') or '').strip()
+    allow_insecure = bool(ssh.get('allow_insecure_host_key', False))
+
+    if not host:
+        raise RuntimeError('missing ssh host')
+    if not user:
+        raise RuntimeError('missing ssh user')
+    if strict and not allow_insecure:
+        if not known_hosts:
+            raise RuntimeError('strict_host_key enabled but auto_remediation.ssh.known_hosts is not configured')
+        if not os.path.exists(known_hosts):
+            raise RuntimeError(f'known_hosts file not found: {known_hosts}')
+
+    client = paramiko.SSHClient()
+    if strict and not allow_insecure:
+        client.load_host_keys(known_hosts)
+        client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    else:
+        # Explicitly insecure mode is allowed only when admin configured it.
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+    client.connect(host, port=port, username=user, password=password,
+                   timeout=timeout, auth_timeout=timeout, banner_timeout=timeout,
+                   allow_agent=False, look_for_keys=False)
+    try:
+        _stdin, stdout, stderr = client.exec_command(command, timeout=timeout + 15)
+        out = stdout.read().decode('utf-8', errors='replace')
+        err = stderr.read().decode('utf-8', errors='replace')
+        exit_status = stdout.channel.recv_exit_status()
+    finally:
+        client.close()
+    return {'ok': exit_status == 0, 'exit_status': exit_status, 'stdout': out, 'stderr': err}
+
+
+def _remediation_poe_cycle(dev, cfg, *, dry_run=False):
+    from backend.services.auto_remediation import validate_parent_port, build_poe_cycle_command
+    parent_name = str((dev or {}).get('parent') or '').strip()
+    parent_port = str((dev or {}).get('parent_port') or '').strip()
+    if not parent_name:
+        return {'ok': False, 'status': 'REJECTED', 'detail': 'parent is required for poe_cycle'}
+    if not parent_port:
+        return {'ok': False, 'status': 'REJECTED', 'detail': 'parent_port is required for poe_cycle'}
+    try:
+        safe_port = validate_parent_port(parent_port)
+    except Exception as e:
+        return {'ok': False, 'status': 'REJECTED', 'detail': str(e)[:200]}
+    parent = DEVS.get(parent_name)
+    if not parent:
+        return {'ok': False, 'status': 'REJECTED', 'detail': f'parent device not found: {parent_name}'}
+    # Relationship check: target must declare this parent.
+    if str(dev.get('parent') or '').strip() != parent_name:
+        return {'ok': False, 'status': 'REJECTED', 'detail': 'device/parent relationship mismatch'}
+    host = str(parent.get('ip') or '').strip()
+    if not host:
+        return {'ok': False, 'status': 'REJECTED', 'detail': 'parent IP missing'}
+    cmd = build_poe_cycle_command(safe_port)
+    if dry_run:
+        return {'ok': True, 'status': 'DRY_RUN', 'detail': f'dry-run: would cycle PoE on {parent_name} port {safe_port}', 'command_preview': cmd, 'parent': parent_name, 'port': safe_port}
+    try:
+        res = _remediation_ssh_exec(cfg, host, cmd)
+    except Exception as e:
+        msg = str(e)
+        # never leak password; errors here should not contain it
+        return {'ok': False, 'status': 'FAILED', 'detail': f'ssh/exec error: {msg[:240]}', 'parent': parent_name, 'port': safe_port}
+    ok = bool(res.get('ok'))
+    detail = ((res.get('stdout') or '') + ('\n' + res.get('stderr') if res.get('stderr') else '')).strip()
+    if not detail:
+        detail = f'exit {res.get("exit_status")}'
+    return {'ok': ok, 'status': 'SUCCESS' if ok else 'FAILED', 'detail': detail[:300], 'parent': parent_name, 'port': safe_port, 'exit_status': res.get('exit_status')}
+
+
 def check_auto_remediation():
+    from backend.services.auto_remediation import evaluate_policy
     ar = (CFG.get('auto_remediation') or {}) if isinstance(CFG, dict) else {}
     if not ar.get('enabled'):
         return
@@ -1832,16 +1953,17 @@ def check_auto_remediation():
     if not rules:
         return
     now = time.time()
-    alerts = []
     try:
         alerts = (active_alerts() or {}).get('alerts', [])
     except Exception:
         alerts = []
+    in_progress = AUTO_REMEDIATION_STATE.setdefault('in_progress', set())
     for a in alerts:
         atype = str(a.get('type') or '')
         name = str(a.get('name') or '')
         ip = str(a.get('ip') or '')
         kind = str(a.get('kind') or '').lower()
+        dev = next((d for d in DEVS.values() if d.get('name') == name or d.get('ip') == ip), None)
         for rule in rules:
             if str(rule.get('when_type') or '') != atype:
                 continue
@@ -1851,113 +1973,84 @@ def check_auto_remediation():
                 continue
             if rk and rk != kind:
                 continue
-            rkey = f"{rule.get('name')}|{atype}|{name}|{ip}"
+            action = str(rule.get('action') or 'webhook').lower().strip()
+            rkey = f"{rule.get('name')}|{action}|{atype}|{name}|{ip}"
             bucket = AUTO_REMEDIATION_STATE.setdefault('actions', {}).setdefault(rkey, [])
-            # keep last hour
             bucket[:] = [t for t in bucket if now - t < 3600]
-            max_per_hour = _as_int(rule.get('max_per_hour', 1), 1, 1)
-            cooldown = _as_int(rule.get('cooldown_minutes', 60), 60, 1) * 60
-            if bucket and (now - bucket[-1] < cooldown):
+            last_ts = bucket[-1] if bucket else None
+            decision = evaluate_policy(CFG if isinstance(CFG, dict) else {}, rule, action=action, now=now, last_ts=last_ts, count_last_hour=len(bucket))
+            if not decision.allowed:
+                # Record only meaningful rejects to avoid spam (cooldown/limit are common).
+                if decision.reason not in ('cooldown active', 'hourly limit reached'):
+                    rec = {'ts': now, 'rule': rule.get('name'), 'action': action, 'target': name or ip, 'ip': ip,
+                           'ok': False, 'status': 'REJECTED', 'detail': decision.reason[:300], 'dry_run': bool(decision.dry_run)}
+                    _remediation_record(rec)
                 continue
-            if len(bucket) >= max_per_hour:
+            if rkey in in_progress:
+                rec = {'ts': now, 'rule': rule.get('name'), 'action': action, 'target': name or ip, 'ip': ip,
+                       'ok': False, 'status': 'REJECTED', 'detail': 'duplicate/concurrent execution blocked', 'dry_run': bool(decision.dry_run)}
+                _remediation_record(rec)
                 continue
-            action = str(rule.get('action') or 'webhook').lower()
-            ok = False
-            detail = ''
-            if action == 'webhook':
-                url = str(rule.get('url') or '').strip()
-                if not url:
-                    continue
-                try:
-                    resp = requests.post(url, json={'source':'nabd','rule':rule.get('name'),'type':atype,'name':name,'ip':ip,'ts':now}, timeout=10)
-                    ok = 200 <= resp.status_code < 300
-                    detail = f'webhook {resp.status_code}'
-                except Exception as e:
-                    detail = f'webhook error: {e}'
-            elif action == 'reboot':
-                # best-effort: reuse existing reboot device path if available
-                try:
-                    dev = next((d for d in DEVS.values() if d.get('name') == name or d.get('ip') == ip), None)
-                    reboot_fn = globals().get('reboot_device')
-                    if dev and callable(reboot_fn):
-                        res = reboot_fn(dev)
-                        ok = bool(res.get('ok'))
-                        detail = str(res)[:300]
+            in_progress.add(rkey)
+            try:
+                result = {'ok': False, 'status': 'FAILED', 'detail': 'unsupported action'}
+                if action == 'webhook':
+                    url = str(rule.get('url') or '').strip()
+                    if not url:
+                        result = {'ok': False, 'status': 'REJECTED', 'detail': 'webhook url missing'}
+                    elif decision.dry_run:
+                        result = {'ok': True, 'status': 'DRY_RUN', 'detail': f'dry-run: would POST webhook to {url[:120]}'}
                     else:
-                        detail = 'reboot action unavailable'
-                except Exception as e:
-                    detail = f'reboot error: {e}'
-            elif action == 'poe_cycle':
-                try:
-                    dev = next((d for d in DEVS.values() if d.get('name') == name or d.get('ip') == ip), None)
+                        try:
+                            resp = requests.post(url, json={'source':'nabd','rule':rule.get('name'),'type':atype,'name':name,'ip':ip,'ts':now}, timeout=10)
+                            ok = 200 <= resp.status_code < 300
+                            result = {'ok': ok, 'status': 'SUCCESS' if ok else 'FAILED', 'detail': f'webhook {resp.status_code}'}
+                        except Exception as e:
+                            result = {'ok': False, 'status': 'FAILED', 'detail': f'webhook error: {str(e)[:200]}'}
+                elif action == 'reboot':
                     if not dev:
-                        detail = 'device not found'
+                        result = {'ok': False, 'status': 'REJECTED', 'detail': 'device not found'}
+                    elif decision.dry_run:
+                        result = {'ok': True, 'status': 'DRY_RUN', 'detail': f'dry-run: would reboot device {name or ip}'}
                     else:
-                        parent_name = str(dev.get('parent') or '').strip()
-                        port = str(dev.get('parent_port') or '').strip()
-                        parent = DEVS.get(parent_name) if parent_name else None
-                        if not parent or not port:
-                            detail = 'parent/parent_port required for poe_cycle'
-                        else:
-                            cmd = f"/interface/ethernet/poe set [find where name=\"{port}\"] poe-out=off; :delay 5s; /interface/ethernet/poe set [find where name=\"{port}\"] poe-out=auto-on"
-                            cb = (CFG.get('config_backup') or {})
-                            ssh = (cb.get('ssh') or {})
-                            user = str(ssh.get('user') or '').strip()
-                            password = str(ssh.get('password') or '')
-                            ssh_port = _as_int(ssh.get('port', 22), 22, 1)
-                            timeout = _as_int(ssh.get('timeout', 15), 15, 3)
-                            host = str(parent.get('ip') or '').strip()
-                            # try paramiko
+                        reboot_fn = globals().get('reboot_device')
+                        if callable(reboot_fn):
                             try:
-                                import paramiko  # type: ignore
-                                client = paramiko.SSHClient()
-                                client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-                                client.connect(host, port=ssh_port, username=user, password=password,
-                                               timeout=timeout, auth_timeout=timeout, banner_timeout=timeout,
-                                               allow_agent=False, look_for_keys=True)
-                                try:
-                                    _stdin, stdout, stderr = client.exec_command(cmd, timeout=timeout+10)
-                                    out = stdout.read().decode('utf-8', errors='replace')
-                                    err = stderr.read().decode('utf-8', errors='replace')
-                                finally:
-                                    client.close()
-                                ok = True
-                                detail = (out or err or 'poe cycle sent').strip()[:300]
+                                res = reboot_fn(dev)
+                                ok = bool(res.get('ok')) if isinstance(res, dict) else bool(res)
+                                result = {'ok': ok, 'status': 'SUCCESS' if ok else 'FAILED', 'detail': str(res)[:300]}
                             except Exception as e:
-                                ssh_bin = shutil.which('ssh')
-                                if ssh_bin and host:
-                                    proc = subprocess.run([ssh_bin, '-p', str(ssh_port), '-o', 'BatchMode=yes', '-o', f'ConnectTimeout={timeout}', '-o', 'StrictHostKeyChecking=no', f'{user}@{host}' if user else host, cmd], capture_output=True, text=True, timeout=timeout+15)
-                                    ok = proc.returncode == 0
-                                    detail = ((proc.stdout or '') + (proc.stderr or '')).strip()[:300] or f'exit {proc.returncode}'
-                                else:
-                                    detail = f'poe_cycle failed: {e}'
-                except Exception as e:
-                    detail = f'poe_cycle error: {e}'
-            else:
-                continue
-            bucket.append(now)
-            rec = {'ts': now, 'rule': rule.get('name'), 'action': action, 'target': name or ip, 'ip': ip, 'ok': ok, 'detail': detail[:300]}
-            AUTO_REMEDIATION_STATE.setdefault('history', []).append(rec)
-            AUTO_REMEDIATION_STATE['history'] = AUTO_REMEDIATION_STATE['history'][-200:]
-            try:
-                db_exec("INSERT INTO audit_log(ts,role,ip,action,target,details) VALUES(?,?,?,?,?,?)",
-                        (now, 'system', ip or '-', 'auto_remediation', name or ip, json.dumps(rec, ensure_ascii=False)[:1000]))
-            except Exception:
-                pass
-            try:
-                log_event(now, name or 'auto-remediation', ip or '-', 'auto_remediation')
-            except Exception:
-                pass
-            if ok:
-                try:
-                    notify(f"🛠️ إجراء تلقائي ({rule.get('name')}): {action} على {name} ({ip}) — نجاح", 'auto_remediation')
-                except Exception:
-                    pass
-            else:
-                try:
-                    notify(f"⚠️ فشل إجراء تلقائي ({rule.get('name')}): {action} على {name} ({ip}) — {detail[:180]}", 'auto_remediation')
-                except Exception:
-                    pass
+                                result = {'ok': False, 'status': 'FAILED', 'detail': f'reboot error: {str(e)[:200]}'}
+                        else:
+                            result = {'ok': False, 'status': 'FAILED', 'detail': 'reboot action unavailable'}
+                elif action == 'poe_cycle':
+                    if not dev:
+                        result = {'ok': False, 'status': 'REJECTED', 'detail': 'device not found'}
+                    else:
+                        result = _remediation_poe_cycle(dev, CFG if isinstance(CFG, dict) else {}, dry_run=decision.dry_run)
+                else:
+                    result = {'ok': False, 'status': 'REJECTED', 'detail': f'unsupported action: {action}'}
+
+                # Only consume cooldown/quota for real execution attempts (not dry-run, not rejected validation).
+                if result.get('status') in ('SUCCESS', 'FAILED'):
+                    bucket.append(now)
+                rec = {'ts': now, 'rule': rule.get('name'), 'action': action, 'target': name or ip, 'ip': ip,
+                       'ok': bool(result.get('ok')), 'status': result.get('status'), 'detail': str(result.get('detail') or '')[:300],
+                       'dry_run': bool(decision.dry_run)}
+                for k in ('parent', 'port', 'exit_status'):
+                    if k in result:
+                        rec[k] = result.get(k)
+                notify_text = None
+                if rec['status'] == 'SUCCESS':
+                    notify_text = f"🛠️ إجراء تلقائي ({rule.get('name')}): {action} على {name} ({ip}) — نجاح"
+                elif rec['status'] == 'FAILED':
+                    notify_text = f"⚠️ فشل إجراء تلقائي ({rule.get('name')}): {action} على {name} ({ip}) — {rec['detail'][:180]}"
+                elif rec['status'] == 'DRY_RUN':
+                    notify_text = f"🧪 Dry-run ({rule.get('name')}): {action} على {name} ({ip}) — لم يتم تنفيذ أي إجراء"
+                _remediation_record(rec, notify_text=notify_text)
+            finally:
+                in_progress.discard(rkey)
+
 
 def check_expiry_monitor(force=False):
     em = (CFG.get('expiry_monitor') or {}) if isinstance(CFG, dict) else {}
@@ -2041,18 +2134,36 @@ def domain_only_marker(t):
 AGENT_STATE = {"agents": {}, "last": None}
 
 
-def _agent_token_ok(req):
+def _agent_auth(req):
+    # Return (agent_name_or_None, mode, error). mode: bound|legacy|none.
     cfg = (CFG.get('agents') or {}) if isinstance(CFG, dict) else {}
-    tokens = [str(t).strip() for t in (cfg.get('tokens') or []) if str(t).strip()]
-    if not tokens:
-        return False
+    tokens = cfg.get('tokens') or []
     authz = req.headers.get('Authorization', '')
     cand = ''
     if authz.lower().startswith('bearer '):
         cand = authz.split(' ', 1)[1].strip()
     if not cand:
         cand = str(req.headers.get('X-Nabd-Agent-Token') or '').strip()
-    return cand in tokens
+    if not cand:
+        return None, 'none', 'missing token'
+    for t in tokens:
+        if isinstance(t, dict):
+            tok = str(t.get('token') or '').strip()
+            name = str(t.get('name') or t.get('agent') or '').strip()
+            if tok and cand == tok:
+                return (name or None), 'bound', None
+        else:
+            tok = str(t or '').strip()
+            if tok and cand == tok:
+                req_name = str(req.args.get('agent') or req.headers.get('X-Nabd-Agent-Name') or '').strip()
+                return (req_name or None), 'legacy', None
+    return None, 'none', 'invalid token'
+
+
+def _agent_token_ok(req):
+    agent, mode, err = _agent_auth(req)
+    return bool(mode in ('bound', 'legacy') and err is None and (agent is not None or mode == 'legacy'))
+
 
 
 def agents_status():
@@ -2095,16 +2206,25 @@ def agent_get_config(req):
     cfg = (CFG.get('agents') or {}) if isinstance(CFG, dict) else {}
     if not cfg.get('enabled'):
         return {"ok": False, "error": "agents disabled"}, 403
-    if not _agent_token_ok(req):
+    bound_name, mode, err = _agent_auth(req)
+    if err is not None or mode == 'none':
         return {"ok": False, "error": "unauthorized"}, 401
-    agent_name = str(req.args.get('agent') or req.headers.get('X-Nabd-Agent-Name') or '').strip()
-    # if not provided, try to infer? keep explicit
-    if not agent_name:
-        return {"ok": False, "error": "agent name required"}, 400
+    requested = str(req.args.get('agent') or req.headers.get('X-Nabd-Agent-Name') or '').strip()
+    if mode == 'bound':
+        if not bound_name:
+            return {"ok": False, "error": "token not bound to agent"}, 403
+        if requested and requested != bound_name:
+            return {"ok": False, "error": "agent identity mismatch"}, 403
+        agent_name = bound_name
+    else:
+        # legacy token mode (backward compat): require explicit agent name
+        agent_name = requested
+        if not agent_name:
+            return {"ok": False, "error": "agent name required"}, 400
     with LOCK:
         devs = [dict(d) for d in DEVS.values() if str(d.get('agent') or '').strip() == agent_name]
     devices = [{"name": d.get("name"), "ip": d.get("ip"), "kind": d.get("kind"), "group": d.get("group")} for d in devs if d.get("ip")]
-    return {"ok": True, "agent": agent_name, "interval": 30, "timeout": 2, "devices": devices, "count": len(devices), "ts": time.time()}
+    return {"ok": True, "agent": agent_name, "interval": 30, "timeout": 2, "devices": devices, "count": len(devices), "ts": time.time(), "auth_mode": mode}
 
 
 def check_agents_offline():
@@ -2137,15 +2257,25 @@ def agent_ingest(req, data):
     cfg = (CFG.get('agents') or {}) if isinstance(CFG, dict) else {}
     if not cfg.get('enabled'):
         return {"ok": False, "error": "agents disabled"}, 403
-    if not _agent_token_ok(req):
+    bound_name, mode, err = _agent_auth(req)
+    if err is not None or mode == 'none':
         return {"ok": False, "error": "unauthorized"}, 401
-    agent_name = str(data.get('agent') or req.headers.get('X-Nabd-Agent-Name') or 'agent').strip()[:80] or 'agent'
+    requested = str(data.get('agent') or req.headers.get('X-Nabd-Agent-Name') or '').strip()[:80]
+    if mode == 'bound':
+        if not bound_name:
+            return {"ok": False, "error": "token not bound to agent"}, 403
+        if requested and requested != bound_name:
+            return {"ok": False, "error": "agent identity mismatch"}, 403
+        agent_name = bound_name
+    else:
+        agent_name = requested or 'agent'
     items = data.get('devices') or data.get('results') or []
     if not isinstance(items, list):
         return {"ok": False, "error": "devices must be a list"}, 400
     now = time.time()
     updated = 0
     unknown = []
+    denied = []
     version = str(data.get('version') or req.headers.get('X-Nabd-Agent-Version') or '').strip()[:40]
     with LOCK:
         by_ip = {str(d.get('ip') or '').strip(): d for d in DEVS.values()}
@@ -2157,6 +2287,11 @@ def agent_ingest(req, data):
             dev = DEVS.get(name) if name and name in DEVS else by_ip.get(ip)
             if not dev:
                 unknown.append(name or ip)
+                continue
+            # ownership enforcement: device must be assigned to this agent
+            dev_agent = str(dev.get('agent') or '').strip()
+            if dev_agent != agent_name:
+                denied.append(name or ip)
                 continue
             up = bool(it.get('up')) if 'up' in it else str(it.get('status') or '').lower() in ('up', 'ok', 'online')
             rtt = it.get('rtt_ms')
@@ -2180,17 +2315,19 @@ def agent_ingest(req, data):
         'updated': updated,
         'reported': len(items),
         'unknown': len(unknown),
+        'denied': len(denied),
         'remote_addr': req.remote_addr,
         'version': version or prev.get('version') or '',
         'name': agent_name,
         'first_seen': prev.get('first_seen') or now,
+        'auth_mode': mode,
     }
     AGENT_STATE['last'] = now
     try:
         bump_status()
     except Exception:
         pass
-    return {"ok": True, "agent": agent_name, "updated": updated, "unknown": unknown[:20]}
+    return {"ok": True, "agent": agent_name, "updated": updated, "unknown": unknown[:20], "denied": denied[:20], "auth_mode": mode}
 
 
 def topology_discover():

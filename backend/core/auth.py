@@ -11,9 +11,9 @@ ADMIN, OPERATOR, VIEWER = "admin", "operator", "viewer"
 SESSION_SECONDS = 7 * 86400     # تتجدد مع كل استعمال
 MAX_SESSIONS = 500
 # ما لا يراه المشاهد حتى بالقراءة: فيه إعدادات ونسخ كاملة من قاعدة البيانات
-ADMIN_ONLY_PREFIXES = ("/api/settings", "/api/db/", "/api/tokens", "/api/mfa")
+ADMIN_ONLY_PREFIXES = ("/api/settings", "/api/db/", "/api/tokens", "/api/mfa", "/api/config-backups", "/api/agents")
 # ما لا يسمح به المشغّل رغم أنه يكتب: إعدادات النظام والنسخ والصلاحيات
-OPERATOR_DENY_PREFIXES = ("/api/settings", "/api/db/", "/api/tokens", "/api/mfa")
+OPERATOR_DENY_PREFIXES = ("/api/settings", "/api/db/", "/api/tokens", "/api/mfa", "/api/config-backups", "/api/agents")
 
 
 def same(a, b):
