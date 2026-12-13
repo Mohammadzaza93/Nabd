@@ -1466,30 +1466,28 @@ def _fetch_config_ssh(dev, cmd, cb):
     ip = str((dev or {}).get("ip") or "").strip()
     if not ip or not cmd:
         raise RuntimeError("لا يوجد IP أو أمر نسخ مناسب")
+    from backend.services.ssh_policy import (
+        SSHPolicyError, configure_paramiko, resolve_policy, system_ssh_args,
+    )
     ssh = (cb.get("ssh") or {})
-    user = str(ssh.get("user") or "").strip()
-    password = str(ssh.get("password") or "")
-    port = _as_int(ssh.get("port", 22), 22, 1)
-    timeout = _as_int(ssh.get("timeout", 15), 15, 3)
-    strict = bool(ssh.get("strict_host_key", True))
-    known_hosts = str(ssh.get("known_hosts") or "").strip()
-    allow_insecure = bool(ssh.get("allow_insecure_host_key", False))
+    policy = resolve_policy(ssh, default_strict=True)
+    user = policy.user
+    password = policy.password
+    port = policy.port
+    timeout = policy.timeout
     env = dict(os.environ)
-    if strict and not allow_insecure:
-        if not known_hosts:
-            raise RuntimeError("SSH strict_host_key مفعّل لكن known_hosts غير مضبوط (config_backup.ssh.known_hosts)")
-        if not os.path.exists(known_hosts):
-            raise RuntimeError(f"ملف known_hosts غير موجود: {known_hosts}")
+    try:
+        # Validate up-front so we never silently fall back to an insecure path.
+        from backend.services.ssh_policy import validate_policy
+        validate_policy(policy)
+    except SSHPolicyError as e:
+        raise RuntimeError(f"سياسة SSH غير آمنة: {e}") from e
 
     # طريقة 1: paramiko إن وجد
     try:
         import paramiko  # type: ignore
         client = paramiko.SSHClient()
-        if strict and not allow_insecure:
-            client.load_host_keys(known_hosts)
-            client.set_missing_host_key_policy(paramiko.RejectPolicy())
-        else:
-            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        configure_paramiko(client, policy, paramiko)
         client.connect(ip, port=port, username=user, password=password,
                        timeout=timeout, auth_timeout=timeout, banner_timeout=timeout,
                        allow_agent=False, look_for_keys=True)
@@ -1509,11 +1507,7 @@ def _fetch_config_ssh(dev, cmd, cb):
     # طريقة 2: ssh النظام (يعتمد على مفاتيح/agent)
     ssh_bin = shutil.which("ssh")
     if ssh_bin:
-        args = [ssh_bin, "-p", str(port), "-o", "BatchMode=yes", "-o", f"ConnectTimeout={timeout}"]
-        if strict and not allow_insecure:
-            args += ["-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts}"]
-        else:
-            args += ["-o", "StrictHostKeyChecking=no"]
+        args = [ssh_bin] + system_ssh_args(policy)
         args += [f"{user}@{ip}" if user else ip, cmd]
         proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout + 5, env=env)
         out = (proc.stdout or "").replace("\r\n", "\n")
@@ -1838,7 +1832,31 @@ def check_anomaly_detection(force=False):
     ANOMALY_STATE['items'] = items[:200]
 
 
-def _remediation_audit(rec):
+_REMEDIATION_LOCK = None
+REMEDIATION_LOCK_OWNERS = {}
+_AUDIT_OUTBOX = None
+
+
+def _get_remediation_lock():
+    global _REMEDIATION_LOCK
+    if _REMEDIATION_LOCK is None:
+        from backend.services.remediation_lock import RemediationLock
+        ar = (CFG.get('auto_remediation') or {}) if isinstance(CFG, dict) else {}
+        _REMEDIATION_LOCK = RemediationLock(
+            db_exec, ttl=_as_int(ar.get('lock_ttl_seconds', 600), 600, 30))
+    return _REMEDIATION_LOCK
+
+
+def _get_audit_outbox():
+    global _AUDIT_OUTBOX
+    if _AUDIT_OUTBOX is None:
+        from backend.services.audit_outbox import AuditOutbox
+        _AUDIT_OUTBOX = AuditOutbox(db_exec)
+    return _AUDIT_OUTBOX
+
+
+def _audit_persist(rec):
+    """Write one audit record to audit_log + events. Returns list of errors."""
     errors = []
     try:
         db_exec("INSERT INTO audit_log(ts,role,ip,action,target,details) VALUES(?,?,?,?,?,?)",
@@ -1850,33 +1868,58 @@ def _remediation_audit(rec):
         log_event(float(rec.get('ts') or time.time()), str(rec.get('target') or 'auto-remediation'), str(rec.get('ip') or '-'), 'auto_remediation')
     except Exception as e:
         errors.append(f'event:{e}')
-    if errors:
-        rec['audit_warning'] = '; '.join(errors)[:300]
+    return errors
+
+
+def _remediation_audit(rec):
+    """Persist audit; if the live write fails, fall back to the durable outbox.
+
+    A record is considered safely audited when either the live write succeeds or
+    it is durably queued for retry.  Only when *both* fail do we fail closed.
+    """
+    errors = _audit_persist(rec)
+    if not errors:
+        try:
+            _get_audit_outbox().flush(lambda item: not _audit_persist(item))
+        except Exception:
+            pass
+        return True
+    rec['audit_warning'] = '; '.join(errors)[:300]
+    try:
+        rid = _get_audit_outbox().enqueue(dict(rec))
+        rec['audit_outbox_id'] = rid
+        rec['audit_queued'] = True
+        try:
+            log(f"[auto-remediation] audit write failed, queued for retry: {rec['audit_warning']}")
+        except Exception:
+            pass
+        return True
+    except Exception as e:
+        rec['audit_warning'] = ((str(rec.get('audit_warning') or '') + f'; outbox:{e}')[:300])
         try:
             log(f"[auto-remediation] audit logging failed: {rec['audit_warning']}")
         except Exception:
             pass
-    return not bool(errors)
-
-
-def _remediation_lock_acquire(key, ttl=300):
-    now = time.time(); owner = f"{os.getpid()}:{id(threading.current_thread())}"
-    try:
-        db_exec("CREATE TABLE IF NOT EXISTS remediation_locks(key TEXT PRIMARY KEY, ts REAL, owner TEXT)")
-        db_exec("DELETE FROM remediation_locks WHERE ts < ?", (now - float(ttl),))
-        # rely on PRIMARY KEY uniqueness for atomic claim across workers/processes
-        db_exec("INSERT INTO remediation_locks(key,ts,owner) VALUES(?,?,?)", (key, now, owner))
-        row2 = db_exec("SELECT owner FROM remediation_locks WHERE key=?", (key,))
-        got = row2[0][0] if row2 and row2[0] else None
-        return str(got) == owner
-    except Exception:
-        # duplicate key / lock contention / db unavailable => fail closed
         return False
 
 
-def _remediation_lock_release(key):
+def _remediation_lock_acquire(key, ttl=300):
     try:
-        db_exec("DELETE FROM remediation_locks WHERE key=?", (key,))
+        lease = _get_remediation_lock().acquire(key, ttl=ttl)
+    except Exception:
+        return False
+    if not lease:
+        return False
+    REMEDIATION_LOCK_OWNERS[key] = lease.get('owner')
+    return True
+
+
+def _remediation_lock_release(key):
+    owner = REMEDIATION_LOCK_OWNERS.pop(key, None)
+    if not owner:
+        return
+    try:
+        _get_remediation_lock().release(key, owner=owner)
     except Exception:
         pass
 
@@ -1907,34 +1950,28 @@ def _remediation_record(rec, notify_text=None, notify_type='auto_remediation'):
 def _remediation_ssh_exec(cfg, host, command, *, timeout=15):
     """Execute a remediation SSH command with strict host-key verification."""
     from backend.services.auto_remediation import remediation_ssh_settings
+    from backend.services.ssh_policy import (
+        SSHPolicyError, configure_paramiko, resolve_policy,
+    )
     import paramiko  # type: ignore
 
     ssh = remediation_ssh_settings(cfg)
-    user = str(ssh.get('user') or '').strip()
-    password = str(ssh.get('password') or '')
-    port = int(ssh.get('port', 22) or 22)
+    policy = resolve_policy(ssh, default_strict=True)
+    user = policy.user
+    password = policy.password
+    port = policy.port
     timeout = int(ssh.get('timeout', timeout) or timeout)
-    strict = bool(ssh.get('strict_host_key', True))
-    known_hosts = str(ssh.get('known_hosts') or '').strip()
-    allow_insecure = bool(ssh.get('allow_insecure_host_key', False))
 
     if not host:
         raise RuntimeError('missing ssh host')
     if not user:
         raise RuntimeError('missing ssh user')
-    if strict and not allow_insecure:
-        if not known_hosts:
-            raise RuntimeError('strict_host_key enabled but auto_remediation.ssh.known_hosts is not configured')
-        if not os.path.exists(known_hosts):
-            raise RuntimeError(f'known_hosts file not found: {known_hosts}')
 
     client = paramiko.SSHClient()
-    if strict and not allow_insecure:
-        client.load_host_keys(known_hosts)
-        client.set_missing_host_key_policy(paramiko.RejectPolicy())
-    else:
-        # Explicitly insecure mode is allowed only when admin configured it.
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    try:
+        configure_paramiko(client, policy, paramiko)
+    except SSHPolicyError as e:
+        raise RuntimeError(f'insecure ssh policy: {e}') from e
 
     client.connect(host, port=port, username=user, password=password,
                    timeout=timeout, auth_timeout=timeout, banner_timeout=timeout,
@@ -1974,24 +2011,34 @@ def _remediation_poe_cycle(dev, cfg, *, dry_run=False):
     parent_kind = str(parent.get('kind') or '').strip().lower()
     if parent_kind and parent_kind not in ('mikrotik', 'router', 'switch'):
         return {'ok': False, 'status': 'REJECTED', 'detail': f'parent device kind not supported for PoE: {parent_kind}'}
-    # Conservative PoE capability/port proof from local trusted inventory.
+    # Conservative PoE capability/port proof from local trusted inventory and/or
+    # an optional live, read-only RouterOS PoE query (opt-in). Fail closed.
+    from backend.services.poe_inventory import verify_poe_port
     ar = (cfg.get('auto_remediation') or {}) if isinstance(cfg, dict) else {}
-    allow_unverified = bool(ar.get('allow_unverified_poe_port', False))
-    poe_ports = parent.get('poe_ports')
-    if isinstance(poe_ports, str):
-        poe_ports = [x.strip() for x in poe_ports.split(',') if x.strip()]
-    if isinstance(poe_ports, list) and poe_ports:
-        allowed_ports = {str(x).strip() for x in poe_ports if str(x).strip()}
-        if safe_port not in allowed_ports:
-            return {'ok': False, 'status': 'REJECTED', 'detail': f'parent port not in trusted PoE inventory: {safe_port}'}
-    elif not allow_unverified:
-        return {'ok': False, 'status': 'REJECTED', 'detail': 'parent PoE port inventory not verified (set auto_remediation.allow_unverified_poe_port=true to override explicitly)'}
     host = str(parent.get('ip') or '').strip()
     if not host:
         return {'ok': False, 'status': 'REJECTED', 'detail': 'parent IP missing'}
+
+    live_query = None
+    if not dry_run and bool(ar.get('live_poe_inventory', False)):
+        def live_query():
+            res = _remediation_ssh_exec(cfg, host, '/interface/ethernet/poe/print terse')
+            if not res.get('ok'):
+                raise RuntimeError(
+                    (res.get('stderr') or res.get('stdout') or 'live PoE query failed')[:200])
+            return (res.get('stdout') or '') + '\n' + (res.get('stderr') or '')
+
+    proof = verify_poe_port(parent, safe_port, cfg, live_query=live_query)
+    if not proof.get('ok'):
+        return {
+            'ok': False,
+            'status': 'REJECTED',
+            'detail': str(proof.get('reason') or 'PoE port not verified')[:300],
+            'poe_source': proof.get('source'),
+        }
     cmd = build_poe_cycle_command(safe_port)
     if dry_run:
-        return {'ok': True, 'status': 'DRY_RUN', 'detail': f'dry-run: would cycle PoE on {parent_name} port {safe_port}', 'command_preview': cmd, 'parent': parent_name, 'port': safe_port}
+        return {'ok': True, 'status': 'DRY_RUN', 'detail': f'dry-run: would cycle PoE on {parent_name} port {safe_port}', 'command_preview': cmd, 'parent': parent_name, 'port': safe_port, 'poe_source': proof.get('source')}
     try:
         res = _remediation_ssh_exec(cfg, host, cmd)
     except Exception as e:
@@ -2057,6 +2104,23 @@ def check_auto_remediation():
                        'ok': False, 'status': 'REJECTED', 'detail': 'distributed lock active/failed', 'dry_run': bool(decision.dry_run)}
                 _remediation_record(rec)
                 continue
+            # Durable idempotency: at most one real side effect per cooldown window
+            # across workers, even if in-memory bookkeeping is lost on restart.
+            idem_key = None
+            idem_owner = REMEDIATION_LOCK_OWNERS.get(rkey)
+            if not decision.dry_run:
+                idem_window = max(60, int(rule.get('cooldown_minutes', 60) or 60) * 60)
+                idem_key = f"{rkey}|{int(now // idem_window)}"
+                try:
+                    claimed = _get_remediation_lock().claim_action(idem_key, owner=idem_owner)
+                except Exception:
+                    claimed = False
+                if not claimed:
+                    rec = {'ts': now, 'rule': rule.get('name'), 'action': action, 'target': name or ip, 'ip': ip,
+                           'ok': False, 'status': 'REJECTED', 'detail': 'duplicate action blocked by idempotency key', 'dry_run': False}
+                    _remediation_record(rec)
+                    _remediation_lock_release(rkey)
+                    continue
             in_progress.add(rkey)
             try:
                 result = {'ok': False, 'status': 'FAILED', 'detail': 'unsupported action'}
@@ -2116,6 +2180,17 @@ def check_auto_remediation():
                 _remediation_record(rec, notify_text=notify_text)
             finally:
                 in_progress.discard(rkey)
+                if idem_key:
+                    try:
+                        status = str((result or {}).get('status') or '')
+                        if status in ('SUCCESS', 'FAILED'):
+                            _get_remediation_lock().complete_action(
+                                idem_key, owner=idem_owner, status=status)
+                        else:
+                            # Rejected/dry-run/unsupported never produced a side effect.
+                            _get_remediation_lock().clear_action(idem_key, owner=idem_owner)
+                    except Exception:
+                        pass
                 _remediation_lock_release(rkey)
 
 
@@ -3805,7 +3880,8 @@ def classify(ip):
     try:
         community = str(SNMP.get("community") or "public")
         client = SNMPClient(ip, community, port=_as_int(SNMP.get("port", 161), 161, 1),
-                            timeout=0.9, retries=0)
+                            timeout=0.9, retries=0,
+                            require_v3=bool(SNMP.get("require_v3", False)))
         vals = client.get([SYS_OIDS["descr"], SYS_OIDS["objectid"]])
         client.close()
         vendor = _detect_vendor(vals.get(SYS_OIDS["descr"]), vals.get(SYS_OIDS["objectid"]))
@@ -4280,7 +4356,8 @@ def _snmp_identity(ip, timeout=1.0):
     try:
         community = str(SNMP.get("community") or "public")
         port = _as_int(SNMP.get("port", 161), 161, 1)
-        client = SNMPClient(ip, community=community, port=port, timeout=timeout, retries=0)
+        client = SNMPClient(ip, community=community, port=port, timeout=timeout, retries=0,
+                            require_v3=bool(SNMP.get("require_v3", False)))
         res = client.get(["1.3.6.1.2.1.1.1.0"])
         descr = str((res or {}).get("1.3.6.1.2.1.1.1.0") or "").lower()
     except Exception:

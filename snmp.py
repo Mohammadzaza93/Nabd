@@ -11,7 +11,8 @@
 import socket
 import threading
 
-__all__ = ["SNMPClient", "SNMPError", "SNMPTimeout", "oid_under", "to_int"]
+__all__ = ["SNMPClient", "SNMPError", "SNMPTimeout", "SNMPAuthError",
+           "enforce_version_policy", "oid_under", "to_int"]
 
 # أنواع قيم BER في SNMP
 TAG_INTEGER = 0x02
@@ -228,9 +229,31 @@ def to_int(value, default=0):
         return default
 
 
+def enforce_version_policy(*, require_v3=False, version=1, allow_v2c=True):
+    """Refuse insecure SNMP downgrades (config-level policy).
+
+    Returns True when the requested version is permitted; raises
+    :class:`SNMPAuthError` otherwise.  ``version`` follows the internal
+    convention: 0/1 = SNMPv1/v2c, 3 = SNMPv3.
+    """
+    try:
+        version = int(version)
+    except (TypeError, ValueError):
+        version = 1
+    if require_v3 and version < 3:
+        raise SNMPAuthError(
+            "SNMPv3 مطلوب حسب السياسة: تم رفض الرجوع إلى SNMPv2c")
+    if not allow_v2c and version < 3:
+        raise SNMPAuthError(
+            "SNMPv2c معطّل حسب السياسة: استخدم SNMPv3")
+    return True
+
+
 class SNMPClient:
     def __init__(self, host, community="public", port=161, timeout=2.0,
-                 retries=1, version=1):
+                 retries=1, version=1, require_v3=False, allow_v2c=True):
+        enforce_version_policy(require_v3=require_v3, version=version,
+                               allow_v2c=allow_v2c)
         self.host = str(host)
         self.community = str(community or "public")
         self.port = int(port or 161)

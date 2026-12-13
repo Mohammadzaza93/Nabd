@@ -62,6 +62,8 @@ snmp:
   port: 161
   timeout: 1.5
   retries: 1
+  require_v3: false        # true = ارفض أي رجوع إلى SNMPv2c (يتطلب snmp.v3 مهيأ)
+  allow_v2c_fallback: true # عند عدم اشتراط v3: هل يُسمح باستخدام v2c؟
   poll_seconds: 60   # كل كم ثانية يُستعلم عن الأجهزة
   history_points: 120   # عدد نقاط رسم الحركة في الذاكرة
   cpu_warn: 85   # نسبة CPU التي تُطلق تنبيهاً
@@ -178,6 +180,9 @@ config_backup:
     password: ""           # يفضّل استخدام مفاتيح SSH بدل كلمة المرور
     port: 22
     timeout: 15
+    strict_host_key: true          # true = تحقق صارم من مفتاح المضيف
+    known_hosts: ""                # مطلوب مع strict_host_key (ملف known_hosts)
+    allow_insecure_host_key: false # لا تُفعّلها إلا لسبب أمني واضح
   commands:
     mikrotik: "/export show-sensitive"
     routeros: "/export show-sensitive"
@@ -233,6 +238,22 @@ anomaly_detection:
 # استجابة تلقائية للأعطال (MVP) - معطلة افتراضياً
 auto_remediation:
   enabled: false
+  dry_run: false
+  # أمان PoE: لا تُنفّذ دورة PoE إلا إذا أثبت جرد المنافذ أن المنفذ يدعم PoE.
+  allow_unverified_poe_port: false  # true = تجاوز التحقق صراحةً (غير مستحسن)
+  live_poe_inventory: false         # true = استعلام حي (قراءة فقط) عن منافذ PoE عبر SSH
+  lock_ttl_seconds: 600             # مدة قفل/lease العملية قبل انتهاء صلاحيته
+  strict_host_key: true             # تحقق صارم من مفتاح SSH
+  known_hosts: ""                   # مطلوب مع strict_host_key
+  allow_insecure_host_key: false    # تجاوز صريح فقط
+  ssh:                              # اختياري: إعدادات SSH خاصة بالاستجابة التلقائية
+    user: ""
+    password: ""
+    port: 22
+    timeout: 15
+    strict_host_key: true
+    known_hosts: ""
+    allow_insecure_host_key: false
   rules: []
   # مثال:
   # rules:

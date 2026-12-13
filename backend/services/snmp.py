@@ -184,11 +184,15 @@ def _make_snmp_client(dev):
     """ينشئ عميل SNMP المناسب للجهاز: v3 إن كان مفعّلاً، وإلا v2c.
 
     الأولوية: community خاصة بالجهاز (v2c) ثم SNMPv3 إذا كان مفعّلاً في الإعدادات.
+    عند تفعيل ``snmp.require_v3`` يُرفض أي رجوع إلى v2c (fail-closed).
     """
     community, port, timeout, retries = _snmp_credentials(dev)
     v3 = SNMP.get("v3") or {}
-    if (not (dev.get("snmp_community") or "").strip()
-            and v3.get("enabled") and v3.get("user")):
+    require_v3 = bool(SNMP.get("require_v3", False))
+    v3_ready = bool(v3.get("enabled") and v3.get("user"))
+    if require_v3:
+        if not v3_ready:
+            raise SNMPError("SNMPv3 مطلوب حسب السياسة لكنه غير مهيأ (snmp.v3.user/enabled)")
         from snmpv3 import SNMPv3Client
         return SNMPv3Client(dev["ip"], v3["user"],
                             auth_key=v3.get("auth_password") or "",
@@ -197,7 +201,17 @@ def _make_snmp_client(dev):
                             priv_protocol=v3.get("priv_protocol") or "aes128",
                             security_level=v3.get("security_level") or "authPriv",
                             port=port, timeout=timeout, retries=retries)
-    return SNMPClient(dev["ip"], community, port=port, timeout=timeout, retries=retries)
+    if (not (dev.get("snmp_community") or "").strip() and v3_ready):
+        from snmpv3 import SNMPv3Client
+        return SNMPv3Client(dev["ip"], v3["user"],
+                            auth_key=v3.get("auth_password") or "",
+                            priv_key=v3.get("priv_password") or "",
+                            auth_protocol=v3.get("auth_protocol") or "sha",
+                            priv_protocol=v3.get("priv_protocol") or "aes128",
+                            security_level=v3.get("security_level") or "authPriv",
+                            port=port, timeout=timeout, retries=retries)
+    return SNMPClient(dev["ip"], community, port=port, timeout=timeout, retries=retries,
+                      require_v3=False, allow_v2c=bool(SNMP.get("allow_v2c_fallback", True)))
 
 
 def _if_name(row, index):
