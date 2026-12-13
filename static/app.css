@@ -896,3 +896,10 @@ details.inline-details summary, .modal details summary{font-weight:700;cursor:po
   #view-devices .bar #add{flex:1 1 100%}
   .views{top:0}
 }
+
+.head-search-label{font-size:12px;font-weight:800;color:var(--tx);white-space:nowrap}
+.head-search .i{color:var(--mut)}
+
+.head-search{gap:12px}
+.head-search-label{font-size:13px;font-weight:800;color:var(--tx);white-space:nowrap;padding-inline-end:10px;border-inline-end:1px solid var(--line2)}
+.head-search input::placeholder{color:var(--mut)}
