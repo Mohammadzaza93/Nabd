@@ -1864,15 +1864,13 @@ def _remediation_lock_acquire(key, ttl=300):
     try:
         db_exec("CREATE TABLE IF NOT EXISTS remediation_locks(key TEXT PRIMARY KEY, ts REAL, owner TEXT)")
         db_exec("DELETE FROM remediation_locks WHERE ts < ?", (now - float(ttl),))
-        # atomic-ish claim: delete stale then insert; if another worker inserted, this fails
-        row = db_exec("SELECT key FROM remediation_locks WHERE key=?", (key,))
-        if row:
-            return False
+        # rely on PRIMARY KEY uniqueness for atomic claim across workers/processes
         db_exec("INSERT INTO remediation_locks(key,ts,owner) VALUES(?,?,?)", (key, now, owner))
         row2 = db_exec("SELECT owner FROM remediation_locks WHERE key=?", (key,))
         got = row2[0][0] if row2 and row2[0] else None
         return str(got) == owner
     except Exception:
+        # duplicate key / lock contention / db unavailable => fail closed
         return False
 
 
@@ -1976,6 +1974,18 @@ def _remediation_poe_cycle(dev, cfg, *, dry_run=False):
     parent_kind = str(parent.get('kind') or '').strip().lower()
     if parent_kind and parent_kind not in ('mikrotik', 'router', 'switch'):
         return {'ok': False, 'status': 'REJECTED', 'detail': f'parent device kind not supported for PoE: {parent_kind}'}
+    # Conservative PoE capability/port proof from local trusted inventory.
+    ar = (cfg.get('auto_remediation') or {}) if isinstance(cfg, dict) else {}
+    allow_unverified = bool(ar.get('allow_unverified_poe_port', False))
+    poe_ports = parent.get('poe_ports')
+    if isinstance(poe_ports, str):
+        poe_ports = [x.strip() for x in poe_ports.split(',') if x.strip()]
+    if isinstance(poe_ports, list) and poe_ports:
+        allowed_ports = {str(x).strip() for x in poe_ports if str(x).strip()}
+        if safe_port not in allowed_ports:
+            return {'ok': False, 'status': 'REJECTED', 'detail': f'parent port not in trusted PoE inventory: {safe_port}'}
+    elif not allow_unverified:
+        return {'ok': False, 'status': 'REJECTED', 'detail': 'parent PoE port inventory not verified (set auto_remediation.allow_unverified_poe_port=true to override explicitly)'}
     host = str(parent.get('ip') or '').strip()
     if not host:
         return {'ok': False, 'status': 'REJECTED', 'detail': 'parent IP missing'}

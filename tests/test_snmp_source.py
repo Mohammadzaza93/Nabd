@@ -106,3 +106,24 @@ def test_recv_response_ignores_wrong_source_and_accepts_expected(monkeypatch):
     assert vbs == [('1.3.6.1', 'hi')]
     # first two packets were ignored (wrong ip, wrong port), third accepted
     assert calls['n'] >= 11
+
+
+def test_recv_response_parses_real_packet_and_filters_source(monkeypatch):
+    c = snmp.SNMPClient('host.example', community='public', timeout=0.1, retries=0)
+    req_id = 77
+    # Build real SNMPv2c response packet
+    varbind = snmp._tlv(0x30, snmp._enc_oid('1.3.6.1.2.1.1.1.0') + snmp._enc_octets('sysname'))
+    pdu = snmp._tlv(snmp.PDU_RESPONSE, snmp._enc_int(req_id) + snmp._enc_int(0) + snmp._enc_int(0) + snmp._tlv(0x30, varbind))
+    packet = snmp._tlv(0x30, snmp._enc_int(1) + snmp._enc_octets('public') + pdu)
+    sock = SeqSock([
+        (packet, ('203.0.113.9', 161)),   # wrong IP
+        (packet, ('198.51.100.10', 162)), # wrong port
+        (packet, ('198.51.100.10', 161)), # correct
+    ])
+    c._sock = sock
+    c._sock_family = socket.AF_INET
+    err, vbs = c._recv_response(req_id, expected_ip='198.51.100.10', expected_port=161, sock=sock)
+    assert err == 0
+    assert vbs[0][0] == '1.3.6.1.2.1.1.1.0'
+    assert vbs[0][1] == 'sysname'
+    assert sock.packets == []
