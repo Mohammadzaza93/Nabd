@@ -348,7 +348,7 @@ def _normalize_config(cfg):
             if tok:
                 clean_tokens.append(tok)
     agents["tokens"] = clean_tokens
-    agents["allow_legacy_tokens"] = bool(agents.get("allow_legacy_tokens", True))
+    agents["allow_legacy_tokens"] = bool(agents.get("allow_legacy_tokens", False))
 
     ad = cfg.get("anomaly_detection") or {}
     cfg["anomaly_detection"] = ad

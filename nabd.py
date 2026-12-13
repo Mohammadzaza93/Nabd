@@ -1862,7 +1862,14 @@ def _remediation_audit(rec):
 def _remediation_record(rec, notify_text=None, notify_type='auto_remediation'):
     AUTO_REMEDIATION_STATE.setdefault('history', []).append(rec)
     AUTO_REMEDIATION_STATE['history'] = AUTO_REMEDIATION_STATE['history'][-200:]
-    _remediation_audit(rec)
+    audit_ok = _remediation_audit(rec)
+    rec['audit_ok'] = bool(audit_ok)
+    if not audit_ok:
+        rec['status_note'] = ((str(rec.get('status_note') or '') + '; ') if rec.get('status_note') else '') + 'audit logging failed'
+        try:
+            notify(f"⚠️ فشل تسجيل تدقيق Auto-Remediation للهدف {rec.get('target') or '-'} ({rec.get('action') or '-'})", 'auto_remediation_audit')
+        except Exception:
+            pass
     if notify_text:
         try:
             notify(notify_text, notify_type)
@@ -2161,7 +2168,7 @@ def _agent_auth(req):
         cand = str(req.headers.get('X-Nabd-Agent-Token') or '').strip()
     if not cand:
         return None, 'none', 'missing token'
-    allow_legacy = bool(cfg.get('allow_legacy_tokens', True))
+    allow_legacy = bool(cfg.get('allow_legacy_tokens', False))
     for t in tokens:
         if isinstance(t, dict):
             tok = str(t.get('token') or '').strip()
