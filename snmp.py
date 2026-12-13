@@ -148,19 +148,30 @@ def _decode_int(value, signed=True):
 def _decode_oid(value):
     if not value:
         return ""
-    first = value[0]
+    # Decode BER OID subidentifiers as base-128 values.
+    subs = []
+    current = 0
+    has = False
+    for byte in value:
+        current = (current << 7) | (byte & 0x7F)
+        has = True
+        if not byte & 0x80:
+            subs.append(current)
+            current = 0
+            has = False
+    if has:
+        # malformed/truncated encoding; best-effort include last partial value
+        subs.append(current)
+    if not subs:
+        return ""
+    first = subs[0]
     if first < 40:
         arcs = [0, first]
     elif first < 80:
         arcs = [1, first - 40]
     else:
         arcs = [2, first - 80]
-    current = 0
-    for byte in value[1:]:
-        current = (current << 7) | (byte & 0x7F)
-        if not byte & 0x80:
-            arcs.append(current)
-            current = 0
+    arcs.extend(subs[1:])
     return ".".join(str(x) for x in arcs)
 
 
@@ -289,19 +300,25 @@ class SNMPClient:
 
     def _recv_response(self, req_id):
         sock = self._socket()
-        expected_ip = None
+        expected_ips = set()
         try:
-            expected_ip = socket.getaddrinfo(self.host, self.port, socket.AF_UNSPEC, socket.SOCK_DGRAM)[0][4][0]
+            for info in socket.getaddrinfo(self.host, self.port, socket.AF_UNSPEC, socket.SOCK_DGRAM):
+                ip = (info[4] or [None])[0]
+                if ip:
+                    expected_ips.add(str(ip))
         except Exception:
-            expected_ip = str(self.host)
+            pass
+        # Fallback: allow literal host match
+        if not expected_ips:
+            expected_ips.add(str(self.host))
         while True:
             data, addr = sock.recvfrom(65535)
             try:
-                src_ip = addr[0]
+                src_ip = str(addr[0])
                 src_port = int(addr[1])
             except Exception:
                 continue
-            if expected_ip and str(src_ip) != str(expected_ip):
+            if expected_ips and src_ip not in expected_ips:
                 continue
             if src_port != int(self.port):
                 continue

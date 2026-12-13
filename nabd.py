@@ -1839,16 +1839,24 @@ def check_anomaly_detection(force=False):
 
 
 def _remediation_audit(rec):
+    errors = []
     try:
         db_exec("INSERT INTO audit_log(ts,role,ip,action,target,details) VALUES(?,?,?,?,?,?)",
                 (float(rec.get('ts') or time.time()), 'system', str(rec.get('ip') or '-'),
                  'auto_remediation', str(rec.get('target') or '-'), json.dumps(rec, ensure_ascii=False)[:2000]))
-    except Exception:
-        pass
+    except Exception as e:
+        errors.append(f'db:{e}')
     try:
         log_event(float(rec.get('ts') or time.time()), str(rec.get('target') or 'auto-remediation'), str(rec.get('ip') or '-'), 'auto_remediation')
-    except Exception:
-        pass
+    except Exception as e:
+        errors.append(f'event:{e}')
+    if errors:
+        rec['audit_warning'] = '; '.join(errors)[:300]
+        try:
+            log(f"[auto-remediation] audit logging failed: {rec['audit_warning']}")
+        except Exception:
+            pass
+    return not bool(errors)
 
 
 def _remediation_record(rec, notify_text=None, notify_type='auto_remediation'):
@@ -1922,9 +1930,16 @@ def _remediation_poe_cycle(dev, cfg, *, dry_run=False):
     parent = DEVS.get(parent_name)
     if not parent:
         return {'ok': False, 'status': 'REJECTED', 'detail': f'parent device not found: {parent_name}'}
-    # Relationship check: target must declare this parent.
+    # Relationship checks: target must be assigned to this exact parent and port.
     if str(dev.get('parent') or '').strip() != parent_name:
         return {'ok': False, 'status': 'REJECTED', 'detail': 'device/parent relationship mismatch'}
+    if str(dev.get('parent_port') or '').strip() != safe_port:
+        return {'ok': False, 'status': 'REJECTED', 'detail': 'device parent_port mismatch'}
+    if str(parent.get('name') or '').strip() == str(dev.get('name') or '').strip():
+        return {'ok': False, 'status': 'REJECTED', 'detail': 'invalid self-parent relationship'}
+    parent_kind = str(parent.get('kind') or '').strip().lower()
+    if parent_kind and parent_kind not in ('mikrotik', 'router', 'switch'):
+        return {'ok': False, 'status': 'REJECTED', 'detail': f'parent device kind not supported for PoE: {parent_kind}'}
     host = str(parent.get('ip') or '').strip()
     if not host:
         return {'ok': False, 'status': 'REJECTED', 'detail': 'parent IP missing'}
@@ -2146,6 +2161,7 @@ def _agent_auth(req):
         cand = str(req.headers.get('X-Nabd-Agent-Token') or '').strip()
     if not cand:
         return None, 'none', 'missing token'
+    allow_legacy = bool(cfg.get('allow_legacy_tokens', True))
     for t in tokens:
         if isinstance(t, dict):
             tok = str(t.get('token') or '').strip()
@@ -2155,6 +2171,8 @@ def _agent_auth(req):
         else:
             tok = str(t or '').strip()
             if tok and cand == tok:
+                if not allow_legacy:
+                    return None, 'none', 'legacy token disabled'
                 req_name = str(req.args.get('agent') or req.headers.get('X-Nabd-Agent-Name') or '').strip()
                 return (req_name or None), 'legacy', None
     return None, 'none', 'invalid token'
@@ -2198,8 +2216,9 @@ def agent_make_config(data, host_url=''):
         ]
     }
     cmd = f"python nabd_agent.py agent-{name}.json"
-    note = 'أضف هذا token إلى agents.tokens في config.yaml على الخادم المركزي ثم طبّق الإعدادات.'
-    return {'ok': True, 'agent': name, 'token': token, 'config': config, 'command': cmd, 'note': note}
+    note = 'أضف هذا التوكن ككائن مرتبط بالوكيل في agents.tokens على الخادم المركزي (name/token) ثم طبّق الإعدادات. تجنّب التوكنات النصية المشتركة القديمة.'
+    token_entry = {'name': name, 'token': token}
+    return {'ok': True, 'agent': name, 'token': token, 'token_entry': token_entry, 'config': config, 'command': cmd, 'note': note}
 
 
 def agent_get_config(req):

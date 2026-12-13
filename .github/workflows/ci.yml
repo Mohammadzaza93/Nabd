@@ -171,6 +171,12 @@ jobs:
       - name: Login and roles
         run: python tests/test_auth.py
 
+      - name: Auto-remediation security test
+        run: python -m pytest tests/test_auto_remediation_security.py -q
+
+      - name: Remote agents security test
+        run: python -m pytest tests/test_agents_security.py -q
+
       - name: Validate compose files
         run: |
           POSTGRES_PASSWORD=ci-test NABD_DASH_PASSWORD=ci-test docker compose config --quiet
