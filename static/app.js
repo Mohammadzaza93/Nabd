@@ -456,6 +456,27 @@ function renderSnmpChip(j){
 function renderEvents(j){
   const ev = $("ev");
   const frag = document.createDocumentFragment();
+  const warn = (j.warnings || []).find(w => w && w.code === "events_unavailable");
+  if (warn){
+    const tr = document.createElement("tr");
+    const cell = td(warn.message || "تعذّر تحميل سجل الأحداث", "sub");
+    cell.colSpan = 3;
+    tr.appendChild(cell);
+    frag.appendChild(tr);
+    ev.replaceChildren(frag);
+    $("evcount").textContent = "(!)";
+    return;
+  }
+  if (!j.events || !j.events.length){
+    const tr = document.createElement("tr");
+    const cell = td("لا توجد أحداث", "sub");
+    cell.colSpan = 3;
+    tr.appendChild(cell);
+    frag.appendChild(tr);
+    ev.replaceChildren(frag);
+    $("evcount").textContent = "";
+    return;
+  }
   for (const e of j.events){
     const tr = document.createElement("tr");
     tr.appendChild(td(fmtDur(j.now - e.ts) + " مضت", "sub"));
