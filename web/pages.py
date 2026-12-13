@@ -28,34 +28,78 @@ LOGIN_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta name="theme-color" content="#0c1118">
 <script>try{var t=localStorage.getItem("nabd.theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
-:root{color-scheme:dark;--bg:#0c1118;--surface:#131a23;--line:#33435a;--tx:#e8eef6;--mut:#97a6ba;--accent:#3d82f6;--bad:#ff6b63}
-:root[data-theme="light"]{color-scheme:light;--bg:#f3f5f9;--surface:#fff;--line:#c9d2df;--tx:#151d29;--mut:#55657a;--accent:#2563d9;--bad:#c4302b}
+:root{color-scheme:dark;--bg:#0a1018;--bg2:#101925;--surface:#141d2a;--line:#2a3a52;--line2:#3a4f6d;--tx:#edf3fb;--mut:#9aacbf;--accent:#4a8df7;--accent2:#7c6cff;--bad:#ff6b63;--ok:#3ecf72}
+:root[data-theme="light"]{color-scheme:light;--bg:#eef3f9;--bg2:#e7eef8;--surface:#ffffff;--line:#d6e0ec;--line2:#b9c8da;--tx:#162235;--mut:#5f7188;--accent:#2f6fe0;--accent2:#6a5be2;--bad:#d83a34;--ok:#179157}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:var(--bg);color:var(--tx);
-  font-family:system-ui,"Segoe UI",Tahoma,Arial,sans-serif}
-form{width:min(360px,100%);display:grid;gap:14px;padding:28px;background:var(--surface);border:1px solid var(--line);border-radius:16px}
-h1{margin:0;font-size:22px}
-p{margin:0;color:var(--mut);font-size:13px}
-label{display:grid;gap:6px;font-size:13px;color:var(--mut)}
-input,button{font:inherit;min-height:42px;border-radius:10px}
-input{padding:8px 12px;border:1px solid var(--line);background:transparent;color:var(--tx)}
-button{border:0;background:var(--accent);color:#fff;font-weight:700;cursor:pointer}
-button:disabled{opacity:.6}
-#msg{color:var(--bad);min-height:1.4em}
-a.app-link{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:2px;
-  min-height:40px;border:1px solid var(--line);border-radius:10px;color:var(--mut);
-  font-size:13px;font-weight:600;text-decoration:none}
-a.app-link:hover{color:var(--tx);border-color:var(--accent)}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:
+  radial-gradient(ellipse 60% 50% at 20% 10%, rgba(74,141,247,.18), transparent 60%),
+  radial-gradient(ellipse 45% 40% at 80% 80%, rgba(124,108,255,.14), transparent 60%),
+  linear-gradient(180deg,var(--bg),var(--bg2));color:var(--tx);
+  font-family:system-ui,"Segoe UI","Noto Sans Arabic",Tahoma,Arial,sans-serif}
+.shell{width:min(980px,100%);display:grid;grid-template-columns:1.1fr minmax(0,420px);gap:28px;align-items:center}
+.hero{padding:10px 10px 10px 0}
+.brand{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+.logo{width:54px;height:54px;border-radius:16px;display:grid;place-items:center;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;box-shadow:0 10px 28px rgba(74,141,247,.28)}
+.logo svg{width:30px;height:30px}
+.brand h1{margin:0;font-size:30px;line-height:1}
+.brand p{margin:4px 0 0;color:var(--mut);font-size:13px}
+.hero h2{margin:0 0 10px;font-size:34px;line-height:1.25;letter-spacing:-.01em}
+.hero .lead{margin:0;color:var(--mut);font-size:15px;line-height:1.9;max-width:520px}
+.features{display:grid;gap:10px;margin-top:26px;max-width:520px}
+.feat{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid rgba(255,255,255,.06);
+  background:rgba(255,255,255,.025);border-radius:14px}
+:root[data-theme="light"] .feat{border-color:var(--line);background:rgba(255,255,255,.55)}
+.feat .dot{width:10px;height:10px;border-radius:50%;margin-top:7px;background:var(--ok);box-shadow:0 0 0 4px rgba(62,207,114,.12);flex:0 0 auto}
+.feat b{display:block;font-size:14px;margin-bottom:2px}
+.feat span{color:var(--mut);font-size:12.5px;line-height:1.7}
+form{width:100%;display:grid;gap:14px;padding:30px;background:var(--surface);border:1px solid var(--line);
+  border-radius:22px;box-shadow:0 20px 50px rgba(0,0,0,.22)}
+form h3{margin:0;font-size:22px}
+form .sub{margin:-4px 0 4px;color:var(--mut);font-size:13px;line-height:1.8}
+label{display:grid;gap:7px;font-size:13px;color:var(--mut);font-weight:600}
+input,button{font:inherit;min-height:46px;border-radius:12px}
+input{padding:10px 14px;border:1px solid var(--line2);background:transparent;color:var(--tx);outline:none;transition:border-color .15s,box-shadow .15s}
+input:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(74,141,247,.14)}
+button{border:0;background:linear-gradient(135deg,var(--accent),#5a7cf7);color:#fff;font-weight:800;cursor:pointer;
+  box-shadow:0 10px 24px rgba(74,141,247,.25);transition:transform .06s,filter .15s}
+button:hover{filter:brightness(1.06)}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.65;cursor:default}
+#msg{color:var(--bad);min-height:1.4em;margin:0;font-size:13px}
+a.app-link{display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;border:1px solid var(--line);
+  border-radius:12px;color:var(--mut);font-size:13px;font-weight:700;text-decoration:none;background:transparent}
+a.app-link:hover{color:var(--tx);border-color:var(--line2);background:rgba(255,255,255,.02)}
+.foot{margin-top:4px;color:var(--mut);font-size:11.5px;text-align:center}
+@media (max-width:860px){.shell{grid-template-columns:1fr;max-width:480px}.hero{display:none}}
 </style></head><body>
-<div id="refresh-bar" class="refresh-bar" aria-hidden="true"><i id="refresh-bar-fill"></i></div>
-<form id="f">
-  <div><h1>نبض</h1><p>أدخل كلمة مرور المدير أو المشغّل أو المشاهد</p></div>
-  <label>كلمة المرور<input id="pw" type="password" autocomplete="current-password" required autofocus></label>
-  <label id="code-wrap" hidden>رمز التحقق (MFA)<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
-  <button id="go" type="submit">دخول</button>
-  <a class="app-link" href="/app">📱 تثبيت التطبيق على الجوال (بدون متجر)</a>
-  <p id="msg" role="alert"></p>
-</form>
+<div class="shell">
+  <div class="hero">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none"><path d="M5 34h13l5-13 9 26 7-19 4 6h16" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <div><h1>نبض</h1><p>منصة مراقبة الشبكة</p></div>
+    </div>
+    <h2>راقب شبكتك بوضوح.<br>واكتشف العطل قبل أن يتوسع.</h2>
+    <p class="lead">لوحة عربية لمراقبة الأجهزة والخوادم والكاميرات والروابط، مع تنبيهات وتشخيص وخريطة طوبولوجيا في مكان واحد.</p>
+    <div class="features">
+      <div class="feat"><span class="dot"></span><div><b>مراقبة حيّة</b><span>حالة الأجهزة، الاستجابة، والتنبيهات لحظة بلحظة.</span></div></div>
+      <div class="feat"><span class="dot" style="background:var(--accent);box-shadow:0 0 0 4px rgba(74,141,247,.12)"></span><div><b>خريطة وتشخيص</b><span>افهم علاقة الأجهزة ببعضها واعرف سبب العطل بسرعة.</span></div></div>
+    </div>
+  </div>
+  <form id="f">
+    <div class="brand" style="margin-bottom:6px">
+      <span class="logo" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none"><path d="M5 34h13l5-13 9 26 7-19 4 6h16" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <div><h1>نبض</h1><p>منصة مراقبة الشبكة</p></div>
+    </div>
+    <div><h3>تسجيل الدخول</h3><p class="sub">أدخل كلمة مرور المدير أو المشغّل أو المشاهد للوصول إلى لوحة المراقبة.</p></div>
+    <label>كلمة المرور<input id="pw" type="password" autocomplete="current-password" required autofocus placeholder="••••••••"></label>
+    <label id="code-wrap" hidden>رمز التحقق (MFA)<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
+    <button id="go" type="submit">دخول إلى اللوحة</button>
+    <a class="app-link" href="/app">📱 تثبيت التطبيق على الجوال</a>
+    <p id="msg" role="alert"></p>
+    <div class="foot">وصول آمن · جلسة محمية</div>
+  </form>
+</div>
 <script>
 document.getElementById("f").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -98,7 +142,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script>try{var t=localStorage.getItem("nabd.theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="/static/app.css?v=__V__"></head><body>
-<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol><symbol id="i-incidents" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-infra" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 9a6 6 0 0 1 8 0M5 6a10 10 0 0 1 14 0"/></symbol><symbol id="i-clients" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 8v4M5 16v-2h14v2"/></symbol><symbol id="i-reports" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol><symbol id="i-alerts" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4"/></symbol><symbol id="i-events" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol><symbol id="i-health" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol><symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20zM12 10v4M12 17h.01"/></symbol></svg>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol><symbol id="i-incidents" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-infra" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 9a6 6 0 0 1 8 0M5 6a10 10 0 0 1 14 0"/></symbol><symbol id="i-clients" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 8v4M5 16v-2h14v2"/></symbol><symbol id="i-reports" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol><symbol id="i-alerts" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4"/></symbol><symbol id="i-events" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol><symbol id="i-health" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol><symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20zM12 10v4M12 17h.01"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol></svg>
 <div id="toastBox" class="toasts" aria-live="polite" aria-atomic="false"></div>
 <header>
   <div class="brand">
@@ -109,7 +153,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   </div>
   <div class="head-right">
     <div class="head-search" title="بحث (Ctrl+K)">
-      <svg class="i" aria-hidden="true"><use href="#i-info"/></svg>
+      <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
       <input id="global-q" type="search" placeholder="بحث بالاسم أو IP… (Ctrl+K)" aria-label="بحث سريع">
       <kbd class="kbd">Ctrl K</kbd>
     </div>
@@ -195,12 +239,17 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <select id="group" aria-label="المجموعة"><option value="">كل المجموعات</option></select>
     <select id="kindFilter" aria-label="النوع">
       <option value="">كل الأنواع</option>
-      <option value="router">راوتر</option>
+      <option value="router">راوتر / MikroTik</option>
       <option value="switch">سويتش</option>
-      <option value="ap">نقطة وصول</option>
+      <option value="ap">نقطة وصول / واي فاي</option>
       <option value="server">سيرفر</option>
       <option value="camera">كاميرا</option>
+      <option value="nvr">NVR</option>
+      <option value="dvr">DVR</option>
       <option value="printer">طابعة</option>
+      <option value="pc">كمبيوتر</option>
+      <option value="ups">UPS</option>
+      <option value="internet">إنترنت</option>
       <option value="isp">مزود/إنترنت</option>
       <option value="device">جهاز</option>
     </select>
@@ -324,19 +373,26 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       </select>
       <select id="map-group" aria-label="مجموعة الأجهزة في الخريطة"><option value="">كل المجموعات</option></select>
       <button type="button" class="btn ghost mini" id="map-zoom-in" title="تكبير">＋</button>
+      <span class="map-zoom-label" id="map-zoom-label">100%</span>
       <button type="button" class="btn ghost mini" id="map-zoom-out" title="تصغير">－</button>
       <button type="button" class="btn ghost mini" id="map-fit">ملاءمة</button>
       <button type="button" class="btn ghost mini" id="map-reset">إعادة ترتيب</button>
       <button type="button" class="btn mini" id="map-discover">اكتشاف الروابط (LLDP/CDP)</button>
     </div>
-    <div class="mapwrap" id="mapwrap"></div>
-    <div class="map-legend">
-      <span><i style="background:var(--ok)"></i>يعمل</span>
-      <span><i style="background:var(--bad)"></i>متوقف</span>
-      <span><i style="background:var(--warn)"></i>لا يمكن الوصول</span>
-      <span><i style="background:var(--off)"></i>قيد الفحص</span>
-      <span><i style="background:var(--info)"></i>وضع صيانة</span>
-      <span>الخطوط: تبعية الأجهزة (يتبع)</span>
+    <div class="map-shell">
+      <div class="mapwrap" id="mapwrap"></div>
+      <div class="map-overlay">
+        <span class="map-overlay-pill"><svg class="i" aria-hidden="true"><use href="#i-map"/></svg>عرض حي للشبكة</span>
+        <div class="map-stats" id="map-stats" aria-label="ملخص حالات الخريطة"></div>
+      </div>
+    </div>
+    <div class="map-legend" aria-label="دليل ألوان الخريطة">
+      <span class="map-key"><i style="--c:var(--ok)"></i>يعمل</span>
+      <span class="map-key"><i style="--c:var(--bad)"></i>متوقف</span>
+      <span class="map-key"><i style="--c:var(--warn)"></i>لا يمكن الوصول</span>
+      <span class="map-key"><i style="--c:var(--off)"></i>قيد الفحص</span>
+      <span class="map-key"><i style="--c:var(--info)"></i>وضع صيانة</span>
+      <span class="map-key muted">الخطوط تمثّل علاقة «يتبع» بين الأجهزة</span>
     </div>
   </section>
 
@@ -599,8 +655,18 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div id="derr" class="err" hidden></div>
     <label>اسم الجهاز<input id="f-name" required maxlength="64" autocomplete="off"></label>
     <label>عنوان IP<input id="f-ip" required inputmode="numeric" maxlength="15" placeholder="192.168.1.10" autocomplete="off"></label>
-    <label>النوع<input id="f-kind" list="dl-kinds" maxlength="32" placeholder="device"></label>
-    <label>المجموعة<input id="f-group" list="dl-groups" maxlength="64" placeholder="عام"></label>
+    <label>النوع<span class="combo" id="combo-kind">
+      <svg class="i combo-ico" aria-hidden="true"><use href="#i-devices"/></svg>
+      <input id="f-kind" maxlength="32" autocomplete="off" spellcheck="false" placeholder="اختر النوع أو اكتبه…" role="combobox" aria-expanded="false" aria-controls="menu-kind" aria-autocomplete="list">
+      <span class="combo-caret" aria-hidden="true"><svg class="i"><use href="#i-chevron"/></svg></span>
+      <span class="combo-menu" id="menu-kind" role="listbox" aria-label="أنواع الأجهزة" hidden></span>
+    </span></label>
+    <label>المجموعة<span class="combo" id="combo-group">
+      <svg class="i combo-ico" aria-hidden="true"><use href="#i-net"/></svg>
+      <input id="f-group" maxlength="64" autocomplete="off" spellcheck="false" placeholder="اختر المجموعة أو اكتبها…" role="combobox" aria-expanded="false" aria-controls="menu-group" aria-autocomplete="list">
+      <span class="combo-caret" aria-hidden="true"><svg class="i"><use href="#i-chevron"/></svg></span>
+      <span class="combo-menu" id="menu-group" role="listbox" aria-label="مجموعات الأجهزة" hidden></span>
+    </span></label>
     <label>يتبع جهازاً (اختياري)<input id="f-parent" list="dl-parents" maxlength="64"></label>
     <div class="grid2">
       <label>مراقبة SNMP
@@ -642,13 +708,6 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       </div>
       <div class="hint">اكتب OID كاملاً مثل 1.3.6.1.4.1.14988.1.1.3.10.0. حدّدا التحذير والخطر بالوحدة بعد الضرب في معامل Scale، وفعّل «قيمة منخفضة خطرة» لدرجات الحرارة السالبة أو قوة الإشارة.</div>
     </details>
-    <datalist id="dl-kinds">
-      <option value="router"></option><option value="internet"></option><option value="isp"></option>
-      <option value="switch"></option><option value="dvr"></option><option value="camera"></option>
-      <option value="server"></option><option value="wifi"></option><option value="printer"></option>
-      <option value="device"></option>
-    </datalist>
-    <datalist id="dl-groups"></datalist>
     <datalist id="dl-parents"></datalist>
     <div class="modal-actions">
       <button type="submit" class="btn primary">حفظ</button>
