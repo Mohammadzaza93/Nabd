@@ -330,7 +330,25 @@ def _normalize_config(cfg):
     tokens = agents.get("tokens") or []
     if isinstance(tokens, str):
         tokens = [tokens]
-    agents["tokens"] = [str(t).strip() for t in tokens if str(t).strip()][:50]
+    if not isinstance(tokens, list):
+        tokens = []
+    clean_tokens = []
+    for t in tokens[:100]:
+        if isinstance(t, dict):
+            tok = str(t.get('token') or '').strip()
+            name = str(t.get('name') or t.get('agent') or '').strip()
+            if not tok:
+                continue
+            row = {'token': tok}
+            if name:
+                row['name'] = name[:80]
+            clean_tokens.append(row)
+        else:
+            tok = str(t or '').strip()
+            if tok:
+                clean_tokens.append(tok)
+    agents["tokens"] = clean_tokens
+    agents["allow_legacy_tokens"] = bool(agents.get("allow_legacy_tokens", True))
 
     ad = cfg.get("anomaly_detection") or {}
     cfg["anomaly_detection"] = ad
@@ -345,6 +363,26 @@ def _normalize_config(cfg):
     ar = cfg.get("auto_remediation") or {}
     cfg["auto_remediation"] = ar
     ar["enabled"] = bool(ar.get("enabled", False))
+    ar["dry_run"] = bool(ar.get("dry_run", False))
+    ar["strict_host_key"] = bool(ar.get("strict_host_key", True))
+    ar["allow_insecure_host_key"] = bool(ar.get("allow_insecure_host_key", False))
+    ar["known_hosts"] = str(ar.get("known_hosts") or "").strip()[:500]
+    allowed_actions = ar.get("allowed_actions") or ["webhook", "reboot", "poe_cycle"]
+    if isinstance(allowed_actions, list):
+        ar["allowed_actions"] = [str(x).strip().lower()[:30] for x in allowed_actions if str(x).strip()][:20]
+    else:
+        ar["allowed_actions"] = ["webhook", "reboot", "poe_cycle"]
+    ssh = ar.get("ssh") or {}
+    if not isinstance(ssh, dict):
+        ssh = {}
+    ar["ssh"] = {
+        "user": str(ssh.get("user") or "").strip()[:128],
+        "password": str(ssh.get("password") or ""),
+        "port": _as_int(ssh.get("port", 22), 22, 1),
+        "timeout": _as_int(ssh.get("timeout", 15), 15, 3),
+        "strict_host_key": bool(ssh.get("strict_host_key", ar["strict_host_key"])),
+        "known_hosts": str(ssh.get("known_hosts") or ar["known_hosts"] or "").strip()[:500],
+    }
     rules = ar.get("rules") or []
     clean_rules = []
     for r in rules[:50]:
@@ -353,6 +391,7 @@ def _normalize_config(cfg):
         clean_rules.append({
             "name": str(r.get("name") or "rule").strip()[:80],
             "enabled": bool(r.get("enabled", True)),
+            "dry_run": bool(r.get("dry_run", False)),
             "when_type": str(r.get("when_type") or "device_down").strip()[:40],
             "name_contains": str(r.get("name_contains") or "").strip().lower()[:80],
             "kind": str(r.get("kind") or "").strip().lower()[:40],

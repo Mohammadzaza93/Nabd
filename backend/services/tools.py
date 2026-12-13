@@ -219,7 +219,7 @@ def reboot_options(cfg):
     ssh["command"] = (env.get("NABD_REBOOT_SSH_COMMAND")
                       or str(ssh.get("command") or "reboot")).strip()
     ssh["timeout"] = _to_float(ssh.get("timeout", 6.0), 6.0, 1.0)
-    ssh["strict_host_key"] = _truthy(ssh.get("strict_host_key"), False)
+    ssh["strict_host_key"] = _truthy(ssh.get("strict_host_key"), True)
 
     return {
         "enabled": _truthy(env.get("NABD_REBOOT_ENABLED"), _truthy(raw.get("enabled"))),
