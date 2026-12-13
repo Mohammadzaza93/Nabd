@@ -152,11 +152,10 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div><h1>نبض</h1><p>مراقبة الشبكة</p></div>
   </div>
   <div class="head-right">
-    <div class="head-search" title="بحث (Ctrl+K)">
-      <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
-      <input id="global-q" type="search" placeholder="بحث بالاسم أو IP… (Ctrl+K)" aria-label="بحث سريع">
-      <kbd class="kbd">Ctrl K</kbd>
-    </div>
+    <label class="head-search" title="بحث عن جهاز">
+      <span class="head-search-label">بحث عن جهاز</span>
+      <input id="global-q" type="search" placeholder="الاسم أو IP..." aria-label="بحث عن جهاز">
+    </label>
     <div class="head-status">
       <span id="conn" class="conn live">مباشر</span>
       <span id="upd" class="muted"></span>
