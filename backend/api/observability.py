@@ -113,16 +113,23 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
         counts = {"total": len(devs), "up": 0, "down": 0, "unreachable": 0, "unknown": 0}
         for d in devs:
             counts[d["eff"]] = counts.get(d["eff"], 0) + 1
+        events_unavailable = False
         try:
             rows = db_exec(
                 "SELECT ts,name,ip,etype FROM events ORDER BY ts DESC LIMIT ?", (limit,)
             )
         except Exception:
             rows = []
+            events_unavailable = True
         events = [{"ts": r[0], "name": r[1], "ip": r[2], "type": r[3]} for r in rows]
         basic_auth_enabled = bool(get_basic_auth_enabled()) if callable(get_basic_auth_enabled) else True
         tls_active = bool(get_tls_active()) if callable(get_tls_active) else False
         warnings = []
+        if events_unavailable:
+            warnings.append({
+                "code": "events_unavailable",
+                "message": "تعذّر تحميل سجل الأحداث",
+            })
         if basic_auth_enabled and bool(get_dash_pw()) and not (tls_active or request.is_secure):
             warnings.append({
                 "code": "basic_auth_without_tls",
@@ -133,7 +140,7 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
         if mfa_enabled and not mfa_from_env:
             warnings.append({
                 "code": "mfa_secret_in_config",
-                "message": "????? MFA ????? ???? config.yaml? ?????? ???? ??? ??????? NABD_MFA_SECRET ?????? ??????? ?????.",
+                "message": "سرّ المصادقة الثنائية محفوظ في ملف الإعدادات. استخدم متغير البيئة NABD_MFA_SECRET بدلاً منه.",
             })
         tracker = get_ping_tracker() if callable(get_ping_tracker) else None
         if tracker and hasattr(tracker, "status"):
@@ -221,15 +228,15 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
              for n, s in states.items()
              if isinstance((s.get("summary") or {}).get("cpu"), (int, float))])
         add("nabd_device_memory_percent", "SNMP memory usage percentage", "gauge",
-            [({"name": n}, round(s["summary"]["mem_pct"], 1))
+            [({"device": n, "name": n}, round(s["summary"]["mem_pct"], 1))
              for n, s in states.items()
              if isinstance((s.get("summary") or {}).get("mem_pct"), (int, float))])
         add("nabd_device_traffic_in_bps", "Inbound traffic bits per second", "gauge",
-            [({"name": n}, round(s["summary"]["in_bps"], 1))
+            [({"device": n, "name": n}, round(s["summary"]["in_bps"], 1))
              for n, s in states.items()
              if isinstance((s.get("summary") or {}).get("in_bps"), (int, float))])
         add("nabd_device_traffic_out_bps", "Outbound traffic bits per second", "gauge",
-            [({"name": n}, round(s["summary"]["out_bps"], 1))
+            [({"device": n, "name": n}, round(s["summary"]["out_bps"], 1))
              for n, s in states.items()
              if isinstance((s.get("summary") or {}).get("out_bps"), (int, float))])
         total = {"up": 0, "down": 0, "unreachable": 0, "unknown": 0}
