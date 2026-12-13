@@ -75,11 +75,22 @@ def test_poe_cycle_dry_run_does_not_exec_ssh(monkeypatch):
         called['ssh'] += 1
         return {'ok': True}
     monkeypatch.setattr(nabd, '_remediation_ssh_exec', fake_ssh)
-    nabd.DEVS.clear(); nabd.DEVS['SW1'] = {'name': 'SW1', 'ip': '1.2.3.10'}
+    nabd.DEVS.clear(); nabd.DEVS['SW1'] = {'name': 'SW1', 'ip': '1.2.3.10', 'poe_ports': ['ether5']}
     dev = {'name': 'Cam1', 'ip': '1.2.3.4', 'parent': 'SW1', 'parent_port': 'ether5'}
     res = nabd._remediation_poe_cycle(dev, {'auto_remediation': {'enabled': True, 'dry_run': True}}, dry_run=True)
     assert res['ok'] is True
     assert res['status'] == 'DRY_RUN'
+    assert called['ssh'] == 0
+
+
+def test_poe_cycle_rejects_unverified_port_inventory(monkeypatch):
+    called = {'ssh': 0}
+    monkeypatch.setattr(nabd, '_remediation_ssh_exec', lambda *a, **k: called.__setitem__('ssh', called['ssh']+1) or {'ok': True})
+    nabd.DEVS.clear(); nabd.DEVS['SW1'] = {'name': 'SW1', 'ip': '1.2.3.10'}
+    dev = {'name': 'Cam1', 'ip': '1.2.3.4', 'parent': 'SW1', 'parent_port': 'ether5'}
+    res = nabd._remediation_poe_cycle(dev, {'auto_remediation': {'enabled': True}}, dry_run=False)
+    assert res['status'] == 'REJECTED'
+    assert 'inventory' in res.get('detail','').lower() or 'verified' in res.get('detail','').lower()
     assert called['ssh'] == 0
 
 
