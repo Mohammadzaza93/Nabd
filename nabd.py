@@ -1859,22 +1859,51 @@ def _remediation_audit(rec):
     return not bool(errors)
 
 
+def _remediation_lock_acquire(key, ttl=300):
+    now = time.time(); owner = f"{os.getpid()}:{id(threading.current_thread())}"
+    try:
+        db_exec("CREATE TABLE IF NOT EXISTS remediation_locks(key TEXT PRIMARY KEY, ts REAL, owner TEXT)")
+        db_exec("DELETE FROM remediation_locks WHERE ts < ?", (now - float(ttl),))
+        # atomic-ish claim: delete stale then insert; if another worker inserted, this fails
+        row = db_exec("SELECT key FROM remediation_locks WHERE key=?", (key,))
+        if row:
+            return False
+        db_exec("INSERT INTO remediation_locks(key,ts,owner) VALUES(?,?,?)", (key, now, owner))
+        row2 = db_exec("SELECT owner FROM remediation_locks WHERE key=?", (key,))
+        got = row2[0][0] if row2 and row2[0] else None
+        return str(got) == owner
+    except Exception:
+        return False
+
+
+def _remediation_lock_release(key):
+    try:
+        db_exec("DELETE FROM remediation_locks WHERE key=?", (key,))
+    except Exception:
+        pass
+
+
 def _remediation_record(rec, notify_text=None, notify_type='auto_remediation'):
     AUTO_REMEDIATION_STATE.setdefault('history', []).append(rec)
     AUTO_REMEDIATION_STATE['history'] = AUTO_REMEDIATION_STATE['history'][-200:]
     audit_ok = _remediation_audit(rec)
     rec['audit_ok'] = bool(audit_ok)
     if not audit_ok:
+        # Fail-closed for sensitive operations: do not report success without audit trail.
+        rec['ok'] = False
+        rec['status'] = 'FAILED_AUDIT'
         rec['status_note'] = ((str(rec.get('status_note') or '') + '; ') if rec.get('status_note') else '') + 'audit logging failed'
         try:
-            notify(f"⚠️ فشل تسجيل تدقيق Auto-Remediation للهدف {rec.get('target') or '-'} ({rec.get('action') or '-'})", 'auto_remediation_audit')
+            notify(f"⚠️ فشل تسجيل تدقيق Auto-Remediation للهدف {rec.get('target') or '-'} ({rec.get('action') or '-'}) - تم اعتباره فشلًا", 'auto_remediation_audit')
         except Exception:
             pass
+        return rec
     if notify_text:
         try:
             notify(notify_text, notify_type)
         except Exception:
             pass
+    return rec
 
 
 def _remediation_ssh_exec(cfg, host, command, *, timeout=15):
@@ -2013,6 +2042,11 @@ def check_auto_remediation():
                        'ok': False, 'status': 'REJECTED', 'detail': 'duplicate/concurrent execution blocked', 'dry_run': bool(decision.dry_run)}
                 _remediation_record(rec)
                 continue
+            if not _remediation_lock_acquire(rkey, ttl=300):
+                rec = {'ts': now, 'rule': rule.get('name'), 'action': action, 'target': name or ip, 'ip': ip,
+                       'ok': False, 'status': 'REJECTED', 'detail': 'distributed lock active/failed', 'dry_run': bool(decision.dry_run)}
+                _remediation_record(rec)
+                continue
             in_progress.add(rkey)
             try:
                 result = {'ok': False, 'status': 'FAILED', 'detail': 'unsupported action'}
@@ -2072,6 +2106,7 @@ def check_auto_remediation():
                 _remediation_record(rec, notify_text=notify_text)
             finally:
                 in_progress.discard(rkey)
+                _remediation_lock_release(rkey)
 
 
 def check_expiry_monitor(force=False):
