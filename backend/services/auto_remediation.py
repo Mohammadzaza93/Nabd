@@ -27,6 +27,8 @@ def validate_parent_port(port: object) -> str:
         raise RemediationError("parent_port مطلوب")
     if not isinstance(port, str):
         raise RemediationError("parent_port غير صالح")
+    if port != port.strip():
+        raise RemediationError("parent_port يحتوي مسافات/محارف تحكم غير مسموحة")
     raw = port.strip()
     if not raw:
         raise RemediationError("parent_port مطلوب")
