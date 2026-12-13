@@ -36,6 +36,9 @@ def register(app, *, guard, run_backup, list_backups, get_diff, get_file, status
 
     @bp.route("/api/config-backups/run", methods=["POST"])
     def api_config_backup_run():
+        blocked = _admin_only()
+        if blocked:
+            return blocked
         blocked = guard()
         if blocked:
             return blocked
