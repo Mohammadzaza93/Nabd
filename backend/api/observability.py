@@ -180,13 +180,13 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
     _alerts_cache = {"at": 0.0, "data": None}
 
     def _cached_active_alerts(max_age=10.0):
-        now = time.time()
+        now = time.monotonic()
         data = _alerts_cache["data"]
         if data is not None and now - _alerts_cache["at"] < max_age:
             return data
         data = active_alerts()
         _alerts_cache["data"] = data
-        _alerts_cache["at"] = time.time()
+        _alerts_cache["at"] = time.monotonic()
         return data
 
     @bp.route("/metrics")
