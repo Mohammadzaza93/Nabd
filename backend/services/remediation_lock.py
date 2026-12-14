@@ -147,7 +147,7 @@ class RemediationLock:
         except Exception:
             return False
 
-    def release(self, key, *, owner):
+    def release(self, key, *, owner, token=None):
         """Release a lease only when we still own it. Returns True if removed."""
         key = str(key or "").strip()
         owner = str(owner or "")
@@ -156,10 +156,12 @@ class RemediationLock:
         try:
             self.ensure_schema()
             rows = self._run(
-                "SELECT owner FROM %s WHERE key=?" % _LEASE_TABLE,
+                "SELECT owner, token FROM %s WHERE key=?" % _LEASE_TABLE,
                 (key,),
             )
             if not rows or str(rows[0][0]) != owner:
+                return False
+            if token is not None and str(rows[0][1] or "") != str(token):
                 return False
             self._run(
                 "DELETE FROM %s WHERE key=? AND owner=?" % _LEASE_TABLE,
