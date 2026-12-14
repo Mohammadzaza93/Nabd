@@ -5302,3 +5302,24 @@ try{
   else if (location.pathname === "/noc" || qnoc === "1") setNoc(true);
   else if (localStorage.getItem(NOCKEY)==="1") setNoc(true);
 }catch(e){}
+
+// ===== Responsive nav (mobile) =====
+(function(){
+  const btn = document.getElementById('nav-toggle');
+  const nav = document.getElementById('views');
+  const overlay = document.getElementById('nav-overlay');
+  if(!btn || !nav) return;
+  function setOpen(open){
+    document.body.classList.toggle('nav-open', !!open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if(overlay) overlay.hidden = !open;
+  }
+  btn.addEventListener('click', function(){ setOpen(!document.body.classList.contains('nav-open')); });
+  if(overlay) overlay.addEventListener('click', function(){ setOpen(false); });
+  nav.addEventListener('click', function(e){
+    const t = e.target.closest('[data-view]');
+    if(t && window.matchMedia('(max-width: 991.98px)').matches) setOpen(false);
+  });
+  window.addEventListener('resize', function(){ if(!window.matchMedia('(max-width: 991.98px)').matches) setOpen(false); });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape') setOpen(false); });
+})();

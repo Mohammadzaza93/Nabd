@@ -3148,6 +3148,8 @@ def totp_verify(secret, code, window=1):
 
 def _auth():
     g.role = auth.ADMIN
+    if request.path.startswith("/static/"):
+        return None
     if request.endpoint in ("observability.healthz", "observability.favicon",
                             "observability.public_status_page", "observability.api_public_status",
                             "observability.api_widget_summary",
@@ -3563,7 +3565,23 @@ def _init_app():
     app.after_request(_audit_write)
     # يثبّت رقم الإصدار في روابط CSS/JS: كل تعديل يغيّر الرابط فيتجاوز الكاش
     PAGE = (PAGE.replace("app.css?v=__V__", "app.css?v=" + _static_ver("app.css"), 1)
-                .replace("app.js?v=__V__", "app.js?v=" + _static_ver("app.js"), 1))
+                .replace("app.js?v=__V__", "app.js?v=" + _static_ver("app.js"), 1)
+                .replace("bootstrap.rtl.min.css?v=__V__", "bootstrap.rtl.min.css?v=" + _static_ver("vendor/bootstrap.rtl.min.css"), 1)
+                .replace("bootstrap.bundle.min.js?v=__V__", "bootstrap.bundle.min.js?v=" + _static_ver("vendor/bootstrap.bundle.min.js"), 1))
+    try:
+        import web.pages as _wp
+        _wp.PAGE = PAGE
+        _login = _wp.LOGIN_PAGE
+        _login = (_login.replace("app.css?v=__V__", "app.css?v=" + _static_ver("app.css"), 1)
+                        .replace("bootstrap.rtl.min.css?v=__V__", "bootstrap.rtl.min.css?v=" + _static_ver("vendor/bootstrap.rtl.min.css"), 1))
+        _wp.LOGIN_PAGE = _login
+        try:
+            import backend.api.auth as _auth_mod
+            _auth_mod.LOGIN_PAGE = _login
+        except Exception:
+            pass
+    except Exception:
+        pass
     _APP_READY = True
     return app
 

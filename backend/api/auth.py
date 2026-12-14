@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import base64
 import secrets
+import threading
 import time
+from collections import deque
 from urllib.parse import quote
 
 from flask import Blueprint, Response, jsonify, redirect, request
@@ -25,6 +27,42 @@ def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
              get_dash_pw, get_viewer_pw, get_operator_pw, get_mfa_secret, log=None):
     """سجّل مسارات المصادقة ويعيد الـ Blueprint."""
     bp = Blueprint("auth", __name__)
+
+    # تخمين رمز MFA بعد الدخول (6 أرقام): حد لكل عنوان بنفس نمط حظر الدخول.
+    MFA_MAX_FAILS = 5
+    MFA_FAIL_WINDOW = 300
+    MFA_BLOCK_SECONDS = 300
+    mfa_fails = {}
+    mfa_fail_lock = threading.Lock()
+
+    def _mfa_blocked(ip):
+        now = time.time()
+        with mfa_fail_lock:
+            rec = mfa_fails.get(ip)
+            if rec and rec["until"] > now:
+                retry = max(1, int(rec["until"] - now) + 1)
+                return (jsonify({"ok": False, "error": "محاولات كثيرة — حاول لاحقاً"}),
+                        429, {"Retry-After": str(retry)})
+        return None
+
+    def _mfa_failed(ip):
+        now = time.time()
+        with mfa_fail_lock:
+            rec = mfa_fails.setdefault(ip, {"times": deque(), "until": 0.0})
+            times = rec["times"]
+            times.append(now)
+            while times and now - times[0] > MFA_FAIL_WINDOW:
+                times.popleft()
+            if len(times) >= MFA_MAX_FAILS:
+                rec["until"] = now + MFA_BLOCK_SECONDS
+                times.clear()
+                return (jsonify({"ok": False, "error": "محاولات كثيرة — حاول لاحقاً"}),
+                        429, {"Retry-After": str(MFA_BLOCK_SECONDS)})
+        return None
+
+    def _mfa_ok(ip):
+        with mfa_fail_lock:
+            mfa_fails.pop(ip, None)
 
     @bp.route("/login")
     def login_page():
@@ -110,6 +148,11 @@ def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
         guard = _write_guard()
         if guard:
             return guard
+        ip = request.remote_addr or "-"
+        blocked = _mfa_blocked(ip)
+        if blocked:
+            _audit_login(ip, "mfa_blocked", "محاولة رمز تحقق أثناء الحظر المؤقت")
+            return blocked
         pending = MFA_PENDING.get("secret")
         if not pending:
             return jsonify({"ok": False, "error": "لا يوجد تفعيل قيد الانتظار"}), 400
@@ -118,7 +161,9 @@ def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
             return jsonify({"ok": False, "error": "انتهت صلاحية التفعيل — أعد المحاولة"}), 400
         data = request.get_json(silent=True) or {}
         if not totp_verify(pending, data.get("code")):
-            return jsonify({"ok": False, "error": "رمز التحقق خاطئ"}), 401
+            _audit_login(ip, "mfa_failed", "رمز تحقق خاطئ عند التفعيل")
+            return _mfa_failed(ip) or (jsonify({"ok": False, "error": "رمز التحقق خاطئ"}), 401)
+        _mfa_ok(ip)
         with CFG_LOCK:
             cfg = _normalize_config(CFG)
             cfg["dashboard"]["mfa_secret"] = pending
@@ -133,11 +178,18 @@ def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
         guard = _write_guard()
         if guard:
             return guard
+        ip = request.remote_addr or "-"
+        blocked = _mfa_blocked(ip)
+        if blocked:
+            _audit_login(ip, "mfa_blocked", "محاولة رمز تحقق أثناء الحظر المؤقت")
+            return blocked
         if not get_mfa_secret():
             return jsonify({"ok": True, "enabled": False})
         data = request.get_json(silent=True) or {}
         if not totp_verify(get_mfa_secret(), data.get("code")):
-            return jsonify({"ok": False, "error": "رمز التحقق خاطئ"}), 401
+            _audit_login(ip, "mfa_failed", "رمز تحقق خاطئ عند الإيقاف")
+            return _mfa_failed(ip) or (jsonify({"ok": False, "error": "رمز التحقق خاطئ"}), 401)
+        _mfa_ok(ip)
         with CFG_LOCK:
             cfg = _normalize_config(CFG)
             cfg["dashboard"]["mfa_secret"] = ""

@@ -164,9 +164,9 @@ header{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:18px
 .problems-more{padding:10px 18px;color:var(--mut);font-size:12px}
 
 /* أشرطة الأدوات والحقول */
-.bar,.viewhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bar,.viewhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
 .viewhead{padding:4px 0}
-.viewhead h2{margin:0;font-size:20px}
+.viewhead h2{margin:0;font-size:20px;min-width:0;overflow-wrap:anywhere}
 .viewhead .spacer{margin-inline-start:auto}
 input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--surface);border:1px solid var(--line2);
   border-radius:12px;padding:8px 12px;min-height:40px;outline:none;max-width:100%;transition:border-color .15s,box-shadow .15s,background .15s}
@@ -495,7 +495,8 @@ body.hide-w-talkers #talkers-title{display:none !important}
 
 /* UI/UX improvements (dashboard) */
 .head-status,.head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.head-status{padding-inline-end:10px;border-inline-end:1px solid var(--line)}
+.head-status{padding-inline-end:10px;border-inline-end:1px solid var(--line);flex:0 0 auto}
+.head-actions{flex:0 0 auto}
 .kbd{font-size:10px;color:var(--mut);border:1px solid var(--line2);border-bottom-width:2px;border-radius:6px;padding:1px 6px;white-space:nowrap}
 @media(max-width:1280px){
   .head-search{flex-basis:280px;max-width:320px;min-width:140px}
@@ -505,13 +506,23 @@ body.hide-w-talkers #talkers-title{display:none !important}
 @media(max-width:1100px){
   header{gap:12px;padding:10px 14px}
   .brand p{display:none}
-  .head-search{flex-basis:220px;max-width:260px}
+  .head-search{flex-basis:220px;max-width:260px;min-width:0}
   #upd{display:none}
+  .head-right{flex-wrap:wrap}
+  .head-actions{flex-wrap:wrap}
 }
 @media(max-width:900px){
-  .head-right{overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
-  .head-right::-webkit-scrollbar{display:none}
-  .head-search{min-width:180px;flex:0 0 220px}
+  .head-right{overflow:visible;flex-wrap:wrap}
+  .head-search{min-width:0;flex:1 1 220px;max-width:none}
+  .head-status{border-inline-end:0;padding-inline-end:0}
+}
+@media(max-width:640px){
+  header{align-items:flex-start}
+  .head-right{width:100%;justify-content:flex-start;flex-wrap:wrap}
+  .head-search{order:10;flex:1 1 100%;width:100%;max-width:none}
+  .head-status{flex:1 1 auto;flex-wrap:wrap;min-width:0;max-width:100%}
+  .head-actions{margin-inline-start:0;flex:1 1 100%;width:100%;flex-wrap:wrap;justify-content:flex-start;max-width:100%;min-width:0}
+  .head-actions .btn,.head-status .btn{flex:0 0 auto}
 }
 
 .quick-filters{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
@@ -541,7 +552,7 @@ body.hide-w-talkers #talkers-title{display:none !important}
 .link-btn{background:none;border:0;color:var(--accent);padding:0;font:inherit;cursor:pointer;text-decoration:underline}
 
 /* UI/UX round 2 */
-.ltr{direction:ltr;unicode-bidi:plaintext;display:inline-block}
+.ltr{direction:ltr;unicode-bidi:plaintext;display:inline-block;max-width:100%;overflow-wrap:anywhere}
 .alert{grid-template-columns:auto auto 1fr minmax(260px,34%);align-items:start}
 .alert .sev{margin-top:2px}
 .alert-check{width:16px;height:16px;margin-top:6px;accent-color:var(--accent)}
@@ -568,8 +579,10 @@ body.hide-w-talkers #talkers-title{display:none !important}
 .ap-note{direction:rtl}
 
 .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
-#view-reports .stack{min-width:980px}
-#view-reports th,#view-reports td{white-space:nowrap}
+@media(min-width:721px){
+  #view-reports .scroll .stack{min-width:980px}
+  #view-reports th,#view-reports td{white-space:nowrap}
+}
 
 /* map wrapper usable on small screens */
 @media (max-width:700px){.mapwrap{min-height:380px;height:58vh}}
@@ -903,3 +916,111 @@ details.inline-details summary, .modal details summary{font-weight:700;cursor:po
 .head-search{gap:12px}
 .head-search-label{font-size:13px;font-weight:800;color:var(--tx);white-space:nowrap;padding-inline-end:10px;border-inline-end:1px solid var(--line2)}
 .head-search input::placeholder{color:var(--mut)}
+
+/* ===== Responsive / Bootstrap 5.3 integration (mobile-first fixes) ===== */
+html{overflow-x:hidden}
+body{overflow-x:clip}
+img,svg,video,canvas{max-width:100%}
+.container-fluid,.container{min-width:0}
+.nav-toggle{display:none}
+.nav-overlay{display:none}
+.sidebar{min-width:0}
+
+/* Bootstrap compatibility with existing theme */
+.btn{--bs-btn-border-radius:10px;--bs-btn-font-weight:700}
+.table{--bs-table-bg:transparent;--bs-table-color:var(--tx);--bs-table-border-color:var(--line)}
+.modal{color:var(--tx)}
+.form-control,.form-select{background:transparent;color:var(--tx);border-color:var(--line2)}
+.form-control:focus,.form-select:focus{background:transparent;color:var(--tx);border-color:var(--accent);box-shadow:0 0 0 3px var(--info-bg)}
+
+/* Header responsive */
+header{gap:12px}
+.head-right{min-width:0;flex-wrap:wrap}
+.head-actions,.head-status{flex-wrap:wrap;min-width:0}
+.head-actions{overflow:visible}
+
+/* Tables: keep readable on mobile */
+.scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;max-width:100%;min-width:0;width:100%}
+.scroll table{min-width:640px}
+.scroll table.stack{min-width:0;width:100%}
+@media (min-width: 721px){
+  #view-events .scroll table,#view-audit .scroll table,#view-db .scroll table,#view-reports .scroll table{min-width:720px}
+}
+
+/* Modals */
+.modal{max-width:calc(100vw - 1rem);margin:.5rem auto}
+.modal .grid2{grid-template-columns:1fr 1fr}
+.modal form{max-height:calc(100dvh - 2rem)}
+
+/* Dashboard/cards */
+.cards{grid-template-columns:repeat(5,minmax(0,1fr))}
+.card{min-width:0}
+
+/* Forms and touch targets */
+button,.btn,select,input{min-height:42px}
+.btn.icon,.nav-toggle{min-width:42px;min-height:42px}
+
+@media (max-width: 1199.98px){
+  .cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width: 991.98px){
+  header{flex-wrap:wrap;align-items:flex-start}
+  .nav-toggle{display:inline-flex;order:0}
+  .brand{order:1}
+  .head-right{order:3;flex:1 1 100%;width:100%;justify-content:space-between;flex-wrap:wrap}
+  .head-search{flex:1 1 100%;max-width:none;order:10;min-width:0}
+  .head-status{padding-inline-end:0;border-inline-end:0}
+  .head-actions{margin-inline-start:auto}
+  .shell{grid-template-columns:1fr;gap:16px}
+  .sidebar{position:fixed;top:0;right:0;bottom:0;width:min(320px,86vw);height:auto;max-height:none;overflow:auto;
+    z-index:1050;background:var(--surface);border-left:1px solid var(--line);border-bottom:0;border-radius:0;
+    box-shadow:var(--shadow);transform:translateX(105%);transition:transform .2s ease;padding:14px;display:flex}
+  body.nav-open .sidebar{transform:translateX(0)}
+  .nav-overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:1040}
+  body.nav-open .nav-overlay{display:block}
+  body.nav-open{overflow:hidden}
+  .views .extra{display:flex}
+  .nav-cap,.nav-foot{display:flex}
+}
+@media (max-width: 767.98px){
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hero{padding:16px}
+  .hero h2{font-size:20px}
+  .modal .grid2{grid-template-columns:1fr}
+  .head-actions .btn-label{display:none}
+  #upd{display:none}
+  .client-body{padding:10px}
+  .sum-grid{grid-template-columns:1fr}
+}
+@media (max-width: 575.98px){
+  .wrap{padding:12px 10px 24px}
+  .cards{grid-template-columns:1fr 1fr;gap:8px}
+  .card b{font-size:22px}
+  .head-status .snmp-chip{display:none}
+  .head-status{flex:1 1 auto;width:100%;border-inline-end:0;padding-inline-end:0}
+  .head-actions{gap:4px;flex:1 1 100%;width:100%;margin-inline-start:0;justify-content:flex-start}
+  .brand p{display:none}
+  .brand h1{font-size:18px}
+  .logo{width:38px;height:38px}
+  .btn{padding:0 10px}
+  .modal{width:calc(100vw - 1rem)}
+  .modal form{padding:14px}
+  .filters{gap:8px}
+  .filters input[type=search],.filters select{min-width:0;width:100%}
+}
+@media (max-width: 420px){
+  .cards{grid-template-columns:1fr 1fr}
+  .head-actions .btn.icon, #themebtn,#logoutbtn,#soundbtn,#nocbtn,#pause,#refresh{width:38px;min-width:38px;padding:0}
+  header{padding:10px 10px}
+}
+
+/* Fix Bootstrap .modal conflict with native <dialog class="modal"> */
+dialog.modal{display:none;position:fixed;inset:0;margin:auto;height:fit-content;max-height:calc(100dvh - 1rem);overflow:visible;background:var(--surface);color:var(--tx);border:1px solid var(--line2);border-radius:16px;box-shadow:var(--shadow);width:min(480px,94vw);padding:0}
+dialog.modal[open]{display:block}
+dialog.modal.wide{width:min(880px,96vw)}
+dialog.modal::backdrop{background:rgba(5,9,15,.6)}
+dialog.modal form{display:grid;gap:12px;padding:20px;max-height:calc(100dvh - 3rem);overflow:auto}
+@media (max-width: 575.98px){
+  dialog.modal,dialog.modal.wide{width:calc(100vw - 1rem);max-width:calc(100vw - 1rem)}
+  dialog.modal form{padding:14px}
+}
