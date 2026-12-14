@@ -198,14 +198,15 @@ jobs:
       - name: Authorization matrix test
         run: python -m pytest tests/test_authz_matrix.py -q
 
+      - name: Security hardening tests (XSS names, MFA counter, agents role)
+        run: python -m pytest tests/test_security_hardening.py -q
+
       - name: SAST (bandit — high severity)
-        continue-on-error: true
         run: |
           python -m pip install bandit
           bandit -q -ll -r backend snmp.py snmpv3.py nabd.py
 
       - name: Dependency audit (pip-audit)
-        continue-on-error: true
         run: |
           python -m pip install pip-audit
           pip-audit -r requirements.txt --progress-spinner off
