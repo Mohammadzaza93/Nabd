@@ -56,15 +56,19 @@ class AuditOutbox:
     def enqueue(self, record):
         """Durably queue ``record``. Raises :class:`AuditOutboxError` on failure.
 
-        Enqueueing the same object twice creates two rows; callers that need
-        de-duplication should pass a stable ``record['id']`` (used as the rid
-        when present, otherwise a fresh uuid).
+        If ``record['id']`` is provided it is treated as a stable dedup key:
+        an existing row with the same id is left in place (no duplicate enqueue).
         """
         if not isinstance(record, dict):
             record = {"record": str(record)}
+        stable = bool(record.get("id"))
         rid = str(record.get("id") or uuid.uuid4().hex)
         try:
             self.ensure_schema()
+            if stable:
+                existing = self._run("SELECT id FROM %s WHERE id=?" % self.table, (rid,))
+                if existing:
+                    return rid
             payload = json.dumps(record, ensure_ascii=False, default=str)
             now = self._clock()
             self._run(
@@ -74,6 +78,14 @@ class AuditOutbox:
             )
             return rid
         except Exception as e:  # noqa: BLE001 - convert to fail-closed signal
+            # A concurrent insert with the same stable id is a duplicate, not a failure.
+            if stable:
+                try:
+                    existing = self._run("SELECT id FROM %s WHERE id=?" % self.table, (rid,))
+                    if existing:
+                        return rid
+                except Exception:
+                    pass
             raise AuditOutboxError(f"could not queue audit record: {e}") from e
 
     def depth(self):
