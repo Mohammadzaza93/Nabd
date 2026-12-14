@@ -1920,18 +1920,40 @@ def _remediation_lock_acquire(key, ttl=300):
         return False
     if not lease:
         return False
-    REMEDIATION_LOCK_OWNERS[key] = lease.get('owner')
+    REMEDIATION_LOCK_OWNERS[key] = {'owner': lease.get('owner'), 'token': lease.get('token'), 'ttl': ttl}
     return True
 
 
 def _remediation_lock_release(key):
-    owner = REMEDIATION_LOCK_OWNERS.pop(key, None)
+    lease = REMEDIATION_LOCK_OWNERS.pop(key, None)
+    if not lease:
+        return
+    owner = lease.get('owner') if isinstance(lease, dict) else lease
+    token = lease.get('token') if isinstance(lease, dict) else None
     if not owner:
         return
     try:
-        _get_remediation_lock().release(key, owner=owner)
+        _get_remediation_lock().release(key, owner=owner, token=token)
     except Exception:
         pass
+
+
+def _remediation_lock_renew(key):
+    lease = REMEDIATION_LOCK_OWNERS.get(key)
+    if not isinstance(lease, dict):
+        return False
+    owner = lease.get('owner')
+    ttl = lease.get('ttl') or 300
+    if not owner:
+        return False
+    try:
+        new_token = _get_remediation_lock().renew(key, owner=owner, ttl=ttl)
+        if not new_token:
+            return False
+        lease['token'] = new_token
+        return True
+    except Exception:
+        return False
 
 
 def _remediation_record(rec, notify_text=None, notify_type='auto_remediation'):
@@ -2134,7 +2156,11 @@ def check_auto_remediation():
             in_progress.add(rkey)
             try:
                 result = {'ok': False, 'status': 'FAILED', 'detail': 'unsupported action'}
-                if action == 'webhook':
+                lease_info = REMEDIATION_LOCK_OWNERS.get(rkey) or {}
+                rec['fence_token'] = lease_info.get('token') if isinstance(lease_info, dict) else None
+                if not _remediation_lock_renew(rkey):
+                    result = {'ok': False, 'status': 'FAILED', 'detail': 'lease renew failed (fencing)'}
+                elif action == 'webhook':
                     url = str(rule.get('url') or '').strip()
                     if not url:
                         result = {'ok': False, 'status': 'REJECTED', 'detail': 'webhook url missing'}
@@ -2156,9 +2182,12 @@ def check_auto_remediation():
                                 if (_ip.is_private or _ip.is_loopback or _ip.is_link_local or _ip.is_reserved
                                         or _ip.is_multicast or _ip.is_unspecified):
                                     raise ValueError('internal destination blocked')
-                            resp = requests.post(url, json={'source':'nabd','rule':rule.get('name'),'type':atype,'name':name,'ip':ip,'ts':now}, timeout=10)
-                            ok = 200 <= resp.status_code < 300
-                            result = {'ok': ok, 'status': 'SUCCESS' if ok else 'FAILED', 'detail': f'webhook {resp.status_code}'}
+                            resp = requests.post(url, json={'source':'nabd','rule':rule.get('name'),'type':atype,'name':name,'ip':ip,'ts':now}, timeout=10, allow_redirects=False)
+                            if 300 <= resp.status_code < 400:
+                                result = {'ok': False, 'status': 'FAILED', 'detail': 'webhook redirect blocked'}
+                            else:
+                                ok = 200 <= resp.status_code < 300
+                                result = {'ok': ok, 'status': 'SUCCESS' if ok else 'FAILED', 'detail': f'webhook {resp.status_code}'}
                         except Exception as e:
                             result = {'ok': False, 'status': 'FAILED', 'detail': f'webhook error: {str(e)[:200]}'}
                 elif action == 'reboot':
