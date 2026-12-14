@@ -354,9 +354,11 @@ class NotificationService:
             headers["X-Nabd-Signature"] = "sha256=" + hmac.new(
                 secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
         try:
-            r = self.hook_session.post(url, data=body, headers=headers, timeout=12)
+            r = self.hook_session.post(url, data=body, headers=headers, timeout=12, allow_redirects=False)
         except Exception:
             return "retry"  # انقطاع شبكة مؤقت: تبقى الرسالة في الانتظار
+        if 300 <= r.status_code < 400:
+            return "drop (redirect blocked)"
         if 200 <= r.status_code < 300:
             return "ok"
         if r.status_code in (408, 429) or r.status_code >= 500:
@@ -382,9 +384,11 @@ class NotificationService:
         if unsafe:
             return f"drop ({unsafe})"
         try:
-            r = self.hook_session.post(url, json=payload, timeout=12)
+            r = self.hook_session.post(url, json=payload, timeout=12, allow_redirects=False)
         except Exception:
             return "retry"
+        if 300 <= r.status_code < 400:
+            return "drop (redirect blocked)"
         if 200 <= r.status_code < 300:
             return "ok"
         if r.status_code in (408, 429) or r.status_code >= 500:
