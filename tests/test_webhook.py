@@ -26,8 +26,8 @@ def main():
     original_post = nabd._hook_session.post
     captured = {}
 
-    def fake_post(url, data=None, headers=None, timeout=None):
-        captured.update(url=url, data=data, headers=headers, timeout=timeout)
+    def fake_post(url, data=None, headers=None, timeout=None, allow_redirects=True, **kwargs):
+        captured.update(url=url, data=data, headers=headers, timeout=timeout, allow_redirects=allow_redirects)
         return FakeResponse()
 
     nabd._hook_session.post = fake_post
@@ -35,6 +35,10 @@ def main():
         cfg = nabd.config_for_save()
         cfg["webhook"] = {"enabled": True, "url": "https://example.com/hook",
                           "secret": "s3cr3t", "kinds": ["device_down"]}
+        cfg.setdefault("dashboard", {})
+        cfg["dashboard"]["password"] = ""
+        cfg["dashboard"]["viewer_password"] = ""
+        cfg["dashboard"]["operator_password"] = ""
         nabd.apply_runtime_config(cfg)
         assert nabd.webhook_ready() is True
         assert nabd.webhook_on("device_down") is True
@@ -68,6 +72,31 @@ def main():
         r = client.post("/api/webhook/test", json={"url": "ftp://example.com"})
         assert r.status_code == 502, (r.status_code, r.get_data(as_text=True))
         print("رفض رابط غير صالح ->", r.status_code, r.get_json()["error"])
+
+        # redirect must not be followed
+        def redirect_post(url, data=None, headers=None, timeout=None, allow_redirects=True, **kwargs):
+            return FakeResponse(status_code=302, text="found")
+        nabd._hook_session.post = redirect_post
+        res = nabd.webhook_send("x", "device_down")
+        assert res == "drop (redirect blocked)", res
+        print("redirect blocked ->", res)
+
+        # DNS resolving to private/internal must be blocked
+        nabd._hook_session.post = fake_post
+        import socket as _socket
+        real_getaddrinfo = _socket.getaddrinfo
+        def fake_getaddrinfo(host, port, *a, **k):
+            if host == "rebind.example":
+                return [(2, 1, 6, '', ('127.0.0.1', int(port or 80)))]
+            return real_getaddrinfo(host, port, *a, **k)
+        _socket.getaddrinfo = fake_getaddrinfo
+        try:
+            res2 = nabd.webhook_send("x", "device_down", url="https://rebind.example/hook")
+            assert "غير مسموح" in str(res2), res2
+            print("DNS private resolve blocked ->", res2)
+        finally:
+            _socket.getaddrinfo = real_getaddrinfo
+
         print("OK: webhook send / signature / filters / test endpoint")
     finally:
         nabd._hook_session.post = original_post
