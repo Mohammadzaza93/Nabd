@@ -197,6 +197,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <button type="button" data-view="clients" class=""><svg class="i" aria-hidden="true"><use href="#i-clients"/></svg><span>المتصلون</span></button>
     <button type="button" data-view="alerts" class=""><svg class="i" aria-hidden="true"><use href="#i-alerts"/></svg><span>التنبيهات</span> <span id="alerts-badge" class="badge zero">0</span></button>
     <button type="button" data-view="health" class="extra"><svg class="i" aria-hidden="true"><use href="#i-health"/></svg><span>الصحة</span></button>
+    <button type="button" data-view="apm" class="extra"><svg class="i" aria-hidden="true"><use href="#i-health"/></svg><span>APM</span></button>
     <button type="button" data-view="map" class="extra"><svg class="i" aria-hidden="true"><use href="#i-map"/></svg><span>الخريطة</span></button>
     <div class="nav-cap">السجلات</div>
     <button type="button" data-view="reports" class="extra"><svg class="i" aria-hidden="true"><use href="#i-reports"/></svg><span>التقارير</span></button>
@@ -629,6 +630,22 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   </section>
 
   <div class="foot">نبض نسخة <span id="ver">2.6</span> · تحديث تلقائي كل <span id="intv">5</span> ثوانٍ</div>
+
+  <section id="view-apm" class="view" hidden>
+    <div class="viewhead">
+      <h2>APM / OpenTelemetry</h2>
+      <span class="hint">??????? ???? traces / metrics / logs (OTLP HTTP JSON) ??????</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost mini" id="apm-refresh">?????</button>
+    </div>
+    <div class="cards" id="apm-cards"></div>
+    <div class="grid2" style="margin-top:10px">
+      <div class="card"><h3 style="margin-top:0">Recent Traces</h3><div id="apm-traces" class="alerts"></div></div>
+      <div class="card"><h3 style="margin-top:0">Recent Logs</h3><div id="apm-logs" class="alerts"></div></div>
+    </div>
+    <div class="card" style="margin-top:10px"><h3 style="margin-top:0">Recent Metrics</h3><div id="apm-metrics" class="alerts"></div></div>
+    <div class="hint" style="margin-top:8px">Endpoints: <code>/api/otel/v1/traces</code> ? <code>/api/otel/v1/metrics</code> ? <code>/api/otel/v1/logs</code></div>
+  </section>
   <section id="view-noc" class="view" hidden>
     <div class="noc-head">
       <div>

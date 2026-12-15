@@ -4191,6 +4191,7 @@ def _save_and_apply(cfg):
 
 # مسارات المراقبة والصحة والتقارير انتقلت إلى backend/api/observability.py
 from backend.api.observability import register as register_observability  # noqa: E402
+from backend.api.otel import register as register_otel  # noqa: E402
 
 # مسارات الدخول والخروج والتحقق بخطوتين انتقلت إلى backend/api/auth.py
 from backend.api.auth import register as register_auth_routes  # noqa: E402
@@ -4290,6 +4291,8 @@ def _register_nabd_blueprints(app, runtime=None):
         mfa_secret_from_env=lambda: bool(os.environ.get("NABD_MFA_SECRET")),
         service_quality_get=lambda: SERVICE_QUALITY_STATE.get("items") or [],
         get_report_branding=lambda: (CFG.get("reports") or {}))
+
+    register_otel(app, guard=_write_guard)
 
     register_auth_routes(
         app, AUTH_FAILS=AUTH_FAILS, AUTH_FAIL_LOCK=AUTH_FAIL_LOCK,

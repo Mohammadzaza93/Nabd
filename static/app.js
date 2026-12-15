@@ -36,7 +36,7 @@ window.fetch = async (...args) => {
   if (r.status === 401) location.replace("/login");
   return r;
 };
-const VIEWS = ["devices", "incidents", "infra", "clients", "map", "reports", "alerts", "events", "audit", "health", "db"];
+const VIEWS = ["devices", "incidents", "infra", "clients", "map", "reports", "alerts", "events", "audit", "health", "apm", "db"];
 
 function fmtDur(s){
   s = Math.max(0, Math.floor(Number(s) || 0));
@@ -125,6 +125,7 @@ function setView(v){
   else if (v === "events"){ if (!state.history) loadHistory(); else renderHistory(); }
   else if (v === "audit"){ if (!state.audit) loadAudit(); else renderAudit(); }
   else if (v === "health"){ loadHealth(); }
+  else if (v === "apm"){ loadApm(); }
   else if (v === "db"){ if (!state.db) loadDb(); else { renderDb(); loadConfigBackups(); loadExpiryStatus(); loadAgents(); } }
   else if (v === "map") renderMap();
   else if (v === "incidents") loadIncidents();
@@ -524,6 +525,7 @@ function render(){
   if (state.view === "map") renderMap();
   else if (state.view === "alerts" && Date.now() - (state.alertsAt || 0) > 15000) loadAlerts();
   else if (state.view === "health" && Date.now() - (state.healthAt || 0) > 30000) loadHealth();
+  else if (state.view === "apm" && Date.now() - (state.apmAt || 0) > 30000) loadApm();
   else if (state.view === "events" && Date.now() - (state.historyAt || 0) > 30000) loadHistory();
   else if (state.view === "reports" && state.report &&
            Date.now() - (state.reportAt || 0) > 60000) loadReports();
@@ -5546,3 +5548,34 @@ try{
   document.addEventListener('keydown', function(e){ if(e.key === 'Escape') setOpen(false); });
 })();
 
+
+
+async function loadApm(){
+  const cards = $("apm-cards");
+  try{
+    const j = await fetch('/api/otel/status',{cache:'no-store'}).then(r=>r.json());
+    state.apm = j; state.apmAt = Date.now();
+    renderApm();
+  }catch(e){
+    if(cards) cards.replaceChildren(mk('div','msg bad','???? ????? ?????? APM/OTel'));
+  }
+}
+function renderApm(){
+  const j = state.apm || {};
+  const c = j.counts || {};
+  const cards = $("apm-cards");
+  if(cards) cards.replaceChildren(
+    bigCard('Traces', String(c.traces||0), 'neutral'),
+    bigCard('Metrics', String(c.metrics||0), 'neutral'),
+    bigCard('Logs', String(c.logs||0), 'neutral'),
+    bigCard('Errors', String(c.errors||0), (c.errors? 'bad':'ok'))
+  );
+  const traces = $("apm-traces"), logs=$("apm-logs"), metrics=$("apm-metrics");
+  if(traces){ traces.replaceChildren(); const items=(j.recent&&j.recent.traces)||[]; if(!items.length) traces.appendChild(mk('div','hint','?? ???? traces ???.')); 
+    items.slice(0,20).forEach(t=>{ const row=mk('div','alert info'); row.appendChild(mk('span','sev info','trace')); const b=mk('div','msg'); b.appendChild(mk('b','',t.name||'(span)')); b.appendChild(mk('div','meta', (t.traceId?('trace='+t.traceId+' '):'') + (t.spanId?('span='+t.spanId):''))); row.appendChild(b); traces.appendChild(row); }); }
+  if(logs){ logs.replaceChildren(); const items=(j.recent&&j.recent.logs)||[]; if(!items.length) logs.appendChild(mk('div','hint','?? ???? logs ???.')); 
+    items.slice(0,20).forEach(l=>{ const row=mk('div','alert ' + (String(l.severity||'').toUpperCase().includes('ERROR')?'critical':'info')); row.appendChild(mk('span','sev ' + (String(l.severity||'').toUpperCase().includes('ERROR')?'critical':'info'), l.severity||'log')); const b=mk('div','msg'); b.appendChild(mk('b','',(l.body||'').slice(0,140)||'log')); b.appendChild(mk('div','meta',(l.traceId?('trace='+l.traceId):''))); row.appendChild(b); logs.appendChild(row); }); }
+  if(metrics){ metrics.replaceChildren(); const items=(j.recent&&j.recent.metrics)||[]; if(!items.length) metrics.appendChild(mk('div','hint','?? ???? metrics ???.')); 
+    items.slice(0,20).forEach(m=>{ const row=mk('div','alert info'); row.appendChild(mk('span','sev info', m.type||'metric')); const b=mk('div','msg'); b.appendChild(mk('b','',m.name||'metric')); b.appendChild(mk('div','meta',(m.unit?('unit='+m.unit):''))); row.appendChild(b); metrics.appendChild(row); }); }
+}
+document.addEventListener('click',(e)=>{ const b=e.target.closest && e.target.closest('#apm-refresh'); if(b) loadApm(); });
