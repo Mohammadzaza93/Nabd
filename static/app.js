@@ -5557,7 +5557,7 @@ async function loadApm(){
     state.apm = j; state.apmAt = Date.now();
     renderApm();
   }catch(e){
-    if(cards) cards.replaceChildren(mk('div','msg bad','???? ????? ?????? APM/OTel'));
+    if(cards) cards.replaceChildren(mk('div','msg bad','\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u0628\u064a\u0627\u0646\u0627\u062a APM/OTel'));
   }
 }
 function renderApm(){
@@ -5571,11 +5571,11 @@ function renderApm(){
     bigCard('Errors', String(c.errors||0), (c.errors? 'bad':'ok'))
   );
   const traces = $("apm-traces"), logs=$("apm-logs"), metrics=$("apm-metrics");
-  if(traces){ traces.replaceChildren(); const items=(j.recent&&j.recent.traces)||[]; if(!items.length) traces.appendChild(mk('div','hint','?? ???? traces ???.')); 
+  if(traces){ traces.replaceChildren(); const items=(j.recent&&j.recent.traces)||[]; if(!items.length) traces.appendChild(mk('div','hint','\u0644\u0627 \u062a\u0648\u062c\u062f traces \u0628\u0639\u062f.')); 
     items.slice(0,20).forEach(t=>{ const row=mk('div','alert info'); row.appendChild(mk('span','sev info','trace')); const b=mk('div','msg'); b.appendChild(mk('b','',t.name||'(span)')); b.appendChild(mk('div','meta', (t.traceId?('trace='+t.traceId+' '):'') + (t.spanId?('span='+t.spanId):''))); row.appendChild(b); traces.appendChild(row); }); }
-  if(logs){ logs.replaceChildren(); const items=(j.recent&&j.recent.logs)||[]; if(!items.length) logs.appendChild(mk('div','hint','?? ???? logs ???.')); 
+  if(logs){ logs.replaceChildren(); const items=(j.recent&&j.recent.logs)||[]; if(!items.length) logs.appendChild(mk('div','hint','\u0644\u0627 \u062a\u0648\u062c\u062f logs \u0628\u0639\u062f.')); 
     items.slice(0,20).forEach(l=>{ const row=mk('div','alert ' + (String(l.severity||'').toUpperCase().includes('ERROR')?'critical':'info')); row.appendChild(mk('span','sev ' + (String(l.severity||'').toUpperCase().includes('ERROR')?'critical':'info'), l.severity||'log')); const b=mk('div','msg'); b.appendChild(mk('b','',(l.body||'').slice(0,140)||'log')); b.appendChild(mk('div','meta',(l.traceId?('trace='+l.traceId):''))); row.appendChild(b); logs.appendChild(row); }); }
-  if(metrics){ metrics.replaceChildren(); const items=(j.recent&&j.recent.metrics)||[]; if(!items.length) metrics.appendChild(mk('div','hint','?? ???? metrics ???.')); 
+  if(metrics){ metrics.replaceChildren(); const items=(j.recent&&j.recent.metrics)||[]; if(!items.length) metrics.appendChild(mk('div','hint','\u0644\u0627 \u062a\u0648\u062c\u062f metrics \u0628\u0639\u062f.')); 
     items.slice(0,20).forEach(m=>{ const row=mk('div','alert info'); row.appendChild(mk('span','sev info', m.type||'metric')); const b=mk('div','msg'); b.appendChild(mk('b','',m.name||'metric')); b.appendChild(mk('div','meta',(m.unit?('unit='+m.unit):''))); row.appendChild(b); metrics.appendChild(row); }); }
 }
 document.addEventListener('click',(e)=>{ const b=e.target.closest && e.target.closest('#apm-refresh'); if(b) loadApm(); });

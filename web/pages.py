@@ -634,9 +634,9 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   <section id="view-apm" class="view" hidden>
     <div class="viewhead">
       <h2>APM / OpenTelemetry</h2>
-      <span class="hint">??????? ???? traces / metrics / logs (OTLP HTTP JSON) ??????</span>
+      <span class="hint">استقبال وعرض traces / metrics / logs (OTLP HTTP JSON) محليًا</span>
       <span class="spacer"></span>
-      <button type="button" class="btn ghost mini" id="apm-refresh">?????</button>
+      <button type="button" class="btn ghost mini" id="apm-refresh">تحديث</button>
     </div>
     <div class="cards" id="apm-cards"></div>
     <div class="grid2" style="margin-top:10px">
