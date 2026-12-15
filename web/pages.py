@@ -844,21 +844,21 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <div class="hint" id="s-snmp-hint"></div>
 
       <details style="margin-top:8px">
-        <summary>????? ????? ??? ??? ?????? (???????)</summary>
-        <div class="hint">?????? ???????? ??? ??????? ???? ?? ???? ???? ????. ???? ?????? ?????? ?????? ??????.</div>
+        <summary>عتبات افتراضية حسب نوع الجهاز (قوالب)</summary>
+        <div class="hint">تُطبَّق تلقائيًا على الأجهزة التي لا تملك عتبات مخصصة. اترك الحقل فارغًا لاستخدام الافتراضي.</div>
         <div class="grid2" style="margin-top:8px">
-          <label>????? CPU%<input id="tpl-server-cpu" type="number" min="1" max="100"></label>
-          <label>????? RAM%<input id="tpl-server-mem" type="number" min="1" max="100"></label>
-          <label>????? CPU%<input id="tpl-switch-cpu" type="number" min="1" max="100"></label>
-          <label>????? RAM%<input id="tpl-switch-mem" type="number" min="1" max="100"></label>
-          <label>????? CPU%<input id="tpl-router-cpu" type="number" min="1" max="100"></label>
-          <label>????? RAM%<input id="tpl-router-mem" type="number" min="1" max="100"></label>
+          <label>سيرفر CPU%<input id="tpl-server-cpu" type="number" min="1" max="100"></label>
+          <label>سيرفر RAM%<input id="tpl-server-mem" type="number" min="1" max="100"></label>
+          <label>سويتش CPU%<input id="tpl-switch-cpu" type="number" min="1" max="100"></label>
+          <label>سويتش RAM%<input id="tpl-switch-mem" type="number" min="1" max="100"></label>
+          <label>راوتر CPU%<input id="tpl-router-cpu" type="number" min="1" max="100"></label>
+          <label>راوتر RAM%<input id="tpl-router-mem" type="number" min="1" max="100"></label>
           <label>AP CPU%<input id="tpl-ap-cpu" type="number" min="1" max="100"></label>
           <label>AP RAM%<input id="tpl-ap-mem" type="number" min="1" max="100"></label>
         </div>
         <div class="grid2" style="margin-top:6px">
-          <label>????? RTT (ms)<input id="tpl-server-rtt" type="number" min="1" max="600000"></label>
-          <label>????? SFP min (dBm)<input id="tpl-server-sfp" type="number" min="-60" max="10" step="0.5"></label>
+          <label>سيرفر RTT (ms)<input id="tpl-server-rtt" type="number" min="1" max="600000"></label>
+          <label>سيرفر SFP min (dBm)<input id="tpl-server-sfp" type="number" min="-60" max="10" step="0.5"></label>
         </div>
       </details>
       <div class="modal-actions">
@@ -952,15 +952,15 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     </div>
 
     <div class="sect">
-      <h4>??????? ????????? (Actions / Steps / Media)</h4>
-      <div class="hint">????? ??????? ????? ????: ?? ????? ????? ????? ????? ????? ????? ????? (????? + ?????). ?????? ????? ??????? ??? ?????? ?????????.</div>
+      <h4>إجراءات الإشعارات (Actions / Steps / Media)</h4>
+      <div class="hint">تحديد إجراءات بسيطة: متى يُرسل الإشعار وعبر أي وسائط (خطوات + تأخير). اتركها فارغة للسلوك الافتراضي.</div>
       <div id="notif-actions-list" class="alerts" style="margin-top:8px"></div>
-      <label>??????? JSON
+      <label>إجراءات JSON
         <textarea id="notif-actions-json" rows="8" style="width:100%;font-family:ui-monospace,monospace;font-size:12px" placeholder='[{"name":"Escalate down","enabled":true,"kinds":["device_down"],"steps":[{"delay_minutes":0,"media":["telegram","email"]},{"delay_minutes":10,"media":["telegram","sms"]}]}]'></textarea>
       </label>
       <div class="modal-actions">
-        <button type="button" class="btn ghost mini" id="notif-actions-example">????</button>
-        <button type="button" class="btn ghost mini" id="notif-actions-clear">???</button>
+        <button type="button" class="btn ghost mini" id="notif-actions-example">مثال</button>
+        <button type="button" class="btn ghost mini" id="notif-actions-clear">مسح</button>
       </div>
       <div id="notif-actions-msg" class="msg" hidden></div>
     </div>

@@ -1430,23 +1430,23 @@ function renderNotifActions(actions){
   box.replaceChildren();
   const list = Array.isArray(actions) ? actions : [];
   if (!list.length){
-    box.appendChild(mk("div","hint","?? ???? ??????? ????? (?????? ????????? ?????)."));
+    box.appendChild(mk("div","hint","\u0644\u0627 \u062a\u0648\u062c\u062f \u0625\u062c\u0631\u0627\u0621\u0627\u062a \u0645\u0639\u0631\u0641\u0629 (\u0627\u0644\u0633\u0644\u0648\u0643 \u0627\u0644\u0627\u0641\u062a\u0631\u0627\u0636\u064a \u0633\u0627\u0631\u064d)."));
     return;
   }
   list.forEach((a, i) => {
     const row = mk("div","alert info");
-    const kinds = Array.isArray(a.kinds) && a.kinds.length ? a.kinds.join(", ") : "?? ???????";
+    const kinds = Array.isArray(a.kinds) && a.kinds.length ? a.kinds.join(", ") : "\u0643\u0644 \u0627\u0644\u0623\u0646\u0648\u0627\u0639";
     const steps = Array.isArray(a.steps) ? a.steps : [];
     const stepsTxt = steps.map(s => {
       const d = Number(s.delay_minutes||0);
       const media = Array.isArray(s.media) ? s.media.join("+") : "telegram";
-      return (d>0 ? (d+"?:") : "?????:") + media;
-    }).join("  ?  ");
-    row.appendChild(mk("span","sev info", a.enabled===false ? "????" : "?????"));
+      return (d>0 ? ("\u0628\u0639\u062f "+d+"\u062f:") : "\u0641\u0648\u0631\u064b\u0627:") + media;
+    }).join("  \u2190  ");
+    row.appendChild(mk("span","sev info", a.enabled===false ? "\u0645\u0639\u0637\u0644" : "\u0645\u0641\u0639\u0651\u0644"));
     const body = mk("div","msg");
     body.appendChild(mk("b","", (a.name || ("Action "+(i+1)))));
-    body.appendChild(mk("div","meta", "???????: " + kinds));
-    body.appendChild(mk("div","meta", "???????: " + (stepsTxt || "?")));
+    body.appendChild(mk("div","meta", "\u0627\u0644\u0623\u0646\u0648\u0627\u0639: " + kinds));
+    body.appendChild(mk("div","meta", "\u0627\u0644\u062e\u0637\u0648\u0627\u062a: " + (stepsTxt || "-")));
     row.appendChild(body);
     box.appendChild(row);
   });
@@ -1466,13 +1466,13 @@ document.addEventListener("click", (e) => {
     ];
     const ta = $("notif-actions-json"); if (ta) ta.value = JSON.stringify(sample, null, 2);
     renderNotifActions(sample);
-    msg("notif-actions-msg","?? ????? ???? ? ????? ?? ????.", "ok");
+    msg("notif-actions-msg","\u062a\u0645 \u062a\u062d\u0645\u064a\u0644 \u0645\u062b\u0627\u0644 \u2014 \u0627\u062d\u0641\u0638 \u0625\u0646 \u0623\u0631\u062f\u062a.", "ok");
   }
   const clr = e.target.closest && e.target.closest("#notif-actions-clear");
   if (clr){
     const ta = $("notif-actions-json"); if (ta) ta.value = "";
     renderNotifActions([]);
-    msg("notif-actions-msg","?? ????? (???????? ?????? ????????? ??? ?????).", "ok");
+    msg("notif-actions-msg","\u062a\u0645 \u0627\u0644\u0645\u0633\u062d (\u0633\u064a\u064f\u0633\u062a\u062e\u062f\u0645 \u0627\u0644\u0633\u0644\u0648\u0643 \u0627\u0644\u0627\u0641\u062a\u0631\u0627\u0636\u064a \u0628\u0639\u062f \u0627\u0644\u062d\u0641\u0638).", "ok");
   }
 });
 
@@ -1699,10 +1699,10 @@ async function saveSettings(ev){
   if (naRaw) {
     try {
       const parsed = JSON.parse(naRaw);
-      if (!Array.isArray(parsed)) throw new Error("??? ?? ???? Actions ?????? JSON");
+      if (!Array.isArray(parsed)) throw new Error("Actions JSON must be an array");
       body.notification_actions = parsed;
     } catch (e) {
-      msg("notif-actions-msg", "JSON ??? ???? ???????? ?????????: " + e.message, "bad");
+      msg("notif-actions-msg", "JSON غير صالح: " + e.message, "bad");
       btn.disabled = false;
       return;
     }
@@ -5124,7 +5124,7 @@ function maybeNotifyChanges(j){
   else if (u > 0) localNotify("عاد " + u + " جهاز", "العاملة الآن: " + cur.up);
 }
 
-// ????? ???????
+// ويدجت اللوحة
 const WIDGETS = [
   {id:"hero", label:"شريط الحالة العلوي"},
   {id:"cards", label:"بطاقات الحالة"},
@@ -5199,7 +5199,7 @@ function renderWidgetList(){
     row.style.cursor = "grab";
     const handle = document.createElement("span");
     handle.textContent = "??";
-    handle.title = "???? ???????";
+    handle.title = "اسحب للترتيب";
     handle.style.opacity = "0.7";
     handle.style.userSelect = "none";
     const label = document.createElement("label");
@@ -5608,7 +5608,9 @@ try{
 async function loadApm(){
   const cards = $("apm-cards");
   try{
-    const j = await fetch('/api/otel/status',{cache:'no-store'}).then(r=>r.json());
+    const r = await fetch('/api/otel/status',{cache:'no-store'});
+    const j = await r.json().catch(()=>null);
+    if (!r.ok || !j) throw new Error((j && j.error) || ('HTTP ' + r.status));
     state.apm = j; state.apmAt = Date.now();
     renderApm();
   }catch(e){
@@ -5618,7 +5620,9 @@ async function loadApm(){
 }
 async function loadCep(){
   try{
-    const j = await fetch('/api/cep/status',{cache:'no-store'}).then(r=>r.json());
+    const r = await fetch('/api/cep/status',{cache:'no-store'});
+    const j = await r.json().catch(()=>null);
+    if (!r.ok || !j) throw new Error((j && j.error) || ('HTTP ' + r.status));
     state.cep = j; renderCep();
   }catch(e){
     const box=$('cep-situations'); if(box) box.replaceChildren(mk('div','msg bad','\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 CEP'));

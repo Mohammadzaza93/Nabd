@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""????? ????? ???????? ???????? ?? ??? ?????? (????)."""
+"""منطق تشخيص الانقطاعات واستعلام SNMP بعد العودة (مستخرج)."""
 
 from __future__ import annotations
 
@@ -9,14 +9,14 @@ import threading
 def diagnose_down(items, *, lock, devs, snmp_on, snmp_candidates, poll_device,
                   snmp_snapshot, tcp_alive, diagnose, root_cause,
                   update_incident, notify, log):
-    """????? ???? ????? ?????? ????. ???? ?? ??? ????? ??? ?? ???? ?????.
+    """يشخّص سبب انقطاع جهاز. يعمل في خيط منفصل حتى لا يجمّد الفحص.
 
-    items: ????? (uid, name, ?????_?????).
+    items: قائمة (uid, name, announce_down).
     """
     with lock:
         devs_snapshot = {n: dict(d) for n, d in devs.items()}
     roots = {n: root_cause(n, devs_snapshot) for _, n, _ in items if n in devs_snapshot}
-    # ????? ????? ???? ????: ????? ?? ??? ???????? ?? ???? ???? ??????
+    # اجمع لقطة SNMP للأب فقط: لتحديد هل سبب الانقطاع هو بورت معيّن
     parents = {}
     if snmp_on():
         wanted = {devs_snapshot[n]["parent"] for n, root in roots.items()
@@ -29,7 +29,7 @@ def diagnose_down(items, *, lock, devs, snmp_on, snmp_candidates, poll_device,
                 if poll_device(parent, force=True).get("ok"):
                     parents[parent] = snmp_snapshot(parent)
             except Exception as e:
-                log(f"???? ????? ????? {parent}: {e}")
+                log(f"تعذر استعلام SNMP للأب {parent}: {e}")
     for uid, name, announce in items:
         if name not in devs_snapshot:
             continue
@@ -47,18 +47,18 @@ def diagnose_down(items, *, lock, devs, snmp_on, snmp_candidates, poll_device,
                        f"الثقة: {found['confidence']}\n\u2022 " + "\n\u2022 ".join(found["advice"]),
                        "device_down")
         except Exception as e:
-            log(f"???? تشخيص {name}: {e}")
+            log(f"تعذر تشخيص {name}: {e}")
 
 
 def poll_recovered(names, *, snmp_candidates, poll_device, log):
-    """??????? ???? ??? ?????? ??????? ????? ???????."""
+    """استعلام SNMP بعد عودة الأجهزة لتحديث اللقطات."""
     allowed = {d["name"] for d in snmp_candidates()}
     for name in names:
         if name in allowed:
             try:
                 poll_device(name, force=True)
             except Exception as e:
-                log(f"???? ??????? {name} ??? ?????: {e}")
+                log(f"تعذر استعلام {name} بعد العودة: {e}")
 
 
 def start_diagnosis(items, **deps):

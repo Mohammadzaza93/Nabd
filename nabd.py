@@ -772,7 +772,7 @@ def log_event(ts, name, ip, etype):
     try:
         db_exec("INSERT INTO events VALUES (?,?,?,?)", (ts, name, ip, etype))
     except Exception as e:
-        log(f"??? ?? ????? ????????: {e}")
+        log(f"تعذر تحميل الإعدادات: {e}")
     try:
         eng = _ensure_cep_engine()
         if eng is not None:
@@ -782,7 +782,7 @@ def log_event(ts, name, ip, etype):
 
 
 
-# ---------------------------------------------------------------- ???????? ?SLA
+# ---------------------------------------------------------------- القياسات وSLA
 from backend.services.reports import (  # noqa: E402
     SAMPLE_RANGES, SAMPLE_SOURCE,
 )
@@ -1185,7 +1185,7 @@ def load_devices():
     return _load(DEVICES_PATH, log=log, valid_ip=valid_ip, make_dev=make_dev)
 
 
-# ---------------------------------------------------------------- ????? ??? ???????
+# ---------------------------------------------------------------- تحميل/حفظ الأجهزة
 CSV_FIELDS = ("name", "ip", "kind", "parent", "group", "snmp",
               "snmp_community", "profile", "cpu_warn", "mem_warn",
               "rtt_warn", "sfp_rx_min", "sensors", "parent_port", "agent", "mac")
@@ -1193,13 +1193,13 @@ CSV_LOCK = threading.RLock()
 
 
 def _read_csv_rows():
-    """???? devices.csv ?? ?????? ??? ?? ????? ?????? ?????? ????????."""
+    """يقرأ devices.csv ويعيد قائمة الأجهزة مع قيم افتراضية آمنة."""
     from backend.services.device_store import read_csv_rows as _read
     return _read(DEVICES_PATH, csv_fields=CSV_FIELDS, log=log)
 
 
 def _write_csv_rows(rows, fields=None):
-    """????? ????: ??? ???? ?? ???????? ??? ?? ???? devices.csv ??? ????????."""
+    """ترحيل قديم: إن وُجد CSV قديم ولم توجد قاعدة بيانات ينقله مرة واحدة."""
     from backend.services.device_store import write_csv_rows as _write
     return _write(DEVICES_PATH, rows, csv_fields=CSV_FIELDS, fields=fields)
 
@@ -1210,7 +1210,7 @@ def _backup(path):
 
 
 def normalize_device(data):
-    """????? ?? ?????? ???? ????? ?? ?????? ?? ??????? ????????."""
+    """يحفظ الأجهزة إلى CSV. يُستدعى عند التعديل من الواجهة."""
     from backend.services.device_store import normalize_device as _normalize
     return _normalize(data, valid_ip=valid_ip, parse_sensors=parse_sensors)
 
@@ -1415,7 +1415,7 @@ def tcp_alive(ip, timeout=0.8):
 
 
 def diagnose_down(items):
-    """????? ???? ????? ?????? ???? (????? ??? backend.services.diagnosis)."""
+    """يشخّص سبب انقطاع جهاز (مفوّض إلى backend.services.diagnosis)."""
     from backend.services.diagnosis import diagnose_down as _diagnose_down
     return _diagnose_down(
         items, lock=LOCK, devs=DEVS, snmp_on=lambda: RUNTIME.get_snmp_on(),
@@ -1426,7 +1426,7 @@ def diagnose_down(items):
 
 
 def poll_recovered(names):
-    """??????? ???? ??? ?????? ??????? ????? ??????? (????? ??? ????)."""
+    """يستعلم SNMP بعد عودة الأجهزة لتحديث اللقطات (مفوّض للخدمة)."""
     from backend.services.diagnosis import poll_recovered as _poll_recovered
     return _poll_recovered(names, snmp_candidates=snmp_candidates,
                            poll_device=poll_device, log=log)
@@ -2485,6 +2485,16 @@ def _agent_cfg_for(name, cfg):
     return out
 
 
+def _to_int(value, default=0):
+    try:
+        return int(value)
+    except Exception:
+        try:
+            return int(default)
+        except Exception:
+            return 0
+
+
 def agent_get_config(req):
     cfg = (CFG.get('agents') or {}) if isinstance(CFG, dict) else {}
     if not cfg.get('enabled'):
@@ -3474,11 +3484,11 @@ def check_service_quality(force=False):
             elif it["kind"] == "dns":
                 msg = f"⚠️ فحص DNS فشل: {it['target']}\nQuery: {it['host']}\nالتفاصيل: {it.get('detail') or 'فشل الحل'}"
             elif it["kind"] == "rtsp":
-                msg = f"?? ??? RTSP ???: {it['target']}\nURL: {it['host']}\n????????: {it.get('status_code') or it.get('detail')}"
+                msg = f"⚠️ فشل فحص RTSP: {it['target']}\nURL: {it['host']}\nالتفاصيل: {it.get('status_code') or it.get('detail')}"
             elif it["kind"] == "web_keyword":
-                msg = f"?? ??? ???? ??? ???? ???: {it['target']}\nURL: {it['host']}\n????????: {it.get('detail') or it.get('status_code') or ''}"
+                msg = f"⚠️ فشل فحص خدمة ويب/HTTP: {it['target']}\nURL: {it['host']}\nالتفاصيل: {it.get('detail') or it.get('status_code') or ''}"
             elif it["kind"] == "api":
-                msg = f"?? ??? API ???: {it['target']}\nURL: {it['host']}\n????????: {it.get('detail') or it.get('status_code') or ''}"
+                msg = f"⚠️ فشل فحص API: {it['target']}\nURL: {it['host']}\nالتفاصيل: {it.get('detail') or it.get('status_code') or ''}"
             elif it["kind"] == "redis":
                 msg = f"?? ??? Redis ???: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
             elif it["kind"] == "postgres":
@@ -3486,7 +3496,7 @@ def check_service_quality(force=False):
             elif it["kind"] == "mysql":
                 msg = f"?? ??? MySQL ???: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
             else:
-                msg = f"?? ??? ???? ???: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
+                msg = f"⚠️ فشل فحص خدمة: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
             try:
                 notify(msg, "internet")
                 log_event(now, it["target"], it["host"], kind)
@@ -3743,11 +3753,11 @@ def monitor_loop():
         try:
             check_service_quality()
         except Exception as e:
-            log(f"??? ?? ??? ???? ??????: {e}")
+            log(f"خطأ في فحص جودة الخدمة: {e}")
         try:
             check_ssh_host_metrics(force=False)
         except Exception as e:
-            log(f"??? ?? ?????? SSH ????????: {e}")
+            log(f"خطأ في مراقبة SSH للخوادم: {e}")
         try:
             check_expiry_monitor(force=False)
         except Exception as e:

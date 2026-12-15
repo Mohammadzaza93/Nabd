@@ -41,22 +41,22 @@ class NotificationService:
         get_version,
         get_email,
         get_webhook,
-        get_sms,
+        get_sms=None,
         get_policies,
         get_templates,
         get_escalation_state,
         escalation_lock,
-        get_notification_actions,
+        get_notification_actions=None,
         get_tg_on,
         get_token,
         get_chats,
         emailq,
         hookq,
-        smsq,
+        smsq=None,
         outq,
         email_max_queue,
         hook_max_queue,
-        sms_max_queue,
+        sms_max_queue=100,
         tg_max_queue,
         tg_max_pending,
         tg_session,
@@ -69,12 +69,12 @@ class NotificationService:
         self._get_version = get_version
         self._get_email = get_email
         self._get_webhook = get_webhook
-        self._get_sms = get_sms
+        self._get_sms = get_sms or (lambda: {})
         self._get_policies = get_policies
         self._get_templates = get_templates
         self._get_escalation_state = get_escalation_state
         self._escalation_lock = escalation_lock
-        self._get_notification_actions = get_notification_actions
+        self._get_notification_actions = get_notification_actions or (lambda: [])
         self._action_state = {}
         self._get_tg_on = get_tg_on
         self._get_token = get_token
@@ -201,7 +201,7 @@ class NotificationService:
     def notify(self, text, kind=None, escalate=True):
         """Send notification via channels; supports Actions/Steps/Media when configured."""
         text = str(text)
-        self._log("?????: " + text.replace("\n", " | "))
+        self._log("إشعار: " + text.replace("\n", " | "))
         if kind and not self._notif_on(kind):
             return
         final_text, send_kind = text, kind
@@ -244,7 +244,7 @@ class NotificationService:
                 except Exception:
                     pass
                 self.hookq.put((final_text, send_kind or "info", channel))
-        if _media_allowed("sms") and self.sms_ready():
+        if _media_allowed("sms") and self.sms_ready() and self.smsq is not None:
             try:
                 while self.smsq.qsize() >= self.sms_max_queue:
                     self.smsq.get_nowait()
@@ -543,6 +543,8 @@ class NotificationService:
         return f"drop ({r.status_code})"
 
     def sms_worker(self):
+        if self.smsq is None:
+            return
         pending = deque()  # [text, kind, tries]
         while True:
             try:

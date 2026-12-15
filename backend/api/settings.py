@@ -409,14 +409,14 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
                 raw_kinds = re.split(r"[,?\s]+", raw_kinds)
             wh["kinds"] = [k for k in NOTIF_KEYS if k in {str(x).strip() for x in raw_kinds}]
         if wh["enabled"] and not wh["url"]:
-            return jsonify({"ok": False, "error": "?????? Webhook: ???? ???? ?????????"}), 400
+            return jsonify({"ok": False, "error": "رابط Webhook غير صالح"}), 400
 
         if "notification_actions" in data:
             na = data.get("notification_actions")
             if na is None:
                 na = []
             if not isinstance(na, list):
-                return jsonify({"ok": False, "error": "notification_actions ??? ?? ???? ?????"}), 400
+                return jsonify({"ok": False, "error": "notification_actions يجب أن تكون قائمة"}), 400
             cfg["notification_actions"] = na[:30]
 
         try:

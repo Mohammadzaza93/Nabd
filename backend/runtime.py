@@ -65,7 +65,7 @@ class AppRuntime:
         self.ping_tracker = None
 
         # Core shared mutable state (batch 3)
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()  # re-entrant to prevent same-thread deadlocks
         self.csv_lock = threading.RLock()
         self.last_cycle = {"at": 0.0, "duration": 0.0}
         self.notif = {}
