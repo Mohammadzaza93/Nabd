@@ -23,6 +23,7 @@ LOGIN_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="نبض">
 <meta name="theme-color" content="#0c1118">
@@ -137,6 +138,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <title>نبض — مراقبة الشبكة</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="نبض">
@@ -228,6 +230,39 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   </section>
 
   <div id="problems-panel" class="problems-panel widget-block" data-widget="problems" hidden></div>
+
+  <div class="card widget-block" id="top-hosts-card" data-widget="tophosts" style="margin-top:14px">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+      <h3 style="margin:0">Top Hosts / Problems</h3>
+      <div class="rowline" style="gap:6px;flex-wrap:wrap">
+        <input id="top-hosts-q" placeholder="بحث..." style="max-width:180px">
+        <select id="top-hosts-filter">
+          <option value="all">الكل</option>
+          <option value="problems">مشاكل فقط</option>
+          <option value="down">متوقف/غير متاح</option>
+          <option value="snmp">SNMP فقط</option>
+        </select>
+        <select id="top-hosts-sort">
+          <option value="score">الأهم أولاً</option>
+          <option value="alerts">التنبيهات</option>
+          <option value="cpu">CPU</option>
+          <option value="mem">RAM</option>
+          <option value="latency">Latency</option>
+          <option value="loss">Loss/Fails</option>
+          <option value="name">الاسم</option>
+        </select>
+      </div>
+    </div>
+    <div class="hint">ملخص موحّد لكل جهاز: الحالة، CPU/RAM، التأخير، الفشل/الخسارة، والتنبيهات.</div>
+    <div style="overflow:auto;margin-top:8px">
+      <table class="tbl" id="top-hosts-table">
+        <thead><tr>
+          <th>الجهاز</th><th>الحالة</th><th>CPU</th><th>RAM</th><th>Latency</th><th>Loss/Fails</th><th>Alerts</th><th>المجموعة</th>
+        </tr></thead>
+        <tbody id="top-hosts-body"></tbody>
+      </table>
+    </div>
+  </div>
 
   <details id="summary" class="summary widget-block" data-widget="summary" open>
     <summary>ملخص الأسبوع</summary>

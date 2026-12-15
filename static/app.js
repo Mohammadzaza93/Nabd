@@ -265,6 +265,83 @@ function renderHero(j){
   $("hero-sub").textContent = c.total ? "يعمل " + (c.up || 0) + " من " + c.total +
     (bad ? " · متأثر " + bad : "") : "";
 }
+
+function _topHostAlertCount(name){
+  const items = (state.alerts && Array.isArray(state.alerts.items)) ? state.alerts.items : [];
+  let n = 0;
+  for (const a of items){ if ((a.name||a.device||a.host) === name) n++; }
+  return n;
+}
+function renderTopHosts(j){
+  const body = $("top-hosts-body");
+  if (!body) return;
+  if (!state.alerts && !state._alertsLoadingTop && typeof loadAlerts === 'function') {
+    state._alertsLoadingTop = true;
+    Promise.resolve(loadAlerts()).catch(()=>{}).finally(()=>{ state._alertsLoadingTop=false; try{ renderTopHosts(state.data||j); }catch(e){} });
+  }
+  const q = (($("top-hosts-q") && $("top-hosts-q").value) || "").trim().toLowerCase();
+  const filter = (($("top-hosts-filter") && $("top-hosts-filter").value) || "all");
+  const sort = (($("top-hosts-sort") && $("top-hosts-sort").value) || "score");
+  const devs = ((j && j.devices) || []).map(d => {
+    const s = (d.snmp_info && d.snmp_info.summary) || {};
+    const cpu = (typeof s.cpu === "number") ? s.cpu : null;
+    const mem = (typeof s.mem_pct === "number") ? s.mem_pct : null;
+    const rtt = (typeof d.rtt === "number") ? d.rtt : null;
+    const fails = Number(d.fails || 0);
+    const alerts = _topHostAlertCount(d.name);
+    const down = (d.eff === "down" || d.eff === "unreachable");
+    const score = (down ? 1000 : 0) + alerts*50 + fails*10 + (rtt||0)/10 + (cpu||0) + (mem||0);
+    return {d, cpu, mem, rtt, fails, alerts, down, score};
+  });
+  let rows = devs.filter(x => {
+    if (q){
+      const hay = `${x.d.name||""} ${x.d.ip||""} ${x.d.group||""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (filter === "problems") return x.down || x.alerts>0 || x.fails>0 || (x.cpu!=null && x.cpu>=85) || (x.mem!=null && x.mem>=90);
+    if (filter === "down") return x.down;
+    if (filter === "snmp") return !!(x.d.snmp_info && x.d.snmp_info.ok);
+    return true;
+  });
+  rows.sort((a,b)=>{
+    if (sort==="alerts") return (b.alerts-a.alerts) || (b.score-a.score);
+    if (sort==="cpu") return ((b.cpu??-1)-(a.cpu??-1)) || (b.score-a.score);
+    if (sort==="mem") return ((b.mem??-1)-(a.mem??-1)) || (b.score-a.score);
+    if (sort==="latency") return ((b.rtt??-1)-(a.rtt??-1)) || (b.score-a.score);
+    if (sort==="loss") return (b.fails-a.fails) || (b.score-a.score);
+    if (sort==="name") return String(a.d.name||"").localeCompare(String(b.d.name||""), "ar");
+    return (b.score-a.score);
+  });
+  rows = rows.slice(0, 30);
+  body.replaceChildren();
+  if (!rows.length){
+    const tr=document.createElement("tr"); const td=document.createElement("td"); td.colSpan=8; td.className="sub"; td.textContent="لا توجد بيانات مطابقة."; tr.appendChild(td); body.appendChild(tr); return;
+  }
+  for (const x of rows){
+    const tr=document.createElement("tr");
+    tr.style.cursor="pointer";
+    tr.addEventListener("click", ()=> openDetail(x.d.name));
+    const tdN=document.createElement("td");
+    const b=document.createElement("b"); b.textContent = x.d.name||"";
+    const sub=document.createElement("div"); sub.className="sub"; sub.textContent = x.d.ip||"";
+    tdN.append(b, sub);
+    const tdS=document.createElement("td"); const st=document.createElement("span"); st.className="pill " + (x.d.eff==="up"?"st-up":x.d.eff==="down"?"st-down":"st-unknown"); const _st={up:"متصل",down:"متوقف",unreachable:"غير متاح",unknown:"غير معروف"}; st.textContent = _st[x.d.eff] || x.d.eff || "-"; tdS.appendChild(st);
+    const tdCpu=document.createElement("td"); tdCpu.textContent = x.cpu==null?"—":(Math.round(x.cpu)+"%");
+    const tdMem=document.createElement("td"); tdMem.textContent = x.mem==null?"—":(Math.round(x.mem)+"%");
+    const tdRtt=document.createElement("td"); tdRtt.textContent = x.rtt==null?"—":(Math.round(x.rtt)+" ms");
+    const tdLoss=document.createElement("td"); tdLoss.textContent = String(x.fails||0);
+    const tdA=document.createElement("td"); tdA.textContent = String(x.alerts||0);
+    const tdG=document.createElement("td"); tdG.textContent = x.d.group || "—";
+    tr.append(tdN,tdS,tdCpu,tdMem,tdRtt,tdLoss,tdA,tdG);
+    body.appendChild(tr);
+  }
+}
+document.addEventListener("input", (e)=>{
+  if (e.target && (e.target.id==="top-hosts-q")) renderTopHosts(state.data);
+});
+document.addEventListener("change", (e)=>{
+  if (e.target && (e.target.id==="top-hosts-filter" || e.target.id==="top-hosts-sort")) renderTopHosts(state.data);
+});
 function renderProblems(j){
   const panel = $("problems-panel");
   const probs = j.devices.filter(d => d.eff === "down" || d.eff === "unreachable");
@@ -513,6 +590,7 @@ function render(){
   renderFilterMeta();
   renderQuickFilters();
   renderProblems(j);
+  renderTopHosts(j);
   renderTable(j);
   renderEvents(j);
   renderTalkers(j);
@@ -5129,6 +5207,7 @@ const WIDGETS = [
   {id:"hero", label:"شريط الحالة العلوي"},
   {id:"cards", label:"بطاقات الحالة"},
   {id:"problems", label:"أعلى الأجهزة مشاكلًا"},
+  {id:"tophosts", label:"Top Hosts / Problems"},
   {id:"summary", label:"ملخص الأجهزة"},
   {id:"talkers", label:"أكثر الأجهزة كلامًا"},
   {id:"svcq", label:"جودة الخدمات والبورتات"},
@@ -5285,16 +5364,16 @@ if ($("widgets-import-file")) $("widgets-import-file").addEventListener("change"
 function _applyWidgetPreset(name){
   const presets = {
     noc: {
-      order: ["hero","cards","problems","events","summary","talkers","svcq"],
-      hidden: {hero:true,cards:true,problems:true,events:true,summary:true,talkers:false,svcq:false}
+      order: ["hero","cards","problems","tophosts","events","summary","talkers","svcq"],
+      hidden: {hero:true,cards:true,problems:true,tophosts:true,events:true,summary:true,talkers:false,svcq:false}
     },
     network: {
-      order: ["hero","cards","problems","talkers","svcq","summary","events"],
-      hidden: {hero:true,cards:true,problems:true,talkers:true,svcq:true,summary:true,events:true}
+      order: ["hero","cards","problems","tophosts","talkers","svcq","summary","events"],
+      hidden: {hero:true,cards:true,problems:true,tophosts:true,talkers:true,svcq:true,summary:true,events:true}
     },
     servers: {
-      order: ["hero","cards","problems","svcq","summary","events","talkers"],
-      hidden: {hero:true,cards:true,problems:true,svcq:true,summary:true,events:true,talkers:false}
+      order: ["hero","cards","problems","tophosts","svcq","summary","events","talkers"],
+      hidden: {hero:true,cards:true,problems:true,tophosts:true,svcq:true,summary:true,events:true,talkers:false}
     }
   };
   const p = presets[name];
