@@ -61,6 +61,9 @@ TABLE_COLUMNS = {
                              "starts_at", "ends_at", "reason", "created_at", "created_by"],
     "service_quality": ["ts", "target", "kind", "ok", "latency_ms", "loss_pct", "jitter_ms", "status_code", "detail"],
     "diagnosis_feedback": ["uid", "name", "verdict", "at"],
+    "agent_host_metrics": ["ts", "agent", "hostname", "ip", "cpu_pct", "mem_pct",
+                           "mem_used_mb", "mem_total_mb", "disk_pct", "disk_used_gb",
+                           "disk_total_gb", "uptime_sec", "load1", "details"],
 }
 
 
@@ -414,6 +417,13 @@ class Database:
                 """CREATE TABLE IF NOT EXISTS device_notes(
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     ts REAL, name TEXT, ip TEXT, kind TEXT, note TEXT, author TEXT)""",
+                """CREATE TABLE IF NOT EXISTS agent_host_metrics(
+                    ts REAL NOT NULL, agent TEXT NOT NULL, hostname TEXT, ip TEXT,
+                    cpu_pct REAL, mem_pct REAL, mem_used_mb REAL, mem_total_mb REAL,
+                    disk_pct REAL, disk_used_gb REAL, disk_total_gb REAL,
+                    uptime_sec REAL, load1 REAL, details TEXT)""",
+                "CREATE INDEX IF NOT EXISTS idx_agent_host_metrics_ts ON agent_host_metrics(agent, ts DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_agent_host_metrics_host_ts ON agent_host_metrics(hostname, ts DESC)",
                 "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
             ]
             for sql in stmts:
@@ -516,6 +526,13 @@ class Database:
             """CREATE TABLE IF NOT EXISTS device_notes(
                 id BIGSERIAL PRIMARY KEY,
                 ts DOUBLE PRECISION, name TEXT, ip TEXT, kind TEXT, note TEXT, author TEXT)""",
+            """CREATE TABLE IF NOT EXISTS agent_host_metrics(
+                ts DOUBLE PRECISION NOT NULL, agent TEXT NOT NULL, hostname TEXT, ip TEXT,
+                cpu_pct DOUBLE PRECISION, mem_pct DOUBLE PRECISION, mem_used_mb DOUBLE PRECISION, mem_total_mb DOUBLE PRECISION,
+                disk_pct DOUBLE PRECISION, disk_used_gb DOUBLE PRECISION, disk_total_gb DOUBLE PRECISION,
+                uptime_sec DOUBLE PRECISION, load1 DOUBLE PRECISION, details TEXT)""",
+            "CREATE INDEX IF NOT EXISTS idx_agent_host_metrics_ts ON agent_host_metrics(agent, ts DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_agent_host_metrics_host_ts ON agent_host_metrics(hostname, ts DESC)",
             "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
         ]
         for sql in stmts:

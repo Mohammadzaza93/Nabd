@@ -3164,7 +3164,7 @@ async function loadExpiryStatus(){
 }
 
 async function loadAgents(){
-  const box=$("agent-list"); if(!box) return;
+  const box=agent-list; if(!box) return;
   try{
     const j=await fetch('/api/agents/status',{cache:'no-store'}).then(r=>r.json());
     box.replaceChildren();
@@ -3188,6 +3188,31 @@ async function loadAgents(){
       ];
       if(a.offline) parts.push('تنبيه: انقطاع الوكيل (قد لا تكون أجهزة الفرع ساقطة)');
       body.appendChild(mk('div','meta', parts.join(' · ')));
+
+      const hm = Array.isArray(a.host_metrics_latest) ? a.host_metrics_latest : [];
+      if(hm.length){
+        const hmWrap = mk('div','meta','مقاييس الخادم (من الوكيل):');
+        hmWrap.style.marginTop = '6px';
+        body.appendChild(hmWrap);
+        for(const h of hm.slice(0,5)){
+          const hostName = h.hostname || h.ip || 'host';
+          const bits = [];
+          if(h.cpu_pct != null) bits.push('CPU ' + Math.round(h.cpu_pct) + '%');
+          if(h.mem_pct != null) bits.push('RAM ' + Math.round(h.mem_pct) + '%');
+          if(h.disk_pct != null) bits.push('Disk ' + Math.round(h.disk_pct) + '%');
+          if(h.uptime_sec != null) bits.push('Uptime ' + fmtDur(h.uptime_sec));
+          if(h.load1 != null) bits.push('Load ' + Number(h.load1).toFixed(2));
+          const line = mk('div','meta', '• ' + hostName + (h.ip && h.hostname && h.ip !== h.hostname ? ' ('+h.ip+')' : '') + (bits.length ? ' — ' + bits.join(' · ') : ' — لا توجد مقاييس بعد'));
+          line.style.opacity = '0.95';
+          body.appendChild(line);
+        }
+        if(a.host_metrics_at){
+          body.appendChild(mk('div','meta','آخر مقاييس: ' + new Date(a.host_metrics_at*1000).toLocaleString('ar-SY')));
+        }
+      } else {
+        body.appendChild(mk('div','meta','مقاييس الخادم: لم تصل بعد (حدّث الوكيل إلى v2 أو فعّل collect_host_metrics).'));
+      }
+
       card.appendChild(body); box.appendChild(card);
     }
   }catch(e){ box.replaceChildren(mk('div','msg bad','تعذر تحميل حالة الوكلاء')); }
@@ -5323,3 +5348,4 @@ try{
   window.addEventListener('resize', function(){ if(!window.matchMedia('(max-width: 991.98px)').matches) setOpen(false); });
   document.addEventListener('keydown', function(e){ if(e.key === 'Escape') setOpen(false); });
 })();
+

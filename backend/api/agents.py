@@ -7,7 +7,7 @@ from flask import Blueprint, g, jsonify, request
 from backend.core import auth
 
 
-def register(app, *, ingest, status_get, make_config, guard, get_config):
+def register(app, *, ingest, status_get, make_config, guard, get_config, host_metrics_get=None):
     bp = Blueprint("agents_ingest", __name__)
 
     def _admin_only():
@@ -23,6 +23,18 @@ def register(app, *, ingest, status_get, make_config, guard, get_config):
         if blocked:
             return blocked
         return jsonify(status_get())
+
+    @bp.route("/api/agents/host-metrics")
+    def api_agents_host_metrics():
+        blocked = _admin_only()
+        if blocked:
+            return blocked
+        if not callable(host_metrics_get):
+            return jsonify({"ok": False, "error": "غير متاح"}), 501
+        agent = (request.args.get("agent") or "").strip()
+        hostname = (request.args.get("hostname") or request.args.get("host") or "").strip()
+        limit = request.args.get("limit", 100, type=int) or 100
+        return jsonify(host_metrics_get(agent=agent, hostname=hostname, limit=limit))
 
     @bp.route("/api/agents/config-template", methods=["POST"])
     def api_agents_config_template():

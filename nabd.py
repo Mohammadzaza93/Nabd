@@ -2375,6 +2375,15 @@ def agents_status():
         row['age_seconds'] = age
         row['online'] = bool(last and age <= 120)
         row['stale'] = bool(last and age > 120)
+        # include latest host metrics summary (from memory or DB fallback)
+        hm = row.get('host_metrics_latest')
+        if isinstance(hm, dict):
+            row['host_metrics_latest'] = list(hm.values())[:20]
+        elif not row.get('host_metrics_latest'):
+            try:
+                row['host_metrics_latest'] = _agent_host_metrics_latest(name, limit=20)
+            except Exception:
+                row['host_metrics_latest'] = []
         agents[name] = row
     return {"ok": True, "enabled": bool(cfg.get('enabled')), "agents": agents, "last": AGENT_STATE.get('last'), "now": now}
 
@@ -2390,13 +2399,14 @@ def agent_make_config(data, host_url=''):
         'interval': int((data or {}).get('interval') or 30),
         'timeout': int((data or {}).get('timeout') or 2),
         'insecure_tls': False,
+        'collect_host_metrics': True,
         'devices': [
             {'name': 'Router', 'ip': '192.168.1.1'},
             {'name': 'Switch', 'ip': '192.168.1.2'}
         ]
     }
     cmd = f"python nabd_agent.py agent-{name}.json"
-    note = 'أضف هذا التوكن ككائن مرتبط بالوكيل في agents.tokens على الخادم المركزي (name/token) ثم طبّق الإعدادات. تجنّب التوكنات النصية المشتركة القديمة.'
+    note = 'أضف هذا التوكن ككائن مرتبط بالوكيل في agents.tokens على الخادم المركزي (name/token) ثم طبّق الإعدادات. الوكيل الجديد يرسل أيضاً مقاييس الخادم (CPU/RAM/Disk) تلقائياً.'
     token_entry = {'name': name, 'token': token}
     return {'ok': True, 'agent': name, 'token': token, 'token_entry': token_entry, 'config': config, 'command': cmd, 'note': note}
 
@@ -2452,6 +2462,91 @@ def check_agents_offline():
             notified.pop(key, None)
 
 
+def _safe_num(v, lo=None, hi=None):
+    try:
+        if v is None or v == "":
+            return None
+        n = float(v)
+        if n != n or n in (float('inf'), float('-inf')):
+            return None
+        if lo is not None and n < lo:
+            n = lo
+        if hi is not None and n > hi:
+            n = hi
+        return n
+    except Exception:
+        return None
+
+
+def _agent_host_metrics_latest(agent_name, limit=50):
+    try:
+        rows = db_exec(
+            "SELECT ts,agent,hostname,ip,cpu_pct,mem_pct,mem_used_mb,mem_total_mb,"
+            "disk_pct,disk_used_gb,disk_total_gb,uptime_sec,load1,details "
+            "FROM agent_host_metrics WHERE agent=? ORDER BY ts DESC LIMIT ?",
+            (agent_name, max(1, min(int(limit or 50), 200)))
+        ) or []
+    except Exception:
+        return []
+    latest = {}
+    for r in rows:
+        host = str(r[2] or r[3] or '').strip().lower()
+        if not host or host in latest:
+            continue
+        details = {}
+        try:
+            details = json.loads(r[13] or '{}') if r[13] else {}
+        except Exception:
+            details = {}
+        latest[host] = {
+            "ts": r[0], "agent": r[1], "hostname": r[2], "ip": r[3],
+            "cpu_pct": r[4], "mem_pct": r[5], "mem_used_mb": r[6], "mem_total_mb": r[7],
+            "disk_pct": r[8], "disk_used_gb": r[9], "disk_total_gb": r[10],
+            "uptime_sec": r[11], "load1": r[12], "details": details,
+        }
+    return list(latest.values())
+
+
+def agents_host_metrics(agent="", hostname="", limit=100):
+    try:
+        limit = max(1, min(int(limit or 100), 500))
+    except Exception:
+        limit = 100
+    where = []
+    args = []
+    if agent:
+        where.append("agent=?")
+        args.append(str(agent).strip()[:80])
+    if hostname:
+        h = str(hostname).strip()[:120].lower()
+        where.append("(LOWER(hostname)=? OR LOWER(ip)=?)")
+        args.extend([h, h])
+    sql = ("SELECT ts,agent,hostname,ip,cpu_pct,mem_pct,mem_used_mb,mem_total_mb,"
+           "disk_pct,disk_used_gb,disk_total_gb,uptime_sec,load1,details FROM agent_host_metrics")
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY ts DESC LIMIT ?"
+    args.append(limit)
+    try:
+        rows = db_exec(sql, tuple(args)) or []
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:200], "items": []}
+    items = []
+    for r in rows:
+        details = {}
+        try:
+            details = json.loads(r[13] or '{}') if r[13] else {}
+        except Exception:
+            details = {}
+        items.append({
+            "ts": r[0], "agent": r[1], "hostname": r[2], "ip": r[3],
+            "cpu_pct": r[4], "mem_pct": r[5], "mem_used_mb": r[6], "mem_total_mb": r[7],
+            "disk_pct": r[8], "disk_used_gb": r[9], "disk_total_gb": r[10],
+            "uptime_sec": r[11], "load1": r[12], "details": details,
+        })
+    return {"ok": True, "items": items, "count": len(items)}
+
+
 def agent_ingest(req, data):
     cfg = (CFG.get('agents') or {}) if isinstance(CFG, dict) else {}
     if not cfg.get('enabled'):
@@ -2471,6 +2566,9 @@ def agent_ingest(req, data):
     items = data.get('devices') or data.get('results') or []
     if not isinstance(items, list):
         return {"ok": False, "error": "devices must be a list"}, 400
+    host_metrics = data.get('host_metrics') or data.get('hosts') or []
+    if host_metrics and not isinstance(host_metrics, list):
+        host_metrics = []
     now = time.time()
     updated = 0
     unknown = []
@@ -2508,6 +2606,49 @@ def agent_ingest(req, data):
             else:
                 dev['last_fail'] = now
             updated += 1
+    # store host metrics (CPU/RAM/Disk...) from full agent
+    metrics_saved = 0
+    metric_rows = []
+    latest_by_host = {}
+    for hm in (host_metrics or [])[:200]:
+        if not isinstance(hm, dict):
+            continue
+        hostname = str(hm.get('hostname') or hm.get('name') or '').strip()[:120]
+        hip = str(hm.get('ip') or '').strip()[:64]
+        if not hostname and not hip:
+            continue
+        row = {
+            "ts": now,
+            "agent": agent_name,
+            "hostname": hostname,
+            "ip": hip,
+            "cpu_pct": _safe_num(hm.get('cpu_pct'), 0, 100),
+            "mem_pct": _safe_num(hm.get('mem_pct'), 0, 100),
+            "mem_used_mb": _safe_num(hm.get('mem_used_mb'), 0, 10**9),
+            "mem_total_mb": _safe_num(hm.get('mem_total_mb'), 0, 10**9),
+            "disk_pct": _safe_num(hm.get('disk_pct'), 0, 100),
+            "disk_used_gb": _safe_num(hm.get('disk_used_gb'), 0, 10**9),
+            "disk_total_gb": _safe_num(hm.get('disk_total_gb'), 0, 10**9),
+            "uptime_sec": _safe_num(hm.get('uptime_sec'), 0, 10**12),
+            "load1": _safe_num(hm.get('load1'), 0, 10**6),
+            "details": hm.get('details') if isinstance(hm.get('details'), dict) else {},
+        }
+        metric_rows.append(row)
+        latest_by_host[(hostname or hip).lower()] = row
+    if metric_rows:
+        try:
+            db_execmany(
+                "INSERT INTO agent_host_metrics(ts,agent,hostname,ip,cpu_pct,mem_pct,mem_used_mb,mem_total_mb,disk_pct,disk_used_gb,disk_total_gb,uptime_sec,load1,details) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                [(
+                    r["ts"], r["agent"], r["hostname"], r["ip"], r["cpu_pct"], r["mem_pct"],
+                    r["mem_used_mb"], r["mem_total_mb"], r["disk_pct"], r["disk_used_gb"],
+                    r["disk_total_gb"], r["uptime_sec"], r["load1"],
+                    json.dumps(r.get("details") or {}, ensure_ascii=False)
+                ) for r in metric_rows]
+            )
+            metrics_saved = len(metric_rows)
+        except Exception as e:
+            log(f"تعذر حفظ مقاييس الوكيل {agent_name}: {e}")
     prev = (AGENT_STATE.get('agents') or {}).get(agent_name) or {}
     AGENT_STATE.setdefault('agents', {})[agent_name] = {
         'last_seen': now,
@@ -2520,13 +2661,21 @@ def agent_ingest(req, data):
         'name': agent_name,
         'first_seen': prev.get('first_seen') or now,
         'auth_mode': mode,
+        'host_metrics_count': metrics_saved or int(prev.get('host_metrics_count') or 0),
+        'host_metrics_latest': latest_by_host,
+        'host_metrics_at': now if metrics_saved else prev.get('host_metrics_at'),
     }
     AGENT_STATE['last'] = now
     try:
         bump_status()
     except Exception:
         pass
-    return {"ok": True, "agent": agent_name, "updated": updated, "unknown": unknown[:20], "denied": denied[:20], "auth_mode": mode}
+    return {
+        "ok": True, "agent": agent_name, "updated": updated,
+        "unknown": unknown[:20], "denied": denied[:20],
+        "host_metrics_saved": metrics_saved,
+        "auth_mode": mode
+    }
 
 
 def topology_discover():
@@ -3386,7 +3535,8 @@ def _register_nabd_blueprints(app, runtime=None):
     register_topology(app, guard=_write_guard, discover=topology_discover, apply_links=topology_apply_links, status_get=topology_status)
 
     from backend.api.agents import register as register_agents
-    register_agents(app, ingest=agent_ingest, status_get=agents_status, make_config=agent_make_config, guard=_write_guard, get_config=agent_get_config)
+    register_agents(app, ingest=agent_ingest, status_get=agents_status, make_config=agent_make_config,
+                    guard=_write_guard, get_config=agent_get_config, host_metrics_get=agents_host_metrics)
 
     from backend.api.devices import register as register_devices
     register_devices(app, db_exec=db_exec, add_device=add_device,
