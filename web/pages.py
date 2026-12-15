@@ -1070,15 +1070,18 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 </dialog>
 <dialog id="customize" class="modal" aria-labelledby="cust-title">
   <form method="dialog">
-    <h3 id="cust-title">????? ??????</h3>
-    <p class="hint">????/???? ??????? ??????? ?????? ? ????? ??? ?????? ??? ??? ???????.</p>
+    <h3 id="cust-title">تخصيص اللوحة</h3>
+    <p class="hint">إظهار/إخفاء الويدجتس وترتيبها بالسحب. يمكنك أيضًا تصدير/استيراد التخطيط.</p>
     <div id="widget-list" class="widget-list"></div>
     <label class="checks" style="margin-top:10px;color:var(--mut);font-size:12.5px">
-      <input type="checkbox" id="w-notif"> ??????? ?????? ??? ??????/?????? (??? ????? ??????)
+      <input type="checkbox" id="w-notif"> تنبيهات المتصفح عند انقطاع/عودة (بعد منح الإذن)
     </label>
     <div class="modal-actions">
-      <button type="button" class="btn ghost" id="widgets-reset">????? ?????</button>
-      <button type="submit" class="btn primary">??</button>
+      <button type="button" class="btn ghost" id="widgets-export">تصدير</button>
+      <button type="button" class="btn ghost" id="widgets-import">استيراد</button>
+      <input type="file" id="widgets-import-file" accept="application/json" hidden>
+      <button type="button" class="btn ghost" id="widgets-reset">إعادة ضبط</button>
+      <button type="submit" class="btn primary">تم</button>
     </div>
   </form>
 </dialog>

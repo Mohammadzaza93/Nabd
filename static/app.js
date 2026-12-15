@@ -2138,7 +2138,13 @@ function renderTrafficPane(pane, s){
 }
 function drawHistoryChart(points, defs, title){
   const wrap = mk("div");
-  if (title) wrap.appendChild(mk("div", "hint", title));
+  const head = mk("div","rowline");
+  if (title) head.appendChild(mk("div", "hint", title));
+  const invBtn = mk("button","btn ghost mini", state.chartInvertY ? "Y: مقلوب" : "Y: عادي");
+  invBtn.type = "button";
+  invBtn.addEventListener("click", () => { state.chartInvertY = !state.chartInvertY; loadDetailMetrics(); });
+  head.appendChild(invBtn);
+  wrap.appendChild(head);
   const rows = (points || []).filter(p => defs.some(d => p[d.idx] != null));
   if (rows.length < 2){
     wrap.appendChild(mk("div", "hint", "لا توجد نقاط كافية لهذا الرسم بعد."));
@@ -2154,8 +2160,9 @@ function drawHistoryChart(points, defs, title){
   }
   if (max === min) { max += 1; min -= 1; }
   const vspan = max - min;
+  const invert = !!state.chartInvertY;
   const x = i => L + i * (W - L - R) / Math.max(1, rows.length - 1);
-  const y = v => T + (1 - (Number(v) - min) / vspan) * (H - T - B);
+  const y = v => T + ((invert ? ((Number(v) - min) / vspan) : (1 - (Number(v) - min) / vspan))) * (H - T - B);
   const svg = svgNode("svg", {viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img",
     "aria-label": title || "رسم بياني"});
   for (let i = 0; i <= 4; i++){
@@ -2164,7 +2171,8 @@ function drawHistoryChart(points, defs, title){
       stroke: "var(--line)", "stroke-width": 1}));
     const lb = svgNode("text", {x: L - 8, y: gy + 4, fill: "var(--mut)",
       "font-size": 11, "text-anchor": "end"});
-    lb.textContent = defs[0].fmt(Math.round(min + vspan * (1 - i / 4)));
+    const val = invert ? (min + vspan * (i / 4)) : (min + vspan * (1 - i / 4));
+    lb.textContent = defs[0].fmt(Math.round(val));
     svg.appendChild(lb);
   }
   for (const d of defs){
@@ -5118,13 +5126,13 @@ function maybeNotifyChanges(j){
 
 // ????? ???????
 const WIDGETS = [
-  {id:"hero", label:"???? ?????? ??????"},
-  {id:"cards", label:"?????? ??????"},
-  {id:"problems", label:"???? ??????? ???????"},
-  {id:"summary", label:"???? ???????"},
-  {id:"talkers", label:"???? ??????? ??????"},
-  {id:"svcq", label:"???? ???????? ????????"},
-  {id:"events", label:"??? ???????"},
+  {id:"hero", label:"شريط الحالة العلوي"},
+  {id:"cards", label:"بطاقات الحالة"},
+  {id:"problems", label:"أعلى الأجهزة مشاكلًا"},
+  {id:"summary", label:"ملخص الأجهزة"},
+  {id:"talkers", label:"أكثر الأجهزة كلامًا"},
+  {id:"svcq", label:"جودة الخدمات والبورتات"},
+  {id:"events", label:"سجل الأحداث"},
 ];
 const WKEY_BASE = "nabd.widgets.v2";
 function widgetUserKey(){
@@ -5238,6 +5246,40 @@ if ($("widgets-reset")) $("widgets-reset").addEventListener("click", () => {
   try { localStorage.removeItem(widgetUserKey()); } catch(e){}
   renderWidgetList();
   applyWidgets();
+});
+if ($("widgets-export")) $("widgets-export").addEventListener("click", () => {
+  try {
+    const payload = {type:"nabd-dashboard-widgets", version:2, role:(document.body.dataset.role||"default"), exported_at:new Date().toISOString(), state: widgetState()};
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {type:"application/json"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "nabd-dashboard-widgets.json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  } catch(e){}
+});
+if ($("widgets-import")) $("widgets-import").addEventListener("click", () => {
+  const inp = $("widgets-import-file"); if (inp) inp.click();
+});
+if ($("widgets-import-file")) $("widgets-import-file").addEventListener("change", async (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try {
+    const txt = await f.text();
+    const j = JSON.parse(txt);
+    const st = (j && typeof j === "object" && j.state && typeof j.state === "object") ? j.state : j;
+    if (!st || typeof st !== "object") return;
+    const known = new Set(WIDGETS.map(w=>w.id));
+    const hidden = (st.hidden && typeof st.hidden === "object") ? st.hidden : {};
+    const cleanHidden = {};
+    for (const [k,v] of Object.entries(hidden)) { if (known.has(k)) cleanHidden[k] = !!v; }
+    const order = Array.isArray(st.order) ? st.order.filter(id=>known.has(id)) : [];
+    for (const w of WIDGETS) if (!order.includes(w.id)) order.push(w.id);
+    saveWidgetState({hidden: cleanHidden, order});
+    renderWidgetList();
+    applyWidgets();
+  } catch(err){}
 });
 applyWidgets();
 
