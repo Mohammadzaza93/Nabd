@@ -21,6 +21,7 @@ config.json مثال:
 import json
 import os
 import platform
+import re
 import shutil
 import socket
 import ssl
@@ -235,7 +236,159 @@ def _uptime_windows():
     return None
 
 
-def collect_host_metrics(prev_cpu_state=None):
+def _safe_name(name):
+    name = str(name or '').strip()
+    if not name:
+        return ''
+    # allow common service/unit names only (safe for CLI args)
+    if not re.fullmatch(r'[A-Za-z0-9_.@:+\-]+', name):
+        return ''
+    return name[:120]
+
+
+def _top_processes(limit=5):
+    limit = max(1, min(int(limit or 5), 10))
+    procs = []
+    try:
+        if os.name == 'nt':
+            ps = (
+                "Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First %d "
+                "| ForEach-Object { [pscustomobject]@{name=$_.ProcessName; pid=$_.Id; "
+                "mem_mb=[math]::Round($_.WorkingSet64/1MB,1); cpu_s=[math]::Round([double]($_.CPU),1)} } "
+                "| ConvertTo-Json -Compress" % limit
+            )
+            rc, out = _run(['powershell', '-NoProfile', '-Command', ps], timeout=8)
+            if rc == 0 and out:
+                obj = json.loads(out)
+                items = obj if isinstance(obj, list) else [obj]
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    procs.append({
+                        'name': str(it.get('name') or '')[:64],
+                        'pid': int(it.get('pid') or 0) or None,
+                        'mem_mb': _num(it.get('mem_mb')),
+                        'cpu_s': _num(it.get('cpu_s')),
+                    })
+        else:
+            # Linux: %cpu/%mem from ps (no shell)
+            rc, out = _run(['ps', '-eo', 'pid,comm,%cpu,%mem', '--sort=-%cpu'], timeout=5)
+            if rc == 0 and out:
+                lines = [ln for ln in out.splitlines() if ln.strip()]
+                for ln in lines[1:limit+1]:
+                    parts = ln.split(None, 3)
+                    if len(parts) < 4:
+                        continue
+                    pid_s, comm, cpu_s, mem_s = parts
+                    procs.append({
+                        'name': str(comm)[:64],
+                        'pid': int(pid_s) if str(pid_s).isdigit() else None,
+                        'cpu_pct': _num(cpu_s),
+                        'mem_pct': _num(mem_s),
+                    })
+    except Exception:
+        return []
+    return procs[:limit]
+
+
+def _num(v):
+    try:
+        if v is None or v == '':
+            return None
+        n = float(v)
+        if n != n or n in (float('inf'), float('-inf')):
+            return None
+        return round(n, 2)
+    except Exception:
+        return None
+
+
+def _watched_services(names):
+    out = []
+    seen = set()
+    clean = []
+    for n in (names or []):
+        sname = _safe_name(n)
+        if not sname:
+            continue
+        key = sname.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        clean.append(sname)
+    clean = clean[:20]
+    if not clean:
+        return out
+    try:
+        if os.name == 'nt':
+            # one PowerShell call for all names; missing names make rc!=0 but found services are still printed.
+            quoted = ','.join("'" + n.replace("'", "''") + "'" for n in clean)
+            ps = (
+                "$names=@(%s); "
+                "Get-Service -Name $names -ErrorAction SilentlyContinue | "
+                "Select-Object Name,Status,DisplayName | ConvertTo-Json -Compress"
+            ) % quoted
+            try:
+                p = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, text=True, timeout=8, shell=False)
+                txt = (p.stdout or '').strip()
+            except Exception:
+                txt = ''
+            status_map = {1: 'stopped', 4: 'running', 7: 'paused'}
+            found = {}
+            if txt:
+                try:
+                    obj = json.loads(txt)
+                except Exception:
+                    obj = None
+                items = obj if isinstance(obj, list) else ([obj] if isinstance(obj, dict) else [])
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    nm = str(it.get('Name') or '').strip()
+                    if not nm:
+                        continue
+                    status = it.get('Status')
+                    if isinstance(status, dict):
+                        status = status.get('Value') or status.get('value')
+                    if isinstance(status, (int, float)):
+                        status = status_map.get(int(status), str(int(status)))
+                    found[nm.lower()] = {
+                        'name': nm[:120],
+                        'display_name': str(it.get('DisplayName') or '')[:120],
+                        'status': str(status).strip().lower()[:40] or 'unknown',
+                        'manager': 'windows_service',
+                    }
+            for n in clean:
+                row = found.get(n.lower())
+                if row:
+                    out.append(row)
+                else:
+                    out.append({'name': n, 'status': 'not_found', 'manager': 'windows_service'})
+        else:
+            for n in clean:
+                # systemd service; accept names like ssh or ssh.service
+                unit = n if '.' in n else (n + '.service')
+                rc, txt = _run(['systemctl', 'show', unit, '--property=ActiveState,SubState,UnitFileState,LoadState', '--value'], timeout=4)
+                if rc == 0 and txt:
+                    lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+                    # systemctl --value prints one property per line in asked order (usually)
+                    active = lines[0].lower() if len(lines) > 0 else 'unknown'
+                    sub = lines[1].lower() if len(lines) > 1 else ''
+                    unit_file = lines[2].lower() if len(lines) > 2 else ''
+                    load = lines[3].lower() if len(lines) > 3 else ''
+                    if load == 'not-found':
+                        out.append({'name': n, 'unit': unit, 'status': 'not_found', 'manager': 'systemd'})
+                    else:
+                        out.append({'name': n, 'unit': unit, 'status': active or 'unknown', 'sub_state': sub, 'unit_file_state': unit_file, 'manager': 'systemd'})
+                else:
+                    # fallback without systemctl
+                    out.append({'name': n, 'unit': unit, 'status': 'unknown', 'manager': 'systemd'})
+    except Exception:
+        return out
+    return out
+
+
+def collect_host_metrics(prev_cpu_state=None, watched_services=None):
     host = socket.gethostname()
     ip = ''
     try:
@@ -271,6 +424,20 @@ def collect_host_metrics(prev_cpu_state=None):
         data['uptime_sec'] = _uptime_linux()
         data['load1'] = _load1_linux()
     data.update(_disk_any())
+
+    # details: top processes + watched services (safe, bounded)
+    details = {}
+    try:
+        details['top_processes'] = _top_processes(5)
+    except Exception:
+        details['top_processes'] = []
+    try:
+        details['services'] = _watched_services(watched_services or [])
+    except Exception:
+        details['services'] = []
+    if details.get('top_processes') or details.get('services'):
+        data['details'] = details
+
     # keep payload compact and JSON-safe
     for k in list(data.keys()):
         v = data[k]
@@ -319,6 +486,8 @@ def main():
                 if 'collect_host_metrics' in remote:
                     collect_host = bool(remote.get('collect_host_metrics'))
                     cfg['collect_host_metrics'] = collect_host
+                if 'watched_services' in remote and isinstance(remote.get('watched_services'), list):
+                    cfg['watched_services'] = [str(x) for x in (remote.get('watched_services') or []) if str(x).strip()][:20]
                 try:
                     with open(cfg_path, 'w', encoding='utf-8') as f:
                         json.dump(cfg, f, ensure_ascii=False, indent=2)
@@ -339,7 +508,10 @@ def main():
         host_metrics = []
         if collect_host:
             try:
-                hm, cpu_state = collect_host_metrics(cpu_state)
+                watched = cfg.get('watched_services') or []
+                if not isinstance(watched, list):
+                    watched = []
+                hm, cpu_state = collect_host_metrics(cpu_state, watched_services=watched)
                 host_metrics = [hm]
             except Exception as e:
                 print(time.strftime('%H:%M:%S'), 'host metrics error:', e, file=sys.stderr)

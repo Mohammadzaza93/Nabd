@@ -3191,7 +3191,7 @@ async function loadAgents(){
 
       const hm = Array.isArray(a.host_metrics_latest) ? a.host_metrics_latest : [];
       if(hm.length){
-        const hmWrap = mk('div','meta','مقاييس الخادم (من الوكيل):');
+        const hmWrap = mk('div','meta','?????? ?????? (?? ??????):');
         hmWrap.style.marginTop = '6px';
         body.appendChild(hmWrap);
         for(const h of hm.slice(0,5)){
@@ -3202,15 +3202,36 @@ async function loadAgents(){
           if(h.disk_pct != null) bits.push('Disk ' + Math.round(h.disk_pct) + '%');
           if(h.uptime_sec != null) bits.push('Uptime ' + fmtDur(h.uptime_sec));
           if(h.load1 != null) bits.push('Load ' + Number(h.load1).toFixed(2));
-          const line = mk('div','meta', '• ' + hostName + (h.ip && h.hostname && h.ip !== h.hostname ? ' ('+h.ip+')' : '') + (bits.length ? ' — ' + bits.join(' · ') : ' — لا توجد مقاييس بعد'));
-          line.style.opacity = '0.95';
-          body.appendChild(line);
+          body.appendChild(mk('div','meta', '? ' + hostName + (h.ip && h.hostname && h.ip !== h.hostname ? ' ('+h.ip+')' : '') + (bits.length ? ' ? ' + bits.join(' ? ') : ' ? ?? ???? ?????? ???')));
+
+          const details = h.details || {};
+          const procs = Array.isArray(details.top_processes) ? details.top_processes : [];
+          if(procs.length){
+            const ptxt = procs.slice(0,3).map(p => {
+              const n = p.name || '?';
+              const pid = p.pid ? ('#'+p.pid) : '';
+              const mem = (p.mem_mb != null) ? (Math.round(p.mem_mb)+'MB') : (p.mem_pct != null ? (Number(p.mem_pct).toFixed(1)+'%mem') : '');
+              const cpu = (p.cpu_pct != null) ? (Number(p.cpu_pct).toFixed(1)+'%cpu') : (p.cpu_s != null ? (Number(p.cpu_s).toFixed(1)+'s cpu') : '');
+              return [n,pid,cpu,mem].filter(Boolean).join(' ');
+            }).join(' | ');
+            body.appendChild(mk('div','meta','  ???? ????????: ' + ptxt));
+          }
+          const svcs = Array.isArray(details.services) ? details.services : [];
+          if(svcs.length){
+            const stxt = svcs.slice(0,5).map(sv => {
+              const nm = sv.name || sv.unit || 'service';
+              const st = String(sv.status || 'unknown').toLowerCase();
+              const mark = (st === 'running' || st === 'active') ? '?' : ((st === 'not_found') ? '?' : '??');
+              return mark + ' ' + nm + ' (' + st + ')';
+            }).join(' ? ');
+            body.appendChild(mk('div','meta','  ??????? ????????: ' + stxt));
+          }
         }
         if(a.host_metrics_at){
-          body.appendChild(mk('div','meta','آخر مقاييس: ' + new Date(a.host_metrics_at*1000).toLocaleString('ar-SY')));
+          body.appendChild(mk('div','meta','??? ??????: ' + new Date(a.host_metrics_at*1000).toLocaleString('ar-SY')));
         }
       } else {
-        body.appendChild(mk('div','meta','مقاييس الخادم: لم تصل بعد (حدّث الوكيل إلى v2 أو فعّل collect_host_metrics).'));
+        body.appendChild(mk('div','meta','?????? ??????: ?? ??? ??? (???? ?????? ??? v2 ?? ???? collect_host_metrics).'));
       }
 
       card.appendChild(body); box.appendChild(card);

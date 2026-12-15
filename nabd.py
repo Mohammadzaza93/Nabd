@@ -2411,6 +2411,17 @@ def agent_make_config(data, host_url=''):
     return {'ok': True, 'agent': name, 'token': token, 'token_entry': token_entry, 'config': config, 'command': cmd, 'note': note}
 
 
+def _agent_cfg_for(name, cfg):
+    out = {}
+    for t in (cfg.get('tokens') or []):
+        if isinstance(t, dict):
+            tname = str(t.get('name') or t.get('agent') or '').strip()
+            if tname and tname == name:
+                out = t
+                break
+    return out
+
+
 def agent_get_config(req):
     cfg = (CFG.get('agents') or {}) if isinstance(CFG, dict) else {}
     if not cfg.get('enabled'):
@@ -2433,7 +2444,24 @@ def agent_get_config(req):
     with LOCK:
         devs = [dict(d) for d in DEVS.values() if str(d.get('agent') or '').strip() == agent_name]
     devices = [{"name": d.get("name"), "ip": d.get("ip"), "kind": d.get("kind"), "group": d.get("group")} for d in devs if d.get("ip")]
-    return {"ok": True, "agent": agent_name, "interval": 30, "timeout": 2, "devices": devices, "count": len(devices), "ts": time.time(), "auth_mode": mode}
+    per = _agent_cfg_for(agent_name, cfg)
+    watched = per.get('watched_services') if isinstance(per, dict) else None
+    if watched is None:
+        watched = cfg.get('watched_services')
+    if not isinstance(watched, list):
+        watched = []
+    watched = [str(x).strip()[:120] for x in watched if str(x).strip()][:20]
+    interval = _to_int(per.get('interval'), _to_int(cfg.get('interval'), 30))
+    timeout = _to_int(per.get('timeout'), _to_int(cfg.get('timeout'), 2))
+    collect_host = bool(per.get('collect_host_metrics', cfg.get('collect_host_metrics', True)))
+    return {
+        "ok": True, "agent": agent_name,
+        "interval": max(5, min(3600, interval)),
+        "timeout": max(1, min(30, timeout)),
+        "collect_host_metrics": collect_host,
+        "watched_services": watched,
+        "devices": devices, "count": len(devices), "ts": time.time(), "auth_mode": mode
+    }
 
 
 def check_agents_offline():
