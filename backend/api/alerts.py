@@ -12,6 +12,8 @@ import time
 
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 
+SSE_STATS = {"active": 0, "connections": 0, "events": 0, "keepalives": 0}
+
 
 def register(app, *, active_alerts, ack_alert, bump_status, ack_statuses,
              status_wait, guard):
@@ -30,20 +32,27 @@ def register(app, *, active_alerts, ack_alert, bump_status, ack_statuses,
     def api_stream():
         """SSE: يُخطر اللوحة فور تغيّر الحالة بدل انتظار الـ polling."""
         def events():
+            SSE_STATS["active"] = max(0, int(SSE_STATS.get("active", 0))) + 1
+            SSE_STATS["connections"] = int(SSE_STATS.get("connections", 0)) + 1
             try:
-                last_seen = int(request.headers.get("Last-Event-ID") or request.args.get("last_rev") or -1)
-            except Exception:
-                last_seen = -1
-            yield "retry: 3000\n\n"
-            # دورة انتظار واحدة لكل اتصال؛ EventSource يعيد الاتصال تلقائياً (يحرر خيط Waitress)
-            rev = status_wait(last_seen, 20)
-            if rev == last_seen:
-                yield ": keepalive\n\n"
-                return
-            yield f"id: {rev}\n"
-            yield ("event: status\ndata: " + json.dumps(
-                {"rev": rev, "at": time.time()},
-                separators=(",", ":")) + "\n\n")
+                try:
+                    last_seen = int(request.headers.get("Last-Event-ID") or request.args.get("last_rev") or -1)
+                except Exception:
+                    last_seen = -1
+                yield "retry: 3000\n\n"
+                # دورة انتظار واحدة لكل اتصال؛ EventSource يعيد الاتصال تلقائياً (يحرر خيط Waitress)
+                rev = status_wait(last_seen, 20)
+                if rev == last_seen:
+                    SSE_STATS["keepalives"] = int(SSE_STATS.get("keepalives", 0)) + 1
+                    yield ": keepalive\n\n"
+                    return
+                SSE_STATS["events"] = int(SSE_STATS.get("events", 0)) + 1
+                yield f"id: {rev}\n"
+                yield ("event: status\ndata: " + json.dumps(
+                    {"rev": rev, "at": time.time()},
+                    separators=(",", ":")) + "\n\n")
+            finally:
+                SSE_STATS["active"] = max(0, int(SSE_STATS.get("active", 0)) - 1)
         return Response(stream_with_context(events()),
                         mimetype="text/event-stream",
                         headers={"Cache-Control": "no-cache",

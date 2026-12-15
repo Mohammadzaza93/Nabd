@@ -493,6 +493,26 @@ th{{text-align:right;padding:12px 10px;color:#9aacbf;font-size:12px;border-botto
                         "error": str(s.get("error") or "")}
                        for n, s in RUNTIME.snmp_state.items()]
         sources.sort(key=lambda x: -(x["at"] or 0))
+        # self-monitoring (best-effort, no secrets)
+        sse = {}
+        try:
+            from backend.api.alerts import SSE_STATS
+            sse = dict(SSE_STATS)
+        except Exception:
+            sse = {}
+        queues = {}
+        try:
+            for name, q in (("telegram", getattr(RUNTIME, 'outq', None)), ("email", getattr(RUNTIME, 'emailq', None)), ("webhook", getattr(RUNTIME, 'hookq', None)), ("sms", getattr(RUNTIME, 'smsq', None))):
+                queues[name] = q.qsize() if q is not None and hasattr(q, 'qsize') else None
+        except Exception:
+            queues = {}
+        publisher = {}
+        try:
+            pub = get_publisher() if callable(get_publisher) else None
+            q = getattr(pub, '_queue', None) if pub is not None else None
+            publisher = {"enabled": bool(pub), "queue_size": (q.qsize() if q is not None and hasattr(q,'qsize') else None)}
+        except Exception:
+            publisher = {}
         data = {
             "ok": True, "now": now,
             "app": {"version": VERSION, "started": STARTED_AT,
@@ -507,6 +527,7 @@ th{{text-align:right;padding:12px 10px;color:#9aacbf;font-size:12px;border-botto
                      "sources": sources[:60]},
             "maintenance": len(maintenance_map()),
             "alerts": alert_counts(),
+            "self": {"sse": sse, "queues": queues, "publisher": publisher},
             "role": g.role,
         }
         if g.role != auth.VIEWER:

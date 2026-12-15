@@ -5338,6 +5338,13 @@ function renderHealth(){
   const al = j.alerts || {};
   rows.push(mk("div", "", "التنبيهات: حرجة " + (al.critical || 0) + " · تحذيرات " + (al.warning || 0) +
     " · غير مؤكدة " + (al.unacked || 0) + " · صيانة " + (j.maintenance || 0)));
+    const selfm = j.self || {};
+  const sse = selfm.sse || {};
+  const q = selfm.queues || {};
+  const pub = selfm.publisher || {};
+  rows.push(mk("div","", "SSE: نشط " + (sse.active||0) + " · اتصالات " + (sse.connections||0) + " · أحداث " + (sse.events||0) + " · keepalive " + (sse.keepalives||0)));
+  rows.push(mk("div","", "قوائم الانتظار: telegram " + (q.telegram ?? "—") + " · email " + (q.email ?? "—") + " · webhook " + (q.webhook ?? "—") + " · sms " + (q.sms ?? "—")));
+  if (pub && pub.enabled) rows.push(mk("div","", "Collector publisher queue: " + (pub.queue_size ?? "—")));
   $("health-details").replaceChildren(...rows);
   const src = (j.snmp && j.snmp.sources) || [];
   const frag = document.createDocumentFragment();
