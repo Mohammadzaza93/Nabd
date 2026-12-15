@@ -3059,21 +3059,21 @@ function renderServiceQuality(){
   const box = $("svcq-list"); if(!box) return;
   const items = state.svcq || [];
   box.replaceChildren();
-  if (!items.length){ box.appendChild(mk("div","hint","?? ???? ?????? ???. ???? ????? ????????.")); return; }
+  if (!items.length){ box.appendChild(mk("div","hint","\u0644\u0627 \u062a\u0648\u062c\u062f \u0646\u062a\u0627\u0626\u062c \u0628\u0639\u062f. \u0641\u0639\u0651\u0644 \u0641\u062d\u0635 \u062c\u0648\u062f\u0629 \u0627\u0644\u062e\u062f\u0645\u0629.")); return; }
   for (const it of items){
     const bad = it.status === "down";
     const warn = it.status === "warn";
     const row = mk("div","alert " + (bad?"critical":(warn?"warning":"info")));
-    row.appendChild(mk("span","sev " + (bad?"critical":(warn?"warning":"info")), bad?"?????":(warn?"?????":"????")));
+    row.appendChild(mk("span","sev " + (bad?"critical":(warn?"warning":"info")), bad?"\u062d\u0631\u062c":(warn?"\u062a\u062d\u0630\u064a\u0631":"OK")));
     const body = mk("div","msg");
     const kindLabel = {http:" (HTTP)", ping:" (Ping)", dns:" (DNS)", rtsp:" (RTSP)", tcp:" (TCP)", smtp:" (SMTP)"}[it.kind] || " (" + (it.kind||"?") + ")";
     body.appendChild(mk("b","", (it.target||"?") + kindLabel));
     let meta = (it.host||"");
-    if (it.kind === "ping") meta += " ? ?????: " + (it.loss_pct ?? 0) + "% ? Jitter: " + (it.jitter_ms ?? 0) + "ms ? RTT: " + (it.latency_ms ?? "?") + "ms";
-    else if (it.kind === "tcp") meta += " ? ??? ???????: " + (it.latency_ms ?? "?") + "ms";
-    else if (it.kind === "smtp") meta += " ? SMTP: " + (it.status_code || "?") + " ? ???: " + (it.latency_ms ?? "?") + "ms";
-    else meta += " ? ??????: " + (it.status_code || "?") + " ? ???: " + (it.latency_ms ?? "?") + "ms";
-    if (it.detail) meta += " ? " + it.detail;
+    if (it.kind === "ping") meta += " \u00b7 \u0627\u0644\u0641\u0642\u062f: " + (it.loss_pct ?? 0) + "% \u00b7 Jitter: " + (it.jitter_ms ?? 0) + "ms \u00b7 RTT: " + (it.latency_ms ?? "?") + "ms";
+    else if (it.kind === "tcp") meta += " \u00b7 \u0632\u0645\u0646 \u0627\u0644\u0627\u062a\u0635\u0627\u0644: " + (it.latency_ms ?? "?") + "ms";
+    else if (it.kind === "smtp") meta += " \u00b7 SMTP: " + (it.status_code || "?") + " \u00b7 \u0632\u0645\u0646: " + (it.latency_ms ?? "?") + "ms";
+    else meta += " \u00b7 \u0627\u0644\u062d\u0627\u0644\u0629: " + (it.status_code || "?") + " \u00b7 \u0632\u0645\u0646: " + (it.latency_ms ?? "?") + "ms";
+    if (it.detail) meta += " \u00b7 " + it.detail;
     body.appendChild(mk("div","meta", meta));
     row.appendChild(body);
     box.appendChild(row);
@@ -3208,11 +3208,11 @@ async function loadAgents(){
         'IP: ' + (a.remote_addr || '—')
       ];
       if(a.offline) parts.push('تنبيه: انقطاع الوكيل (قد لا تكون أجهزة الفرع ساقطة)');
-      body.appendChild(mk('div','meta', parts.join(' · ')));
+      body.appendChild(mk('div','meta', parts.join(' ? ')));
 
       const hm = Array.isArray(a.host_metrics_latest) ? a.host_metrics_latest : [];
       if(hm.length){
-        const hmWrap = mk('div','meta','?????? ?????? (?? ??????):');
+        const hmWrap = mk('div','meta','\u0645\u0642\u0627\u064a\u064a\u0633 \u0627\u0644\u062e\u0627\u062f\u0645 (\u0645\u0646 \u0627\u0644\u0648\u0643\u064a\u0644):');
         hmWrap.style.marginTop = '6px';
         body.appendChild(hmWrap);
         for(const h of hm.slice(0,5)){
@@ -3223,7 +3223,7 @@ async function loadAgents(){
           if(h.disk_pct != null) bits.push('Disk ' + Math.round(h.disk_pct) + '%');
           if(h.uptime_sec != null) bits.push('Uptime ' + fmtDur(h.uptime_sec));
           if(h.load1 != null) bits.push('Load ' + Number(h.load1).toFixed(2));
-          body.appendChild(mk('div','meta', '? ' + hostName + (h.ip && h.hostname && h.ip !== h.hostname ? ' ('+h.ip+')' : '') + (bits.length ? ' ? ' + bits.join(' ? ') : ' ? ?? ???? ?????? ???')));
+          body.appendChild(mk('div','meta', '\u2022 ' + hostName + (h.ip && h.hostname && h.ip !== h.hostname ? ' ('+h.ip+')' : '') + (bits.length ? ' \u2014 ' + bits.join(' \u00b7 ') : ' \u2014 \u0644\u0627 \u062a\u0648\u062c\u062f \u0645\u0642\u0627\u064a\u064a\u0633 \u0628\u0639\u062f')));
 
           const details = h.details || {};
           const procs = Array.isArray(details.top_processes) ? details.top_processes : [];
@@ -3235,7 +3235,7 @@ async function loadAgents(){
               const cpu = (p.cpu_pct != null) ? (Number(p.cpu_pct).toFixed(1)+'%cpu') : (p.cpu_s != null ? (Number(p.cpu_s).toFixed(1)+'s cpu') : '');
               return [n,pid,cpu,mem].filter(Boolean).join(' ');
             }).join(' | ');
-            body.appendChild(mk('div','meta','  ???? ????????: ' + ptxt));
+            body.appendChild(mk('div','meta','  \u0623\u0639\u0644\u0649 \u0627\u0644\u0639\u0645\u0644\u064a\u0627\u062a: ' + ptxt));
           }
           const svcs = Array.isArray(details.services) ? details.services : [];
           if(svcs.length){
@@ -3245,17 +3245,17 @@ async function loadAgents(){
               const mark = (st === 'running' || st === 'active') ? '?' : ((st === 'not_found') ? '?' : '??');
               return mark + ' ' + nm + ' (' + st + ')';
             }).join(' ? ');
-            body.appendChild(mk('div','meta','  ??????? ????????: ' + stxt));
+            body.appendChild(mk('div','meta','  \u0627\u0644\u062e\u062f\u0645\u0627\u062a \u0627\u0644\u0645\u0631\u0627\u0642\u0628\u0629: ' + stxt));
           }
         }
         if(a.host_metrics_at){
-          body.appendChild(mk('div','meta','??? ??????: ' + new Date(a.host_metrics_at*1000).toLocaleString('ar-SY')));
+          body.appendChild(mk('div','meta','\u0622\u062e\u0631 \u0645\u0642\u0627\u064a\u064a\u0633: ' + new Date(a.host_metrics_at*1000).toLocaleString('ar-SY')));
         }
       } else {
-        body.appendChild(mk('div','meta','?????? ??????: ?? ??? ??? (???? ?????? ??? v2 ?? ???? collect_host_metrics).'));
+        body.appendChild(mk('div','meta','\u0645\u0642\u0627\u064a\u064a\u0633 \u0627\u0644\u062e\u0627\u062f\u0645: \u0644\u0645 \u062a\u0635\u0644 \u0628\u0639\u062f (\u062d\u062f\u0651\u062b \u0627\u0644\u0648\u0643\u064a\u0644 \u0625\u0644\u0649 v2 \u0623\u0648 \u0641\u0639\u0651\u0644 collect_host_metrics).'));
       }
 
-      card.appendChild(body); box.appendChild(card);
+card.appendChild(body); box.appendChild(card);
     }
   }catch(e){ box.replaceChildren(mk('div','msg bad','تعذر تحميل حالة الوكلاء')); }
 }

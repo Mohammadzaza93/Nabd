@@ -367,6 +367,46 @@ def _normalize_config(cfg):
     em["targets"] = clean[:50]
     em["timeout"] = _as_int(em.get("timeout", 10), 10, 2)
 
+    sshm = cfg.get("ssh_monitor") or {}
+    cfg["ssh_monitor"] = sshm
+    sshm["enabled"] = bool(sshm.get("enabled", False))
+    sshm["interval_seconds"] = _as_int(sshm.get("interval_seconds", 60), 60, 15)
+    sshm["timeout"] = _as_int(sshm.get("timeout", 10), 10, 3)
+    sshm["max_hosts_per_cycle"] = _as_int(sshm.get("max_hosts_per_cycle", 20), 20, 1)
+    # safety: disabled by default; requires strict host key policy by default
+    sshm["strict_host_key"] = bool(sshm.get("strict_host_key", True))
+    sshm["known_hosts"] = str(sshm.get("known_hosts") or "").strip()[:500]
+    sshm["allow_insecure_host_key"] = bool(sshm.get("allow_insecure_host_key", False))
+    targets = sshm.get("targets") or []
+    clean = []
+    for t in targets:
+        if isinstance(t, str):
+            t = {"name": t, "host": t}
+        name = str((t or {}).get("name") or (t or {}).get("host") or "").strip()
+        host = str((t or {}).get("host") or (t or {}).get("ip") or "").strip()
+        user = str((t or {}).get("user") or "").strip()
+        password = str((t or {}).get("password") or "")
+        port = _as_int((t or {}).get("port", 22), 22, 1)
+        services = (t or {}).get("services") or (t or {}).get("watched_services") or []
+        if isinstance(services, str):
+            services = [x.strip() for x in services.split(',') if x.strip()]
+        clean_services = []
+        for sv in (services if isinstance(services, list) else [])[:20]:
+            sname = str(sv or "").strip()
+            if re.fullmatch(r"[A-Za-z0-9_.@:+\-]+", sname):
+                clean_services.append(sname[:120])
+        if name and host and user:
+            clean.append({
+                "name": name[:120],
+                "host": host[:253],
+                "port": port,
+                "user": user[:128],
+                "password": password,
+                "services": clean_services,
+                "agent": str((t or {}).get("agent") or "ssh-monitor")[:80] or "ssh-monitor",
+            })
+    sshm["targets"] = clean[:50]
+
     pm = cfg.get("passive_monitoring") or {}
     cfg["passive_monitoring"] = pm
     pm["enabled"] = bool(pm.get("enabled", False))
