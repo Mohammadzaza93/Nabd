@@ -282,11 +282,48 @@ def _normalize_config(cfg):
         if name and url:
             clean_rtsp.append({"name": name[:80], "url": url[:500]})
     svc["rtsp_targets"] = clean_rtsp[:20]
+    tcp_targets = svc.get("tcp_targets") or []
+    clean_tcp = []
+    for t in tcp_targets:
+        if isinstance(t, str):
+            # format host:port or name|host|port not supported; keep simple
+            host, port = (t.rsplit(":", 1) + [""])[:2]
+            t = {"name": t, "host": host, "port": port}
+        name = str((t or {}).get("name") or "").strip()
+        host = str((t or {}).get("host") or "").strip()
+        port = _as_int((t or {}).get("port", 0), 0, 0)
+        if (not name) and host and port:
+            name = f"{host}:{port}"
+        if name and host and port > 0:
+            clean_tcp.append({"name": name[:80], "host": host[:253], "port": port})
+    svc["tcp_targets"] = clean_tcp[:30]
+    smtp_targets = svc.get("smtp_targets") or []
+    clean_smtp = []
+    for t in smtp_targets:
+        if isinstance(t, str):
+            host, port = (t.rsplit(":", 1) + ["25"])[:2]
+            t = {"name": t, "host": host, "port": port}
+        name = str((t or {}).get("name") or "").strip()
+        host = str((t or {}).get("host") or "").strip()
+        port = _as_int((t or {}).get("port", 25), 25, 1)
+        if (not name) and host:
+            name = f"SMTP {host}:{port}"
+        if name and host:
+            clean_smtp.append({
+                "name": name[:80],
+                "host": host[:253],
+                "port": port,
+                "starttls": bool((t or {}).get("starttls", False)),
+                "tls": bool((t or {}).get("tls", False)),
+            })
+    svc["smtp_targets"] = clean_smtp[:20]
     svc["loss_warn_pct"] = _as_range(svc.get("loss_warn_pct", 20), 20, 1, 100)
     svc["jitter_warn_ms"] = _as_range(svc.get("jitter_warn_ms", 30), 30, 1, 10000)
     svc["http_timeout"] = _as_range(svc.get("http_timeout", 5), 5, 1, 30)
     svc["dns_timeout"] = _as_range(svc.get("dns_timeout", 3), 3, 1, 30)
     svc["rtsp_timeout"] = _as_range(svc.get("rtsp_timeout", 4), 4, 1, 30)
+    svc["tcp_timeout"] = _as_range(svc.get("tcp_timeout", 3), 3, 1, 30)
+    svc["smtp_timeout"] = _as_range(svc.get("smtp_timeout", 5), 5, 1, 30)
 
     cb = cfg.get("config_backup") or {}
     cfg["config_backup"] = cb

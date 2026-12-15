@@ -2978,6 +2978,84 @@ def check_service_quality(force=False):
             "detail": detail,
         })
 
+    tcp_timeout = _as_range(svc.get("tcp_timeout", 3), 3, 1, 30)
+    for t in (svc.get("tcp_targets") or []):
+        name = str(t.get("name") or "").strip()
+        host = str(t.get("host") or "").strip()
+        port = _as_int(t.get("port", 0), 0, 0)
+        if not host or port <= 0:
+            continue
+        if not name:
+            name = f"{host}:{port}"
+        t0 = time.time()
+        ok = False
+        detail = ""
+        try:
+            with socket.create_connection((host, port), timeout=tcp_timeout):
+                ok = True
+                detail = f"TCP {port} open"
+        except Exception as e:
+            detail = str(e)[:120]
+        ms = round((time.time() - t0) * 1000, 1)
+        items.append({
+            "ts": now, "target": name, "host": f"{host}:{port}", "kind": "tcp",
+            "ok": ok, "latency_ms": ms, "loss_pct": 0.0 if ok else 100.0,
+            "jitter_ms": None, "status_code": None, "status": "ok" if ok else "down",
+            "detail": detail,
+        })
+
+    smtp_timeout = _as_range(svc.get("smtp_timeout", 5), 5, 1, 30)
+    for t in (svc.get("smtp_targets") or []):
+        name = str(t.get("name") or "").strip()
+        host = str(t.get("host") or "").strip()
+        port = _as_int(t.get("port", 25), 25, 1)
+        use_tls = bool(t.get("tls", False))
+        use_starttls = bool(t.get("starttls", False))
+        if not host:
+            continue
+        if not name:
+            name = f"SMTP {host}:{port}"
+        t0 = time.time()
+        ok = False
+        code = None
+        detail = ""
+        smtp = None
+        try:
+            import smtplib
+            smtp = smtplib.SMTP_SSL(host=host, port=port, timeout=smtp_timeout) if use_tls else smtplib.SMTP(host=host, port=port, timeout=smtp_timeout)
+            smtp.ehlo_or_helo_if_needed()
+            if (not use_tls) and use_starttls:
+                smtp.starttls()
+                smtp.ehlo()
+            code, msg = smtp.noop()
+            code = int(code) if code is not None else None
+            if code and 200 <= code < 400:
+                ok = True
+                detail = f"SMTP {code}"
+            else:
+                # some servers reject NOOP but connection/banner was fine; try banner fallback
+                ok = True if code is None else False
+                detail = f"SMTP {code}" if code is not None else "SMTP connected"
+            try:
+                smtp.quit()
+            except Exception:
+                try: smtp.close()
+                except Exception: pass
+            smtp = None
+        except Exception as e:
+            detail = str(e)[:160]
+        finally:
+            if smtp is not None:
+                try: smtp.close()
+                except Exception: pass
+        ms = round((time.time() - t0) * 1000, 1)
+        items.append({
+            "ts": now, "target": name, "host": f"{host}:{port}", "kind": "smtp",
+            "ok": ok, "latency_ms": ms, "loss_pct": 0.0 if ok else 100.0,
+            "jitter_ms": None, "status_code": code, "status": "ok" if ok else "down",
+            "detail": detail,
+        })
+
     # store history + latest
     SERVICE_QUALITY_STATE["items"] = items
     for it in items:

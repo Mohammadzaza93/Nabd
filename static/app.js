@@ -3059,18 +3059,21 @@ function renderServiceQuality(){
   const box = $("svcq-list"); if(!box) return;
   const items = state.svcq || [];
   box.replaceChildren();
-  if (!items.length){ box.appendChild(mk("div","hint","لا توجد بيانات بعد. سيتم الفحص تلقائياً.")); return; }
+  if (!items.length){ box.appendChild(mk("div","hint","?? ???? ?????? ???. ???? ????? ????????.")); return; }
   for (const it of items){
     const bad = it.status === "down";
     const warn = it.status === "warn";
     const row = mk("div","alert " + (bad?"critical":(warn?"warning":"info")));
-    row.appendChild(mk("span","sev " + (bad?"critical":(warn?"warning":"info")), bad?"مشكلة":(warn?"تدهور":"سليم")));
+    row.appendChild(mk("span","sev " + (bad?"critical":(warn?"warning":"info")), bad?"?????":(warn?"?????":"????")));
     const body = mk("div","msg");
-    body.appendChild(mk("b","", (it.target||"—") + (it.kind==="http"?" (HTTP)":" (Ping)")));
+    const kindLabel = {http:" (HTTP)", ping:" (Ping)", dns:" (DNS)", rtsp:" (RTSP)", tcp:" (TCP)", smtp:" (SMTP)"}[it.kind] || " (" + (it.kind||"?") + ")";
+    body.appendChild(mk("b","", (it.target||"?") + kindLabel));
     let meta = (it.host||"");
-    if (it.kind === "ping") meta += " · فقدان: " + (it.loss_pct ?? 0) + "% · Jitter: " + (it.jitter_ms ?? 0) + "ms · RTT: " + (it.latency_ms ?? "—") + "ms";
-    else meta += " · الحالة: " + (it.status_code || "—") + " · زمن: " + (it.latency_ms ?? "—") + "ms";
-    if (it.detail) meta += " · " + it.detail;
+    if (it.kind === "ping") meta += " ? ?????: " + (it.loss_pct ?? 0) + "% ? Jitter: " + (it.jitter_ms ?? 0) + "ms ? RTT: " + (it.latency_ms ?? "?") + "ms";
+    else if (it.kind === "tcp") meta += " ? ??? ???????: " + (it.latency_ms ?? "?") + "ms";
+    else if (it.kind === "smtp") meta += " ? SMTP: " + (it.status_code || "?") + " ? ???: " + (it.latency_ms ?? "?") + "ms";
+    else meta += " ? ??????: " + (it.status_code || "?") + " ? ???: " + (it.latency_ms ?? "?") + "ms";
+    if (it.detail) meta += " ? " + it.detail;
     body.appendChild(mk("div","meta", meta));
     row.appendChild(body);
     box.appendChild(row);
