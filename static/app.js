@@ -2272,7 +2272,9 @@ function renderTrafficPane(pane, s){
     pane.appendChild(hist);
     loadDetailMetrics();
 }
-function drawHistoryChart(points, defs, title){
+function drawHistoryChart(points, defs, title, opts){
+  opts = opts || {};
+  const comparePoints = Array.isArray(opts.comparePoints) ? opts.comparePoints : null;
   const wrap = mk("div");
   const head = mk("div","rowline");
   if (title) head.appendChild(mk("div", "hint", title));
@@ -2311,25 +2313,31 @@ function drawHistoryChart(points, defs, title){
     lb.textContent = defs[0].fmt(Math.round(val));
     svg.appendChild(lb);
   }
-  for (const d of defs){
+  function drawSeries(seriesRows, d, dashed){
     let run = [];
     const flush = () => {
       if (run.length > 1){
-        svg.appendChild(svgNode("polyline", {points: run.join(" "), fill: "none",
-          stroke: d.color, "stroke-width": 2, "stroke-linejoin": "round",
-          "stroke-linecap": "round"}));
+        const attrs = {points: run.join(" "), fill: "none",
+          stroke: d.color, "stroke-width": dashed?1.5:2, "stroke-linejoin": "round",
+          "stroke-linecap": "round", opacity: dashed?"0.45":"1"};
+        if (dashed) attrs["stroke-dasharray"] = "4 3";
+        svg.appendChild(svgNode("polyline", attrs));
       } else if (run.length === 1){
         const [cx, cy] = run[0].split(",");
-        svg.appendChild(svgNode("circle", {cx, cy, r: 2, fill: d.color}));
+        svg.appendChild(svgNode("circle", {cx, cy, r: 2, fill: d.color, opacity: dashed?"0.45":"1"}));
       }
       run = [];
     };
-    rows.forEach((p, i) => {
+    seriesRows.forEach((p, i) => {
       const v = p[d.idx];
       if (v == null){ flush(); return; }
       run.push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
     });
     flush();
+  }
+  for (const d of defs){
+    if (comparePoints && comparePoints.length) drawSeries(comparePoints, d, true);
+    drawSeries(rows, d, false);
   }
   const span = rows[rows.length - 1][0] - rows[0][0];
   const tf = ts => new Date(ts * 1000).toLocaleString("ar-SY",
@@ -2368,8 +2376,8 @@ async function loadDetailMetrics(){
     state.detailMetrics = j;
     const box2 = $("det-hchart");
     box2.replaceChildren();
-    const pts = j.series || [];
-    if (!pts.length){
+    const ptsAll = j.series || [];
+    if (!ptsAll.length){
       box2.appendChild(mk("div", "hint",
         "لا توجد قياسات محفوظة لهذه المدة بعد. يُحفظ سجل جديد كل " +
         (j.step || 60) + " ثانية تقريباً."));
@@ -2378,8 +2386,7 @@ async function loadDetailMetrics(){
     const sum = j.summary || {};
     const g = mk("div", "metrics");
     g.append(
-      metricCard("التوفر", sum.pct == null ? "—" : sum.pct + "%",
-        (sum.up || 0) + " من " + (sum.samples || 0) + " عينة"),
+      metricCard("التوفر", sum.pct == null ? "—" : sum.pct + "%", (sum.up || 0) + " من " + (sum.samples || 0) + " عينة"),
       metricCard("متوسط التأخير", sum.avg_rtt == null ? "—" : Math.round(sum.avg_rtt) + " ms", "خلال المدة"),
       metricCard("متوسط CPU", sum.avg_cpu == null ? "—" : sum.avg_cpu + "%", "حسب SNMP"),
       metricCard("متوسط الذاكرة", sum.avg_mem == null ? "—" : sum.avg_mem + "%", "حسب SNMP"),
@@ -2387,19 +2394,84 @@ async function loadDetailMetrics(){
       metricCard("ذروة الخروج", fmtBps(sum.peak_out || 0), "أعلى قيمة")
     );
     box2.appendChild(g);
+
+    state.chartZoom = state.chartZoom || 1; // 1=all,2=last half,4=last quarter
+    state.chartCompare = !!state.chartCompare;
+    state.chartMetrics = state.chartMetrics || {perf:{rtt:true,cpu:true,mem:true}, traffic:{in:true,out:true}};
+
+    const controls = mk("div","rowline");
+    controls.style.gap="8px"; controls.style.flexWrap="wrap"; controls.style.margin="8px 0";
+    const rangeLabel = mk("span","pill st-unknown", "النطاق: " + (state.detailRange||"24h") + " · نقاط: " + ptsAll.length);
+    controls.appendChild(rangeLabel);
+
+    const zoomBox = mk("div","rowline"); zoomBox.style.gap="6px";
+    zoomBox.appendChild(mk("span","sub","Zoom:"));
+    [["1x",1],["2x",2],["4x",4]].forEach(([label,z])=>{
+      const b=mk("button","btn ghost mini"+(state.chartZoom===z?" active":""), label);
+      b.type="button"; b.addEventListener("click",()=>{ state.chartZoom=z; loadDetailMetrics(); });
+      zoomBox.appendChild(b);
+    });
+    controls.appendChild(zoomBox);
+
+    const cmp = mk("label","checks"); cmp.style.margin="0";
+    const cbCmp=document.createElement("input"); cbCmp.type="checkbox"; cbCmp.checked=state.chartCompare;
+    cbCmp.addEventListener("change",()=>{ state.chartCompare=cbCmp.checked; loadDetailMetrics(); });
+    cmp.append(cbCmp, document.createTextNode("مقارنة بالفترة السابقة"));
+    controls.appendChild(cmp);
+
+    const perfSel = mk("div","rowline"); perfSel.style.gap="8px"; perfSel.style.flexWrap="wrap";
+    perfSel.appendChild(mk("span","sub","الأداء:"));
+    [["rtt","التأخير"],["cpu","CPU"],["mem","RAM"]].forEach(([k,label])=>{
+      const lab=mk("label","checks"); lab.style.margin="0";
+      const cb=document.createElement("input"); cb.type="checkbox"; cb.checked=state.chartMetrics.perf[k]!==false;
+      cb.addEventListener("change",()=>{ state.chartMetrics.perf[k]=cb.checked; loadDetailMetrics(); });
+      lab.append(cb, document.createTextNode(label)); perfSel.appendChild(lab);
+    });
+    const trafSel = mk("div","rowline"); trafSel.style.gap="8px"; trafSel.style.flexWrap="wrap";
+    trafSel.appendChild(mk("span","sub","الحركة:"));
+    [["in","دخول"],["out","خروج"]].forEach(([k,label])=>{
+      const lab=mk("label","checks"); lab.style.margin="0";
+      const cb=document.createElement("input"); cb.type="checkbox"; cb.checked=state.chartMetrics.traffic[k]!==false;
+      cb.addEventListener("change",()=>{ state.chartMetrics.traffic[k]=cb.checked; loadDetailMetrics(); });
+      lab.append(cb, document.createTextNode(label)); trafSel.appendChild(lab);
+    });
+    controls.append(perfSel, trafSel);
+    box2.appendChild(controls);
+
+    const z = Math.max(1, Number(state.chartZoom)||1);
+    const take = Math.max(10, Math.floor(ptsAll.length / z));
+    const pts = ptsAll.slice(Math.max(0, ptsAll.length - take));
+    // comparison: previous window of same size (if available)
+    let cmpPts = null;
+    if (state.chartCompare && ptsAll.length >= take*2) {
+      const prev = ptsAll.slice(Math.max(0, ptsAll.length - take*2), Math.max(0, ptsAll.length - take));
+      const shift = pts.length ? (pts[0][0] - (prev[0]?.[0] || pts[0][0])) : 0;
+      cmpPts = prev.map(p => { const n=p.slice(); n[0] = (n[0]||0) + shift; return n; });
+    } else if (state.chartCompare) {
+      box2.appendChild(mk("div","hint","لا توجد بيانات كافية لمقارنة الفترة السابقة."));
+    }
+
+    const perfDefsAll = [
+      {key:"rtt", idx: 1, label: "التأخير (ms)", color: "var(--warn)", fmt: v => Math.round(v) + " ms"},
+      {key:"cpu", idx: 2, label: "CPU %", color: "var(--bad)", fmt: v => Math.round(v) + "%"},
+      {key:"mem", idx: 3, label: "الذاكرة %", color: "var(--violet)", fmt: v => Math.round(v) + "%"}
+    ];
+    const trafDefsAll = [
+      {key:"in", idx: 4, label: "دخول", color: "var(--ok)", fmt: fmtBps},
+      {key:"out", idx: 5, label: "خروج", color: "var(--info)", fmt: fmtBps}
+    ];
+    const perfDefs = perfDefsAll.filter(d=>state.chartMetrics.perf[d.key]!==false);
+    const trafDefs = trafDefsAll.filter(d=>state.chartMetrics.traffic[d.key]!==false);
+
     const split = mk("div", "chart-split");
-    split.appendChild(drawHistoryChart(pts, [
-      {idx: 1, label: "التأخير (ms)", color: "var(--warn)", fmt: v => Math.round(v) + " ms"},
-      {idx: 2, label: "CPU %", color: "var(--bad)", fmt: v => Math.round(v) + "%"},
-      {idx: 3, label: "الذاكرة %", color: "var(--violet)", fmt: v => Math.round(v) + "%"}
-    ], "الأداء"));
-    split.appendChild(drawHistoryChart(pts, [
-      {idx: 4, label: "دخول", color: "var(--ok)", fmt: fmtBps},
-      {idx: 5, label: "خروج", color: "var(--info)", fmt: fmtBps}
-    ], "الحركة"));
+    split.appendChild(drawHistoryChart(pts, perfDefs.length?perfDefs:[perfDefsAll[0]], "الأداء" + (cmpPts?" (خط متقطع = الفترة السابقة)":"")) || mk("div"));
+    // overlay compare for performance by drawing another chart? easier: merge compare points as dashed series
+    // We'll draw compare by temporarily appending dashed defs if compare enabled.
+    split.replaceChildren();
+    split.appendChild(drawHistoryChart(pts, perfDefs.length?perfDefs:[perfDefsAll[0]], "الأداء" + (cmpPts?" (خط متقطع = الفترة السابقة)":""), {comparePoints: cmpPts}));
+    split.appendChild(drawHistoryChart(pts, trafDefs.length?trafDefs:[trafDefsAll[0]], "الحركة" + (cmpPts?" (خط متقطع = الفترة السابقة)":""), {comparePoints: cmpPts}));
     box2.appendChild(split);
-    box2.appendChild(mk("div", "hint",
-      "المصدر: قياسات محفوظة في nabd.db · " + (j.series || []).length + " نقطة"));
+    box2.appendChild(mk("div", "hint", "المصدر: قياسات محفوظة في nabd.db · " + pts.length + " / " + (j.series || []).length + " نقطة معروضة"));
   } catch (e) {
     const b = $("det-hchart");
     if (b) b.replaceChildren(mk("div", "msg bad", "تعذر جلب السجل التاريخي"));
