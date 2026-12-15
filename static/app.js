@@ -5198,7 +5198,7 @@ function renderWidgetList(){
     row.style.borderRadius = "8px";
     row.style.cursor = "grab";
     const handle = document.createElement("span");
-    handle.textContent = "??";
+    handle.textContent = "☰";
     handle.title = "اسحب للترتيب";
     handle.style.opacity = "0.7";
     handle.style.userSelect = "none";
@@ -5280,6 +5280,53 @@ if ($("widgets-import-file")) $("widgets-import-file").addEventListener("change"
     renderWidgetList();
     applyWidgets();
   } catch(err){}
+});
+
+function _applyWidgetPreset(name){
+  const presets = {
+    noc: {
+      order: ["hero","cards","problems","events","summary","talkers","svcq"],
+      hidden: {hero:true,cards:true,problems:true,events:true,summary:true,talkers:false,svcq:false}
+    },
+    network: {
+      order: ["hero","cards","problems","talkers","svcq","summary","events"],
+      hidden: {hero:true,cards:true,problems:true,talkers:true,svcq:true,summary:true,events:true}
+    },
+    servers: {
+      order: ["hero","cards","problems","svcq","summary","events","talkers"],
+      hidden: {hero:true,cards:true,problems:true,svcq:true,summary:true,events:true,talkers:false}
+    }
+  };
+  const p = presets[name];
+  if (!p) return;
+  saveWidgetState({hidden: {...p.hidden}, order: [...p.order]});
+  renderWidgetList();
+  applyWidgets();
+}
+if ($("widgets-preset-noc")) $("widgets-preset-noc").addEventListener("click", ()=>_applyWidgetPreset("noc"));
+if ($("widgets-preset-network")) $("widgets-preset-network").addEventListener("click", ()=>_applyWidgetPreset("network"));
+if ($("widgets-preset-servers")) $("widgets-preset-servers").addEventListener("click", ()=>_applyWidgetPreset("servers"));
+if ($("widgets-share")) $("widgets-share").addEventListener("click", async () => {
+  try {
+    const payload = {type:"nabd-dashboard-widgets", version:2, role:(document.body.dataset.role||"default"), exported_at:new Date().toISOString(), state: widgetState()};
+    const text = JSON.stringify(payload, null, 2);
+    const file = new File([text], "nabd-dashboard-widgets.json", {type:"application/json"});
+    if (navigator.share && (!navigator.canShare || navigator.canShare({files:[file]}))) {
+      await navigator.share({title:"Nabd dashboard layout", files:[file]});
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      alert("تم نسخ JSON التخطيط. يمكنك مشاركته.");
+      return;
+    }
+    const blob = new Blob([text], {type:"application/json"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "nabd-dashboard-widgets.json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  } catch(e){}
 });
 applyWidgets();
 
