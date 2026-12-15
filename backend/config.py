@@ -704,6 +704,13 @@ def _normalize_config(cfg):
         })
     cfg["notification_actions"] = clean_actions
 
+    cep = cfg.get("cep") or {}
+    cfg["cep"] = cep
+    cep["enabled"] = bool(cep.get("enabled", True))
+    cep["dedup_window_seconds"] = _as_int(cep.get("dedup_window_seconds", 300), 300, 10)
+    cep["correlation_window_seconds"] = _as_int(cep.get("correlation_window_seconds", 300), 300, 30)
+    cep["suppress_flapping_seconds"] = _as_int(cep.get("suppress_flapping_seconds", 600), 600, 30)
+
     cfg["check_interval"] = _as_int(cfg.get("check_interval", 10), 10, 2)
     cfg["fail_threshold"] = _as_int(cfg.get("fail_threshold", 3), 3, 1)
     cfg["workers"] = _as_int(cfg.get("workers", 100), 100, 1)

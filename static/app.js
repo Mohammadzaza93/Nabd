@@ -571,9 +571,16 @@ function startStream(){
       load();
     });
     es.addEventListener("error", () => {
-      state.streamOn = false;
-      if (state.es){ state.es.close(); state.es = null; }
-      if (!state.paused) { setConn("bad", "إعادة الاتصال…"); schedule(); }
+      if (!state.es) return;
+      // EventSource.CONNECTING (0) = browser is auto-reconnecting after server closed the cycle.
+      if (es.readyState === EventSource.CLOSED) {
+        state.streamOn = false;
+        state.es = null;
+        if (!state.paused) { setConn("bad", "إعادة الاتصال…"); schedule(); }
+      } else {
+        state.streamOn = false;
+        if (!state.paused) setConn("live", "إعادة الاتصال…");
+      }
     });
   } catch(e){ state.streamOn = false; }
 }
@@ -584,7 +591,7 @@ async function load(){
   const rb = $("refresh");
   if (rb) rb.classList.add("busy");
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 9000);
+  const t = setTimeout(() => { try { ctrl.abort(); } catch(_){} }, 9000);
   try {
     const r = await fetch("/api/status", {signal: ctrl.signal, cache: "no-store"});
     if (r.status === 401) { window.location.href = "/login"; return; }
@@ -608,11 +615,17 @@ async function load(){
       loadSnmpDetail(state.detailName, false);
     }
   } catch (e) {
-    state.failed = true;
-    setConn("bad", "غير متصل");
-    const detail = (e && e.message) ? (" (" + e.message + ")") : "";
-    setError("تعذر الاتصال بنبض — ستتم إعادة المحاولة تلقائياً." + detail);
-    console.error("nabd load error", e);
+    if (e && e.name === 'AbortError') {
+      state.failed = true;
+      setConn("bad", "\u0627\u0646\u062a\u0647\u062a \u0645\u0647\u0644\u0629 \u0627\u0644\u0627\u062a\u0635\u0627\u0644");
+      setError("\u0627\u0646\u062a\u0647\u062a \u0645\u0647\u0644\u0629 \u0627\u0644\u0627\u062a\u0635\u0627\u0644 \u0628\u0646\u0628\u0636 \u2014 \u0633\u062a\u062a\u0645 \u0625\u0639\u0627\u062f\u0629 \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u062a\u0644\u0642\u0627\u0626\u064a\u0627\u064b.");
+    } else {
+      state.failed = true;
+      setConn("bad", "\u063a\u064a\u0631 \u0645\u062a\u0635\u0644");
+      const detail = (e && e.message) ? (" (" + e.message + ")") : "";
+      setError("\u062a\u0639\u0630\u0631 \u0627\u0644\u0627\u062a\u0635\u0627\u0644 \u0628\u0646\u0628\u0636 \u2014 \u0633\u062a\u062a\u0645 \u0625\u0639\u0627\u062f\u0629 \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u062a\u0644\u0642\u0627\u0626\u064a\u0627\u064b." + detail);
+      console.error("nabd load error", e);
+    }
   } finally {
     clearTimeout(t);
     state.loading = false;
@@ -5559,6 +5572,38 @@ async function loadApm(){
   }catch(e){
     if(cards) cards.replaceChildren(mk('div','msg bad','\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u0628\u064a\u0627\u0646\u0627\u062a APM/OTel'));
   }
+  loadCep();
+}
+async function loadCep(){
+  try{
+    const j = await fetch('/api/cep/status',{cache:'no-store'}).then(r=>r.json());
+    state.cep = j; renderCep();
+  }catch(e){
+    const box=$('cep-situations'); if(box) box.replaceChildren(mk('div','msg bad','\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 CEP'));
+  }
+}
+function renderCep(){
+  const j = state.cep || {}; const st=j.stats||{};
+  const cards=$('cep-cards');
+  if(cards) cards.replaceChildren(
+    bigCard('Events', String(st.events||0), 'neutral'),
+    bigCard('Situations', String(st.situations||0), (st.situations? 'warn':'ok')),
+    bigCard('Deduped', String(st.deduped||0), 'neutral'),
+    bigCard('Suppressed', String(st.suppressed||0), 'neutral')
+  );
+  const box=$('cep-situations'); if(!box) return;
+  box.replaceChildren();
+  const items = Array.isArray(j.active_situations) ? j.active_situations : [];
+  if(!items.length){ box.appendChild(mk('div','hint','\u0644\u0627 \u062a\u0648\u062c\u062f \u062d\u0627\u0644\u0627\u062a \u0645\u0631\u062a\u0628\u0637\u0629 \u0628\u0639\u062f.')); return; }
+  items.slice(0,15).forEach(s=>{
+    const row=mk('div','alert ' + ((s.count||0)>3?'warning':'info'));
+    row.appendChild(mk('span','sev ' + ((s.count||0)>3?'warning':'info'), (s.count||0)>3?'situation':'event'));
+    const b=mk('div','msg');
+    b.appendChild(mk('b','', (s.root_cause||s.id||'situation')));
+    const meta = `kind=${(s.kind||'-')} count=${s.count||0} children=${(s.children||[]).slice(0,3).join(', ')}`;
+    b.appendChild(mk('div','meta', meta));
+    row.appendChild(b); box.appendChild(row);
+  });
 }
 function renderApm(){
   const j = state.apm || {};
@@ -5578,4 +5623,4 @@ function renderApm(){
   if(metrics){ metrics.replaceChildren(); const items=(j.recent&&j.recent.metrics)||[]; if(!items.length) metrics.appendChild(mk('div','hint','\u0644\u0627 \u062a\u0648\u062c\u062f metrics \u0628\u0639\u062f.')); 
     items.slice(0,20).forEach(m=>{ const row=mk('div','alert info'); row.appendChild(mk('span','sev info', m.type||'metric')); const b=mk('div','msg'); b.appendChild(mk('b','',m.name||'metric')); b.appendChild(mk('div','meta',(m.unit?('unit='+m.unit):''))); row.appendChild(b); metrics.appendChild(row); }); }
 }
-document.addEventListener('click',(e)=>{ const b=e.target.closest && e.target.closest('#apm-refresh'); if(b) loadApm(); });
+document.addEventListener('click',(e)=>{ const b=e.target.closest && e.target.closest('#apm-refresh'); if(b) loadApm(); const c=e.target.closest && e.target.closest('#cep-refresh'); if(c) loadCep(); });

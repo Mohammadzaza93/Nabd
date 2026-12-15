@@ -739,14 +739,50 @@ def init_db():
         log(f"تعذر تهيئة قاعدة البيانات: {e}")
 
 
+CEP_ENGINE = None
+
+def _ensure_cep_engine():
+    global CEP_ENGINE
+    if CEP_ENGINE is None:
+        try:
+            from backend.services.cep import CEPEngine
+            CEP_ENGINE = CEPEngine(cfg_getter=lambda: CFG)
+        except Exception:
+            CEP_ENGINE = None
+    return CEP_ENGINE
+
+
+def _cep_context(name, ip=None):
+    # لا نأخذ LOCK هنا لأن log_event قد تُستدعى من مسارات تمسك LOCK بالفعل.
+    try:
+        d = DEVS.get(name) or {}
+        d = dict(d)
+    except Exception:
+        d = {}
+    ctx = {
+        'parent': d.get('parent'),
+        'kind_device': d.get('kind'),
+        'group': d.get('group') or d.get('site') or '',
+        'ip': ip or d.get('ip'),
+    }
+    return ctx
+
+
 def log_event(ts, name, ip, etype):
     try:
         db_exec("INSERT INTO events VALUES (?,?,?,?)", (ts, name, ip, etype))
     except Exception as e:
-        log(f"خطأ في قاعدة البيانات: {e}")
+        log(f"??? ?? ????? ????????: {e}")
+    try:
+        eng = _ensure_cep_engine()
+        if eng is not None:
+            eng.process({'ts': ts, 'name': name, 'ip': ip, 'kind': etype}, context=_cep_context(name, ip))
+    except Exception:
+        pass
 
 
-# ---------------------------------------------------------------- القياسات وSLA
+
+# ---------------------------------------------------------------- ???????? ?SLA
 from backend.services.reports import (  # noqa: E402
     SAMPLE_RANGES, SAMPLE_SOURCE,
 )
@@ -4192,6 +4228,7 @@ def _save_and_apply(cfg):
 # مسارات المراقبة والصحة والتقارير انتقلت إلى backend/api/observability.py
 from backend.api.observability import register as register_observability  # noqa: E402
 from backend.api.otel import register as register_otel  # noqa: E402
+from backend.api.cep import register as register_cep  # noqa: E402
 
 # مسارات الدخول والخروج والتحقق بخطوتين انتقلت إلى backend/api/auth.py
 from backend.api.auth import register as register_auth_routes  # noqa: E402
@@ -4293,6 +4330,7 @@ def _register_nabd_blueprints(app, runtime=None):
         get_report_branding=lambda: (CFG.get("reports") or {}))
 
     register_otel(app, guard=_write_guard)
+    register_cep(app, guard=_write_guard, get_engine=lambda: _ensure_cep_engine())
 
     register_auth_routes(
         app, AUTH_FAILS=AUTH_FAILS, AUTH_FAIL_LOCK=AUTH_FAIL_LOCK,
@@ -6119,7 +6157,7 @@ def _serve_web_once():
     except ImportError:
         app.run(host=DASH_HOST, port=DASH_PORT, threaded=True, use_reloader=False)
     else:
-        serve(app, host=DASH_HOST, port=DASH_PORT, threads=12)
+        serve(app, host=DASH_HOST, port=DASH_PORT, threads=32, connection_limit=200, channel_timeout=120)
 
 
 def web_supervisor():

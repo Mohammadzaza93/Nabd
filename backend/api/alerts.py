@@ -30,17 +30,20 @@ def register(app, *, active_alerts, ack_alert, bump_status, ack_statuses,
     def api_stream():
         """SSE: يُخطر اللوحة فور تغيّر الحالة بدل انتظار الـ polling."""
         def events():
-            last_seen = -1
+            try:
+                last_seen = int(request.headers.get("Last-Event-ID") or request.args.get("last_rev") or -1)
+            except Exception:
+                last_seen = -1
             yield "retry: 3000\n\n"
-            while True:
-                rev = status_wait(last_seen, 20)
-                if rev == last_seen:
-                    yield ": keepalive\n\n"
-                    continue
-                last_seen = rev
-                yield ("event: status\ndata: " + json.dumps(
-                    {"rev": last_seen, "at": time.time()},
-                    separators=(",", ":")) + "\n\n")
+            # دورة انتظار واحدة لكل اتصال؛ EventSource يعيد الاتصال تلقائياً (يحرر خيط Waitress)
+            rev = status_wait(last_seen, 20)
+            if rev == last_seen:
+                yield ": keepalive\n\n"
+                return
+            yield f"id: {rev}\n"
+            yield ("event: status\ndata: " + json.dumps(
+                {"rev": rev, "at": time.time()},
+                separators=(",", ":")) + "\n\n")
         return Response(stream_with_context(events()),
                         mimetype="text/event-stream",
                         headers={"Cache-Control": "no-cache",

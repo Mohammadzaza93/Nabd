@@ -644,7 +644,16 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <div class="card"><h3 style="margin-top:0">Recent Logs</h3><div id="apm-logs" class="alerts"></div></div>
     </div>
     <div class="card" style="margin-top:10px"><h3 style="margin-top:0">Recent Metrics</h3><div id="apm-metrics" class="alerts"></div></div>
-    <div class="hint" style="margin-top:8px">Endpoints: <code>/api/otel/v1/traces</code> ? <code>/api/otel/v1/metrics</code> ? <code>/api/otel/v1/logs</code></div>
+    <div class="hint" style="margin-top:8px">Endpoints: <code>/api/otel/v1/traces</code> ، <code>/api/otel/v1/metrics</code> ، <code>/api/otel/v1/logs</code></div>
+    <div class="card" style="margin-top:10px">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+        <h3 style="margin:0">CEP / Event Correlation</h3>
+        <button type="button" class="btn ghost mini" id="cep-refresh">تحديث</button>
+      </div>
+      <div class="hint">تقليل الضوضاء (dedup/suppress) + ربط الأحداث + تحليل سبب جذري بسيط</div>
+      <div id="cep-cards" class="cards" style="margin-top:8px"></div>
+      <div id="cep-situations" class="alerts" style="margin-top:8px"></div>
+    </div>
   </section>
   <section id="view-noc" class="view" hidden>
     <div class="noc-head">
