@@ -3638,6 +3638,10 @@ $("ev-ranges").addEventListener("click", (e) => {
 });
 $("map-zoom-in").addEventListener("click", () => mapZoom(1.25));
 $("map-zoom-out").addEventListener("click", () => mapZoom(1 / 1.25));
+const mapZoomReset = $("map-zoom-reset");
+if (mapZoomReset) mapZoomReset.addEventListener("click", () => { state.mapView = {x:0,y:0,k:1}; renderMap(); });
+const mapGrouping = $("map-grouping");
+if (mapGrouping) mapGrouping.addEventListener("change", (e) => { state.mapGrouping = e.target.value || "group"; renderMap(); });
 $("map-fit").addEventListener("click", () => {
   state.mapView = {x: 0, y: 0, k: 1};
   renderMap();
@@ -4953,18 +4957,22 @@ function renderMap(){
     box.label.setAttribute("x", b.r - 12);
     box.label.setAttribute("y", b.y + 14);
   }
-  for (const [gname, items] of byGroup){
-    if (!items.length) continue;
-    const b = groupBounds(items);
-    const gc = gPalette[gi % gPalette.length]; gi++;
-    const rect = svgNode("rect", {x:b.x, y:b.y, width:b.r-b.x, height:b.b-b.y,
-      rx:16, ry:16, fill:gc, "fill-opacity":".055", stroke:gc, "stroke-opacity":".24", "stroke-width":"1.2"});
-    g.appendChild(rect);
-    const label = svgNode("text", {x:b.r - 12, y:b.y + 14, fill:gc, "font-size":"11", "font-weight":"700",
-      "text-anchor":"end", opacity:".92"});
-    label.textContent = gname + " (" + items.length + ")";
-    g.appendChild(label);
-    groupBoxes.set(gname, {rect, label, items});
+  const groupMode = (state.mapGrouping || "group");
+  if (groupMode !== "none") {
+    for (const [gname, items] of byGroup){
+      if (!items.length) continue;
+      const b = groupBounds(items);
+      const gc = gPalette[gi % gPalette.length]; gi++;
+      const downC = items.filter(it => it.d.eff==="down" || it.d.eff==="unreachable").length;
+      const rect = svgNode("rect", {x:b.x, y:b.y, width:b.r-b.x, height:b.b-b.y,
+        rx:16, ry:16, fill:gc, "fill-opacity":".055", stroke:gc, "stroke-opacity":".24", "stroke-width":"1.2"});
+      g.appendChild(rect);
+      const label = svgNode("text", {x:b.r - 12, y:b.y + 14, fill:gc, "font-size":"11", "font-weight":"700",
+        "text-anchor":"end", opacity:".92"});
+      label.textContent = gname + " (" + items.length + (downC? ", مشاكل "+downC:"") + ")";
+      g.appendChild(label);
+      groupBoxes.set(gname, {rect, label, items});
+    }
   }
 
   for (const n of Object.keys(L.pos)){
@@ -5160,10 +5168,12 @@ function renderMap(){
       return b;
     }));
   }
+  const upN=devs.filter(d=>d.eff==="up").length, downN=devs.filter(d=>d.eff==="down").length, unN=devs.filter(d=>d.eff==="unreachable").length;
+  const grpMode = state.mapGrouping || "group";
   $("map-hint").textContent = "المعروض: " + devs.length + " من " + all.length +
-    " · يعمل: " + (counts.up || 0) + " · متوقف: " + (counts.down || 0) +
-    " · لا يمكن الوصول: " + (counts.unreachable || 0) +
-    " — اسحب العقدة لتحريكها، واسحب الخلفية للتنقل، وبالعجلة للتكبير.";
+    " | يعمل: " + upN + " · متوقف: " + downN + " · غير متاح: " + unN +
+    " | التجميع: " + (grpMode==="group"?"حسب المجموعة":"بدون") +
+    " — اسحب العقدة، اسحب الخلفية للتنقل، عجلة/أزرار للتكبير.";
 }
 function mapZoom(factor){
   const L = state.mapLayout;

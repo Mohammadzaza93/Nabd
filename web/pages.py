@@ -417,9 +417,14 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
         <option value="maint">وضع صيانة</option>
       </select>
       <select id="map-group" aria-label="مجموعة الأجهزة في الخريطة"><option value="">كل المجموعات</option></select>
-      <button type="button" class="btn ghost mini" id="map-zoom-in" title="تكبير">＋</button>
-      <span class="map-zoom-label" id="map-zoom-label">100%</span>
+      <select id="map-grouping" aria-label="تجميع الخريطة">
+        <option value="group">تجميع حسب المجموعة</option>
+        <option value="none">بدون تجميع</option>
+      </select>
       <button type="button" class="btn ghost mini" id="map-zoom-out" title="تصغير">－</button>
+      <span class="map-zoom-label" id="map-zoom-label">100%</span>
+      <button type="button" class="btn ghost mini" id="map-zoom-in" title="تكبير">＋</button>
+      <button type="button" class="btn ghost mini" id="map-zoom-reset" title="إعادة الزوم">100%</button>
       <button type="button" class="btn ghost mini" id="map-fit">ملاءمة</button>
       <button type="button" class="btn ghost mini" id="map-reset">إعادة ترتيب</button>
       <button type="button" class="btn mini" id="map-discover">اكتشاف الروابط (LLDP/CDP)</button>
