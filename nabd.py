@@ -2850,6 +2850,140 @@ def _probe_host_loss_jitter(host, count=4, timeout=1.0, port=53):
     return (len(rtts) > 0), avg, loss_pct, jitter
 
 
+def _http_fetch_text(url, timeout=5, max_bytes=65536):
+    t0 = time.time()
+    status = None
+    body = ""
+    err = ""
+    try:
+        r = requests.get(url, timeout=timeout, allow_redirects=True,
+                         headers={"User-Agent": "Nabd-Monitor/2.7"}, stream=True)
+        status = int(getattr(r, "status_code", 0) or 0)
+        raw = b""
+        try:
+            for chunk in r.iter_content(chunk_size=8192):
+                if not chunk:
+                    continue
+                raw += chunk
+                if len(raw) >= max_bytes:
+                    raw = raw[:max_bytes]
+                    break
+        finally:
+            try:
+                r.close()
+            except Exception:
+                pass
+        charset = getattr(r, "encoding", None) or "utf-8"
+        try:
+            body = raw.decode(charset, errors="replace")
+        except Exception:
+            body = raw.decode("utf-8", errors="replace")
+    except Exception as e:
+        err = str(e)[:160]
+        ms = round((time.time() - t0) * 1000, 1)
+        return status, body, ms, err
+    ms = round((time.time() - t0) * 1000, 1)
+    return status, body, ms, err
+
+
+def _redis_ping(host, port=6379, timeout=3):
+    t0 = time.time()
+    detail = ""
+    ok = False
+    try:
+        with socket.create_connection((host, int(port or 6379)), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(b"*1\r\n$4\r\nPING\r\n")
+            data = b""
+            while b"\n" not in data and len(data) < 256:
+                chunk = sock.recv(256)
+                if not chunk:
+                    break
+                data += chunk
+        txt = data.decode("utf-8", errors="replace").strip()
+        if txt.startswith("+PONG"):
+            ok = True
+            detail = "PONG"
+        elif txt.startswith("-NOAUTH"):
+            # server is reachable and is Redis; auth required but service is up
+            ok = True
+            detail = "Redis reachable (NOAUTH)"
+        elif txt:
+            # some response means redis spoke
+            ok = True
+            detail = txt[:80]
+        else:
+            detail = "no response"
+    except Exception as e:
+        detail = str(e)[:160]
+    ms = round((time.time() - t0) * 1000, 1)
+    return ok, ms, detail
+
+
+def _mysql_greeting(host, port=3306, timeout=3):
+    t0 = time.time()
+    detail = ""
+    ok = False
+    try:
+        with socket.create_connection((host, int(port or 3306)), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            data = b""
+            while len(data) < 5:
+                chunk = sock.recv(256)
+                if not chunk:
+                    break
+                data += chunk
+        if len(data) >= 5:
+            pkt_len = data[0] + (data[1] << 8) + (data[2] << 16)
+            pkt_no = data[3]
+            proto = data[4]
+            if pkt_len > 0 and pkt_no == 0 and proto in (10, 9):
+                ok = True
+                # try to extract server version string (null-terminated after protocol byte)
+                ver = ""
+                rest = data[5:]
+                nul = rest.find(b"\x00")
+                if nul >= 0:
+                    ver = rest[:nul].decode("utf-8", errors="replace")[:60]
+                detail = f"MySQL greeting v{ver}" if ver else "MySQL greeting"
+            elif pkt_no == 0 and proto == 0xFF:
+                # error packet but service responded
+                ok = True
+                detail = "MySQL error response (service reachable)"
+            else:
+                detail = f"unexpected packet ({len(data)} bytes)"
+        else:
+            detail = "no greeting"
+    except Exception as e:
+        detail = str(e)[:160]
+    ms = round((time.time() - t0) * 1000, 1)
+    return ok, ms, detail
+
+
+def _postgres_probe(host, port=5432, timeout=3):
+    t0 = time.time()
+    detail = ""
+    ok = False
+    try:
+        with socket.create_connection((host, int(port or 5432)), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            # SSLRequest message: int32 len=8, int32 code=80877103
+            sock.sendall(b"\x00\x00\x00\x08\x04\xd2\x16/")
+            resp = sock.recv(1)
+        if resp in (b"S", b"N"):
+            ok = True
+            detail = "PostgreSQL responding (SSL " + ("supported" if resp == b"S" else "not supported") + ")"
+        elif resp:
+            ok = True
+            detail = f"PostgreSQL responded ({resp[:1]!r})"
+        else:
+            detail = "no response"
+    except Exception as e:
+        detail = str(e)[:160]
+    ms = round((time.time() - t0) * 1000, 1)
+    return ok, ms, detail
+
+
 def check_service_quality(force=False):
     svc = (CFG.get("service_monitor") or {}) if isinstance(CFG, dict) else {}
     if not svc.get("enabled", True):
@@ -3057,6 +3191,127 @@ def check_service_quality(force=False):
             "detail": detail,
         })
 
+    # Web keyword checks (HTTP GET + keyword present/absent)
+    for t in (svc.get("web_keyword_targets") or []):
+        name = str(t.get("name") or t.get("url") or "").strip()
+        url = str(t.get("url") or "").strip()
+        keyword = str(t.get("keyword") or t.get("contains") or "").strip()
+        expect_absent = bool(t.get("expect_absent", False))
+        if not url or not keyword:
+            continue
+        status, body, ms, err = _http_fetch_text(url, timeout=http_timeout)
+        has_kw = keyword.lower() in (body or "").lower()
+        http_ok = status is not None and 200 <= int(status) < 400
+        if expect_absent:
+            ok = http_ok and (not has_kw)
+            detail = err or (f"HTTP {status}; keyword absent" if ok else (f"HTTP {status}; keyword found" if has_kw else f"HTTP {status}"))
+        else:
+            ok = http_ok and has_kw
+            detail = err or (f"HTTP {status}; keyword found" if ok else (f"HTTP {status}; keyword missing" if http_ok else f"HTTP {status}"))
+        items.append({
+            "ts": now, "target": name, "host": url, "kind": "web_keyword",
+            "ok": ok, "latency_ms": ms, "loss_pct": 0.0 if ok else 100.0,
+            "jitter_ms": None, "status_code": status, "status": "ok" if ok else "down",
+            "detail": detail[:300],
+        })
+
+    # API checks (status/keyword/json key)
+    for t in (svc.get("api_targets") or []):
+        name = str(t.get("name") or t.get("url") or "").strip()
+        url = str(t.get("url") or "").strip()
+        method = str(t.get("method") or "GET").strip().upper() or "GET"
+        expect_status = _as_int(t.get("expect_status", 200), 200, 100)
+        keyword = str(t.get("keyword") or t.get("contains") or "").strip()
+        json_key = str(t.get("json_key") or "").strip()
+        if not url:
+            continue
+        status, body, ms, err = _http_fetch_text(url, timeout=http_timeout)
+        ok = status is not None and int(status) == int(expect_status)
+        detail_parts = []
+        if status is not None:
+            detail_parts.append(f"HTTP {status}")
+        if err and status is None:
+            detail_parts.append(err)
+        if ok and keyword:
+            has_kw = keyword.lower() in (body or "").lower()
+            ok = ok and has_kw
+            detail_parts.append("keyword ok" if has_kw else "keyword missing")
+        if ok and json_key:
+            found_key = False
+            try:
+                obj = json.loads(body or "{}")
+                cur = obj
+                found_key = True
+                for part in [p for p in json_key.split('.') if p.strip()]:
+                    if isinstance(cur, dict) and part in cur:
+                        cur = cur[part]
+                    elif isinstance(cur, list) and part.isdigit() and int(part) < len(cur):
+                        cur = cur[int(part)]
+                    else:
+                        found_key = False
+                        break
+            except Exception:
+                found_key = False
+            ok = ok and found_key
+            detail_parts.append(f"json:{json_key} ok" if found_key else f"json:{json_key} missing")
+        items.append({
+            "ts": now, "target": name, "host": url, "kind": "api",
+            "ok": ok, "latency_ms": ms, "loss_pct": 0.0 if ok else 100.0,
+            "jitter_ms": None, "status_code": status, "status": "ok" if ok else "down",
+            "detail": ("; ".join(detail_parts) or detail or "ok")[:300],
+        })
+
+    # Redis PING checks
+    for t in (svc.get("redis_targets") or []):
+        name = str(t.get("name") or "").strip()
+        host = str(t.get("host") or "").strip()
+        port = _as_int(t.get("port", 6379), 6379, 1)
+        if not host:
+            continue
+        if not name:
+            name = f"Redis {host}:{port}"
+        ok, ms, detail = _redis_ping(host, port=port, timeout=tcp_timeout)
+        items.append({
+            "ts": now, "target": name, "host": f"{host}:{port}", "kind": "redis",
+            "ok": ok, "latency_ms": ms, "loss_pct": 0.0 if ok else 100.0,
+            "jitter_ms": None, "status_code": None, "status": "ok" if ok else "down",
+            "detail": detail[:300],
+        })
+
+    # PostgreSQL protocol probe checks (no credentials)
+    for t in (svc.get("postgres_targets") or []):
+        name = str(t.get("name") or "").strip()
+        host = str(t.get("host") or "").strip()
+        port = _as_int(t.get("port", 5432), 5432, 1)
+        if not host:
+            continue
+        if not name:
+            name = f"PostgreSQL {host}:{port}"
+        ok, ms, detail = _postgres_probe(host, port=port, timeout=tcp_timeout)
+        items.append({
+            "ts": now, "target": name, "host": f"{host}:{port}", "kind": "postgres",
+            "ok": ok, "latency_ms": ms, "loss_pct": 0.0 if ok else 100.0,
+            "jitter_ms": None, "status_code": None, "status": "ok" if ok else "down",
+            "detail": detail[:300],
+        })
+
+    # MySQL greeting checks (no credentials)
+    for t in (svc.get("mysql_targets") or []):
+        name = str(t.get("name") or "").strip()
+        host = str(t.get("host") or "").strip()
+        port = _as_int(t.get("port", 3306), 3306, 1)
+        if not host:
+            continue
+        if not name:
+            name = f"MySQL {host}:{port}"
+        ok, ms, detail = _mysql_greeting(host, port=port, timeout=tcp_timeout)
+        items.append({
+            "ts": now, "target": name, "host": f"{host}:{port}", "kind": "mysql",
+            "ok": ok, "latency_ms": ms, "loss_pct": 0.0 if ok else 100.0,
+            "jitter_ms": None, "status_code": None, "status": "ok" if ok else "down",
+            "detail": detail[:300],
+        })
+
     # store history + latest
     SERVICE_QUALITY_STATE["items"] = items
     for it in items:
@@ -3080,9 +3335,19 @@ def check_service_quality(force=False):
             elif it["kind"] == "dns":
                 msg = f"⚠️ فحص DNS فشل: {it['target']}\nQuery: {it['host']}\nالتفاصيل: {it.get('detail') or 'فشل الحل'}"
             elif it["kind"] == "rtsp":
-                msg = f"⚠️ فحص RTSP فشل: {it['target']}\nURL: {it['host']}\nالتفاصيل: {it.get('status_code') or it.get('detail')}"
+                msg = f"?? ??? RTSP ???: {it['target']}\nURL: {it['host']}\n????????: {it.get('status_code') or it.get('detail')}"
+            elif it["kind"] == "web_keyword":
+                msg = f"?? ??? ???? ??? ???? ???: {it['target']}\nURL: {it['host']}\n????????: {it.get('detail') or it.get('status_code') or ''}"
+            elif it["kind"] == "api":
+                msg = f"?? ??? API ???: {it['target']}\nURL: {it['host']}\n????????: {it.get('detail') or it.get('status_code') or ''}"
+            elif it["kind"] == "redis":
+                msg = f"?? ??? Redis ???: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
+            elif it["kind"] == "postgres":
+                msg = f"?? ??? PostgreSQL ???: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
+            elif it["kind"] == "mysql":
+                msg = f"?? ??? MySQL ???: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
             else:
-                msg = f"⚠️ فحص خدمة فشل: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
+                msg = f"?? ??? ???? ???: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
             try:
                 notify(msg, "internet")
                 log_event(now, it["target"], it["host"], kind)

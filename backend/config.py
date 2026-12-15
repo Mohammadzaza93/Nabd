@@ -325,6 +325,85 @@ def _normalize_config(cfg):
     svc["tcp_timeout"] = _as_range(svc.get("tcp_timeout", 3), 3, 1, 30)
     svc["smtp_timeout"] = _as_range(svc.get("smtp_timeout", 5), 5, 1, 30)
 
+    web_keyword_targets = svc.get("web_keyword_targets") or []
+    clean_wk = []
+    for t in web_keyword_targets:
+        if isinstance(t, str):
+            t = {"name": t, "url": t}
+        name = str((t or {}).get("name") or (t or {}).get("url") or "").strip()
+        url = str((t or {}).get("url") or "").strip()
+        keyword = str((t or {}).get("keyword") or (t or {}).get("contains") or "").strip()
+        if name and url and keyword:
+            clean_wk.append({"name": name[:80], "url": url[:500], "keyword": keyword[:120], "expect_absent": bool((t or {}).get("expect_absent", False))})
+    svc["web_keyword_targets"] = clean_wk[:20]
+
+    api_targets = svc.get("api_targets") or []
+    clean_api = []
+    for t in api_targets:
+        if isinstance(t, str):
+            t = {"name": t, "url": t}
+        name = str((t or {}).get("name") or (t or {}).get("url") or "").strip()
+        url = str((t or {}).get("url") or "").strip()
+        method = str((t or {}).get("method") or "GET").strip().upper()[:10] or "GET"
+        if method not in ("GET","HEAD","POST","PUT","PATCH","DELETE"):
+            method = "GET"
+        expect_status = _as_int((t or {}).get("expect_status", 200), 200, 100)
+        keyword = str((t or {}).get("keyword") or (t or {}).get("contains") or "").strip()
+        json_key = str((t or {}).get("json_key") or "").strip()
+        if name and url:
+            clean_api.append({
+                "name": name[:80], "url": url[:500], "method": method,
+                "expect_status": expect_status,
+                "keyword": keyword[:120],
+                "json_key": json_key[:120],
+            })
+    svc["api_targets"] = clean_api[:20]
+
+    redis_targets = svc.get("redis_targets") or []
+    clean_redis = []
+    for t in redis_targets:
+        if isinstance(t, str):
+            host, port = (t.rsplit(":", 1) + ["6379"])[:2]
+            t = {"name": t, "host": host, "port": port}
+        name = str((t or {}).get("name") or "").strip()
+        host = str((t or {}).get("host") or "").strip()
+        port = _as_int((t or {}).get("port", 6379), 6379, 1)
+        if (not name) and host:
+            name = f"Redis {host}:{port}"
+        if name and host:
+            clean_redis.append({"name": name[:80], "host": host[:253], "port": port})
+    svc["redis_targets"] = clean_redis[:20]
+
+    pg_targets = svc.get("postgres_targets") or []
+    clean_pg = []
+    for t in pg_targets:
+        if isinstance(t, str):
+            host, port = (t.rsplit(":", 1) + ["5432"])[:2]
+            t = {"name": t, "host": host, "port": port}
+        name = str((t or {}).get("name") or "").strip()
+        host = str((t or {}).get("host") or "").strip()
+        port = _as_int((t or {}).get("port", 5432), 5432, 1)
+        if (not name) and host:
+            name = f"PostgreSQL {host}:{port}"
+        if name and host:
+            clean_pg.append({"name": name[:80], "host": host[:253], "port": port})
+    svc["postgres_targets"] = clean_pg[:20]
+
+    mysql_targets = svc.get("mysql_targets") or []
+    clean_my = []
+    for t in mysql_targets:
+        if isinstance(t, str):
+            host, port = (t.rsplit(":", 1) + ["3306"])[:2]
+            t = {"name": t, "host": host, "port": port}
+        name = str((t or {}).get("name") or "").strip()
+        host = str((t or {}).get("host") or "").strip()
+        port = _as_int((t or {}).get("port", 3306), 3306, 1)
+        if (not name) and host:
+            name = f"MySQL {host}:{port}"
+        if name and host:
+            clean_my.append({"name": name[:80], "host": host[:253], "port": port})
+    svc["mysql_targets"] = clean_my[:20]
+
     cb = cfg.get("config_backup") or {}
     cfg["config_backup"] = cb
     cb["enabled"] = bool(cb.get("enabled", False))
