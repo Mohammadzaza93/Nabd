@@ -1560,6 +1560,94 @@ const NOTIF_IDS = {device_down:"n-device_down", device_up:"n-device_up",
   high_rtt:"n-high_rtt", sfp_low:"n-sfp_low", custom_sensor:"n-custom_sensor",
   new_client:"n-new_client"};
 
+const NOTIF_ACTION_KINDS = [
+  ["device_down","سقوط جهاز"],["device_up","عودة جهاز"],["internet","إنترنت"],["new_device","جهاز جديد"],
+  ["daily_report","تقرير يومي"],["port_down","سقوط منفذ"],["high_cpu","CPU مرتفع"],["high_mem","RAM مرتفع"],
+  ["high_rtt","تأخير مرتفع"],["sfp_low","SFP منخفض"],["custom_sensor","مستشعر مخصص"],["service_down","خدمة متوقفة"],["service_degraded","خدمة متدهورة"]
+];
+const NOTIF_ACTION_MEDIA = [["telegram","Telegram"],["email","Email"],["webhook","Webhook"],["slack","Slack"],["teams","Teams"],["sms","SMS"]];
+let _notifActions = [];
+
+function _normNotifActions(data){
+  const list = Array.isArray(data) ? data : [];
+  return list.map((a, i) => ({
+    name: String(a?.name || ("Action " + (i+1))),
+    enabled: a?.enabled !== false,
+    kinds: Array.isArray(a?.kinds) ? a.kinds.filter(k=>NOTIF_ACTION_KINDS.some(x=>x[0]===k)) : [],
+    steps: (Array.isArray(a?.steps) && a.steps.length ? a.steps : [{delay_minutes:0, media:["telegram"]}]).map(s=>({
+      delay_minutes: Math.max(0, Number(s?.delay_minutes||0)||0),
+      media: Array.isArray(s?.media) ? s.media.filter(m=>NOTIF_ACTION_MEDIA.some(x=>x[0]===m)) : ["telegram"],
+      message_prefix: String(s?.message_prefix || "")
+    }))
+  }));
+}
+function _syncNotifActionsJSON(){
+  const ta = $("notif-actions-json");
+  if (ta) ta.value = JSON.stringify(_notifActions, null, 2);
+}
+function setNotifActionsData(data){
+  _notifActions = _normNotifActions(data);
+  _syncNotifActionsJSON();
+  renderNotifActions(_notifActions);
+  renderNotifActionsBuilder();
+}
+function renderNotifActionsBuilder(){
+  const box = $("notif-actions-builder");
+  if (!box) return;
+  box.replaceChildren();
+  if (!_notifActions.length){
+    box.appendChild(mk("div","hint","لا توجد إجراءات. استخدم “إضافة إجراء” أو اتركه فارغًا للسلوك الافتراضي."));
+    return;
+  }
+  _notifActions.forEach((a, idx) => {
+    const card = mk("div","card");
+    card.style.marginBottom = "8px";
+    const head = mk("div","rowline"); head.style.gap="8px"; head.style.flexWrap="wrap";
+    const en = document.createElement("label"); en.className="checks"; en.style.margin="0";
+    const cb = document.createElement("input"); cb.type="checkbox"; cb.checked=a.enabled!==false;
+    cb.addEventListener("change", ()=>{ a.enabled=cb.checked; _syncNotifActionsJSON(); renderNotifActions(_notifActions); });
+    en.append(cb, document.createTextNode("مفعّل"));
+    const name = document.createElement("input"); name.value=a.name||""; name.placeholder="اسم الإجراء"; name.style.maxWidth="260px";
+    name.addEventListener("input", ()=>{ a.name=name.value; _syncNotifActionsJSON(); renderNotifActions(_notifActions); });
+    const del = mk("button","btn ghost mini","حذف"); del.type="button"; del.addEventListener("click", ()=>{ _notifActions.splice(idx,1); setNotifActionsData(_notifActions); });
+    head.append(en, name, del);
+    card.appendChild(head);
+
+    const kinds = mk("div","rowline"); kinds.style.gap="8px"; kinds.style.flexWrap="wrap"; kinds.style.marginTop="8px";
+    kinds.appendChild(mk("span","sub","الشرط (أنواع الأحداث):"));
+    NOTIF_ACTION_KINDS.forEach(([k,label])=>{
+      const lab=document.createElement("label"); lab.className="checks"; lab.style.margin="0";
+      const c=document.createElement("input"); c.type="checkbox"; c.checked=(a.kinds||[]).includes(k);
+      c.addEventListener("change", ()=>{ const set=new Set(a.kinds||[]); if(c.checked) set.add(k); else set.delete(k); a.kinds=[...set]; _syncNotifActionsJSON(); renderNotifActions(_notifActions); });
+      lab.append(c, document.createTextNode(label)); kinds.appendChild(lab);
+    });
+    card.appendChild(kinds);
+
+    const stepsWrap = mk("div",""); stepsWrap.style.marginTop="8px";
+    stepsWrap.appendChild(mk("div","sub","الخطوات (تأخير + وسائط):"));
+    (a.steps||[]).forEach((st, si)=>{
+      const row = mk("div","rowline"); row.style.gap="8px"; row.style.flexWrap="wrap"; row.style.marginTop="6px";
+      const delay = document.createElement("input"); delay.type="number"; delay.min="0"; delay.max="1440"; delay.value=String(st.delay_minutes||0); delay.style.maxWidth="110px";
+      delay.addEventListener("input", ()=>{ st.delay_minutes=Math.max(0, Number(delay.value||0)||0); _syncNotifActionsJSON(); renderNotifActions(_notifActions); });
+      row.append(mk("span","sub","تأخير (دقيقة)"), delay);
+      NOTIF_ACTION_MEDIA.forEach(([m,label])=>{
+        const lab=document.createElement("label"); lab.className="checks"; lab.style.margin="0";
+        const c=document.createElement("input"); c.type="checkbox"; c.checked=(st.media||[]).includes(m);
+        c.addEventListener("change", ()=>{ const set=new Set(st.media||[]); if(c.checked) set.add(m); else set.delete(m); st.media=[...set]; _syncNotifActionsJSON(); renderNotifActions(_notifActions); });
+        lab.append(c, document.createTextNode(label)); row.appendChild(lab);
+      });
+      const delS = mk("button","btn ghost mini","حذف خطوة"); delS.type="button"; delS.addEventListener("click", ()=>{ a.steps.splice(si,1); if(!a.steps.length) a.steps.push({delay_minutes:0,media:["telegram"],message_prefix:""}); setNotifActionsData(_notifActions); });
+      row.appendChild(delS);
+      stepsWrap.appendChild(row);
+    });
+    const addS = mk("button","btn ghost mini","+ خطوة"); addS.type="button"; addS.style.marginTop="8px";
+    addS.addEventListener("click", ()=>{ (a.steps=a.steps||[]).push({delay_minutes:10,media:["telegram"],message_prefix:""}); setNotifActionsData(_notifActions); });
+    stepsWrap.appendChild(addS);
+    card.appendChild(stepsWrap);
+    box.appendChild(card);
+  });
+}
+
 function renderNotifActions(actions){
   const box = $("notif-actions-list");
   if (!box) return;
@@ -1588,6 +1676,12 @@ function renderNotifActions(actions){
   });
 }
 document.addEventListener("click", (e) => {
+  const add = e.target.closest && e.target.closest("#notif-action-add");
+  if (add){
+    _notifActions = Array.isArray(_notifActions) ? _notifActions : [];
+    _notifActions.push({name:"إجراء جديد", enabled:true, kinds:["device_down"], steps:[{delay_minutes:0, media:["telegram"], message_prefix:""}]});
+    setNotifActionsData(_notifActions);
+  }
   const ex = e.target.closest && e.target.closest("#notif-actions-example");
   if (ex){
     const sample = [
@@ -1600,14 +1694,12 @@ document.addEventListener("click", (e) => {
         {delay_minutes:15, media:["telegram","sms"], message_prefix:"[SERVICE ESCALATION]"}
       ]}
     ];
-    const ta = $("notif-actions-json"); if (ta) ta.value = JSON.stringify(sample, null, 2);
-    renderNotifActions(sample);
+    setNotifActionsData(sample);
     msg("notif-actions-msg","\u062a\u0645 \u062a\u062d\u0645\u064a\u0644 \u0645\u062b\u0627\u0644 \u2014 \u0627\u062d\u0641\u0638 \u0625\u0646 \u0623\u0631\u062f\u062a.", "ok");
   }
   const clr = e.target.closest && e.target.closest("#notif-actions-clear");
   if (clr){
-    const ta = $("notif-actions-json"); if (ta) ta.value = "";
-    renderNotifActions([]);
+    setNotifActionsData([]);
     msg("notif-actions-msg","\u062a\u0645 \u0627\u0644\u0645\u0633\u062d (\u0633\u064a\u064f\u0633\u062a\u062e\u062f\u0645 \u0627\u0644\u0633\u0644\u0648\u0643 \u0627\u0644\u0627\u0641\u062a\u0631\u0627\u0636\u064a \u0628\u0639\u062f \u0627\u0644\u062d\u0641\u0638).", "ok");
   }
 });
@@ -1728,9 +1820,24 @@ async function openSettings(){
     $("w-url").placeholder = wh.ready ? "جاهز للإرسال" : "https://hooks.example.com/nabd";
     msg("w-msg", "");
     const na = Array.isArray(j.notification_actions) ? j.notification_actions : [];
+    setNotifActionsData(na);
     const naBox = $("notif-actions-json");
-    if (naBox) naBox.value = na.length ? JSON.stringify(na, null, 2) : "";
-    renderNotifActions(na);
+    if (naBox && !naBox._boundSync) {
+      naBox._boundSync = true;
+      naBox.addEventListener("input", () => {
+        try {
+          const txt = naBox.value.trim();
+          const parsed = txt ? JSON.parse(txt) : [];
+          if (!Array.isArray(parsed)) throw new Error("array");
+          _notifActions = _normNotifActions(parsed);
+          renderNotifActions(_notifActions);
+          renderNotifActionsBuilder();
+          msg("notif-actions-msg", "");
+        } catch(e) {
+          // keep builder as-is; save will validate
+        }
+      });
+    }
     msg("notif-actions-msg", "");
     loadMfa();
     loadTokens();
@@ -1836,14 +1943,17 @@ async function saveSettings(ev){
     try {
       const parsed = JSON.parse(naRaw);
       if (!Array.isArray(parsed)) throw new Error("Actions JSON must be an array");
+      // if JSON is valid, prefer it (advanced override) but keep builder synced
       body.notification_actions = parsed;
+      setNotifActionsData(parsed);
     } catch (e) {
       msg("notif-actions-msg", "JSON غير صالح: " + e.message, "bad");
       btn.disabled = false;
       return;
     }
   } else {
-    body.notification_actions = [];
+    body.notification_actions = Array.isArray(_notifActions) ? _notifActions : [];
+    _syncNotifActionsJSON();
   }
   if (snmpCommunity) body.snmp.community = snmpCommunity;
   for (const [k, id] of Object.entries(NOTIF_IDS)) body.notifications[k] = $(id).checked;

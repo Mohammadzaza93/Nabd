@@ -993,15 +993,23 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 
     <div class="sect">
       <h4>إجراءات الإشعارات (Actions / Steps / Media)</h4>
-      <div class="hint">تحديد إجراءات بسيطة: متى يُرسل الإشعار وعبر أي وسائط (خطوات + تأخير). اتركها فارغة للسلوك الافتراضي.</div>
-      <div id="notif-actions-list" class="alerts" style="margin-top:8px"></div>
-      <label>إجراءات JSON
-        <textarea id="notif-actions-json" rows="8" style="width:100%;font-family:ui-monospace,monospace;font-size:12px" placeholder='[{"name":"Escalate down","enabled":true,"kinds":["device_down"],"steps":[{"delay_minutes":0,"media":["telegram","email"]},{"delay_minutes":10,"media":["telegram","sms"]}]}]'></textarea>
-      </label>
+      <div class="hint">محرر بسيط: اختر الشرط (نوع الحدث) والوسائط والتأخير. اتركها فارغة للسلوك الافتراضي.</div>
+      <div id="notif-actions-builder" style="margin-top:8px"></div>
       <div class="modal-actions">
+        <button type="button" class="btn ghost mini" id="notif-action-add">+ إضافة إجراء</button>
         <button type="button" class="btn ghost mini" id="notif-actions-example">مثال</button>
         <button type="button" class="btn ghost mini" id="notif-actions-clear">مسح</button>
       </div>
+      <div class="card" style="margin-top:8px">
+        <h4 style="margin:0 0 6px">معاينة</h4>
+        <div id="notif-actions-list" class="alerts"></div>
+      </div>
+      <details style="margin-top:8px">
+        <summary>JSON متقدم (اختياري)</summary>
+        <label style="margin-top:8px">إجراءات JSON
+          <textarea id="notif-actions-json" rows="8" style="width:100%;font-family:ui-monospace,monospace;font-size:12px" placeholder='[{"name":"Escalate down","enabled":true,"kinds":["device_down"],"steps":[{"delay_minutes":0,"media":["telegram","email"]},{"delay_minutes":10,"media":["telegram","sms"]}]}]'></textarea>
+        </label>
+      </details>
       <div id="notif-actions-msg" class="msg" hidden></div>
     </div>
 
