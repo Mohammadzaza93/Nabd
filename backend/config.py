@@ -534,6 +534,22 @@ def _normalize_config(cfg):
     cfg["reports"] = rep
     rep["org_name"] = str(rep.get("org_name") or "").strip()[:120]
     rep["logo_url"] = str(rep.get("logo_url") or "").strip()[:500]
+    rep["schedule_enabled"] = bool(rep.get("schedule_enabled", False))
+    freq = str(rep.get("schedule_frequency") or "daily").strip().lower()
+    rep["schedule_frequency"] = freq if freq in ("daily", "weekly") else "daily"
+    rep["schedule_day_of_week"] = _as_int(rep.get("schedule_day_of_week", 0), 0, 0) % 7
+    rep["schedule_hour"] = _as_int(rep.get("schedule_hour", 8), 8, 0)
+    rep["schedule_hour"] = min(23, max(0, rep["schedule_hour"]))
+    rep["schedule_minute"] = _as_int(rep.get("schedule_minute", 0), 0, 0)
+    rep["schedule_minute"] = min(59, max(0, rep["schedule_minute"]))
+    rng = str(rep.get("schedule_range") or "24h").strip().lower()
+    rep["schedule_range"] = rng if rng in ("24h", "7d", "30d") else "24h"
+    ch = rep.get("schedule_channels") or ["email", "telegram"]
+    if isinstance(ch, str):
+        ch = re.split(r"[,;\s]+", ch)
+    allowed = {"email", "telegram", "webhook", "slack", "teams", "sms"}
+    rep["schedule_channels"] = [str(x).strip().lower() for x in ch if str(x).strip().lower() in allowed][:10] or ["email", "telegram"]
+    rep["schedule_format"] = "html" if str(rep.get("schedule_format") or "html").strip().lower() not in ("html","csv") else str(rep.get("schedule_format") or "html").strip().lower()
 
     agents = cfg.get("agents") or {}
     cfg["agents"] = agents

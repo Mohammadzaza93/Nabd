@@ -123,6 +123,18 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
                     "ssl": bool(cfg["email"]["ssl"]),
                 },
                 "notification_actions": cfg.get("notification_actions") or [],
+                "reports": {
+                    "org_name": (cfg.get("reports") or {}).get("org_name",""),
+                    "logo_url": (cfg.get("reports") or {}).get("logo_url",""),
+                    "schedule_enabled": bool((cfg.get("reports") or {}).get("schedule_enabled", False)),
+                    "schedule_frequency": (cfg.get("reports") or {}).get("schedule_frequency", "daily"),
+                    "schedule_day_of_week": int((cfg.get("reports") or {}).get("schedule_day_of_week", 0) or 0),
+                    "schedule_hour": int((cfg.get("reports") or {}).get("schedule_hour", 8) or 0),
+                    "schedule_minute": int((cfg.get("reports") or {}).get("schedule_minute", 0) or 0),
+                    "schedule_range": (cfg.get("reports") or {}).get("schedule_range", "24h"),
+                    "schedule_channels": list((cfg.get("reports") or {}).get("schedule_channels") or ["email","telegram"]),
+                    "schedule_format": (cfg.get("reports") or {}).get("schedule_format", "html"),
+                },
                 "version": VERSION,
             })
 
@@ -418,6 +430,40 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
             if not isinstance(na, list):
                 return jsonify({"ok": False, "error": "notification_actions يجب أن تكون قائمة"}), 400
             cfg["notification_actions"] = na[:30]
+
+        if "reports" in data:
+            rp = data.get("reports") or {}
+            if not isinstance(rp, dict):
+                return jsonify({"ok": False, "error": "reports يجب أن يكون كائناً"}), 400
+            rep = cfg.get("reports") or {}
+            cfg["reports"] = rep
+            if "org_name" in rp:
+                rep["org_name"] = str(rp.get("org_name") or "").strip()[:120]
+            if "logo_url" in rp:
+                rep["logo_url"] = str(rp.get("logo_url") or "").strip()[:500]
+            if "schedule_enabled" in rp:
+                rep["schedule_enabled"] = bool(rp.get("schedule_enabled"))
+            if "schedule_frequency" in rp:
+                freq = str(rp.get("schedule_frequency") or "daily").strip().lower()
+                rep["schedule_frequency"] = freq if freq in ("daily","weekly") else "daily"
+            if "schedule_day_of_week" in rp:
+                rep["schedule_day_of_week"] = _as_int(rp.get("schedule_day_of_week", 0), 0, 0) % 7
+            if "schedule_hour" in rp:
+                rep["schedule_hour"] = min(23, max(0, _as_int(rp.get("schedule_hour", 8), 8, 0)))
+            if "schedule_minute" in rp:
+                rep["schedule_minute"] = min(59, max(0, _as_int(rp.get("schedule_minute", 0), 0, 0)))
+            if "schedule_range" in rp:
+                rng = str(rp.get("schedule_range") or "24h").strip().lower()
+                rep["schedule_range"] = rng if rng in ("24h","7d","30d") else "24h"
+            if "schedule_channels" in rp:
+                ch = rp.get("schedule_channels") or []
+                if isinstance(ch, str):
+                    ch = re.split(r"[,;\s]+", ch)
+                allowed = {"email","telegram","webhook","slack","teams","sms"}
+                rep["schedule_channels"] = [str(x).strip().lower() for x in ch if str(x).strip().lower() in allowed][:10]
+            if "schedule_format" in rp:
+                fmt = str(rp.get("schedule_format") or "html").strip().lower()
+                rep["schedule_format"] = fmt if fmt in ("html","csv") else "html"
 
         try:
             save_config_file(cfg)

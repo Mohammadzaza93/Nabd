@@ -120,7 +120,7 @@ function setView(v){
   state.view = v;
   applyView();
   saveUi();
-  if (v === "reports"){ if (!state.report) loadReports(); }
+  if (v === "reports"){ if (!state.report) loadReports(); if (!state._reportScheduleLoaded){ state._reportScheduleLoaded=true; loadReportSchedule(); } }
   else if (v === "alerts"){ if (!state.alerts) loadAlerts(); else renderAlerts(); loadSchedules(); }
   else if (v === "events"){ if (!state.history) loadHistory(); else renderHistory(); }
   else if (v === "audit"){ if (!state.audit) loadAudit(); else renderAudit(); }
@@ -3493,11 +3493,65 @@ function renderServiceQuality(){
 }
 if ($("svcq-refresh")) $("svcq-refresh").addEventListener("click", ()=>loadServiceQuality(true));
 
+async function loadReportSchedule(){
+  try {
+    const r = await fetch("/api/settings", {cache:"no-store"});
+    if (!r.ok) return;
+    const j = await r.json();
+    const rep = j.reports || {};
+    if ($("rep-sch-enabled")) $("rep-sch-enabled").checked = !!rep.schedule_enabled;
+    if ($("rep-sch-freq")) $("rep-sch-freq").value = rep.schedule_frequency || "daily";
+    if ($("rep-sch-day")) $("rep-sch-day").value = String(rep.schedule_day_of_week ?? 0);
+    if ($("rep-sch-hour")) $("rep-sch-hour").value = String(rep.schedule_hour ?? 8);
+    if ($("rep-sch-minute")) $("rep-sch-minute").value = String(rep.schedule_minute ?? 0);
+    if ($("rep-sch-range")) $("rep-sch-range").value = rep.schedule_range || "24h";
+    const dayWrap = $("rep-sch-day");
+    if (dayWrap) dayWrap.style.display = ($("rep-sch-freq") && $("rep-sch-freq").value === "weekly") ? "" : "none";
+  } catch(e) {}
+}
+async function saveReportSchedule(){
+  const msg = $("rep-sch-msg");
+  if (msg) msg.textContent = "جارٍ الحفظ...";
+  try {
+    const body = {reports:{
+      schedule_enabled: !!$("rep-sch-enabled")?.checked,
+      schedule_frequency: $("rep-sch-freq")?.value || "daily",
+      schedule_day_of_week: Number($("rep-sch-day")?.value || 0),
+      schedule_hour: Number($("rep-sch-hour")?.value || 8),
+      schedule_minute: Number($("rep-sch-minute")?.value || 0),
+      schedule_range: $("rep-sch-range")?.value || "24h"
+    }};
+    const r = await fetch("/api/settings", {method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+    const j = await r.json().catch(()=>({}));
+    if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP "+r.status));
+    if (msg) msg.textContent = "تم حفظ الجدولة.";
+  } catch(e) {
+    if (msg) msg.textContent = "فشل الحفظ: " + (e.message || e);
+  }
+}
+async function sendReportNow(){
+  const msg = $("rep-sch-msg");
+  if (msg) msg.textContent = "جارٍ الإرسال...";
+  try {
+    const r = await fetch("/api/reports/send", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({range: state.reportRange || "24h"})});
+    const j = await r.json().catch(()=>({}));
+    if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP "+r.status));
+    if (msg) msg.textContent = j.sent ? ("تم إرسال التقرير (" + (j.range||state.reportRange) + ").") : ("تم التنفيذ: " + (j.skipped || "ok"));
+  } catch(e) {
+    if (msg) msg.textContent = "فشل الإرسال: " + (e.message || e);
+  }
+}
+
 $("rep-ranges").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-range]");
   if (!b) return;
   state.reportRange = b.dataset.range;
   loadReports();
+});
+if ($("rep-sch-save")) $("rep-sch-save").addEventListener("click", saveReportSchedule);
+if ($("rep-send-now")) $("rep-send-now").addEventListener("click", sendReportNow);
+if ($("rep-sch-freq")) $("rep-sch-freq").addEventListener("change", () => {
+  if ($("rep-sch-day")) $("rep-sch-day").style.display = $("rep-sch-freq").value === "weekly" ? "" : "none";
 });
 $("maint-opts").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-min]");

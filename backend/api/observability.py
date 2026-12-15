@@ -31,7 +31,8 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
              service_quality_get=None,
              get_publisher=None, get_basic_auth_enabled=None, get_tls_active=None,
              get_mfa_secret=None, mfa_secret_from_env=None,
-             get_report_branding=None):
+             get_report_branding=None,
+             maybe_send_scheduled_report=None, report_html_fn=None, write_guard=None):
     """سجّل مسارات observability ويعيد الـ Blueprint.
 
     التبعيات المستقرة (LOCK, DEVS, NET, ...) تُحقن بأسمائها الأصلية، والمتغيّرة
@@ -321,6 +322,27 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
         maint = sum(1 for d in devs if str(d.get('eff')).lower() == 'maintenance')
         total = len(devs)
         return jsonify({'ok': True, 'total': total, 'up': up, 'down': down, 'maintenance': maint, 'unknown': max(0, total-up-down-maint), 'updated_at': time.time()})
+
+    @bp.route("/api/reports/send", methods=["POST"])
+    def api_reports_send():
+        guard = write_guard() if callable(write_guard) else None
+        if guard:
+            return guard
+        data = request.get_json(silent=True) or {}
+        rng = str(data.get("range") or "24h").strip().lower()
+        if rng not in SAMPLE_RANGES:
+            return jsonify({"ok": False, "error": "مدة غير صالحة"}), 400
+        if not callable(maybe_send_scheduled_report):
+            return jsonify({"ok": False, "error": "ميزة إرسال التقارير غير مفعلة"}), 500
+        try:
+            res = maybe_send_scheduled_report(force=True, range_key=rng)
+            if not isinstance(res, dict):
+                res = {"ok": True, "result": res}
+            res.setdefault("ok", True)
+            res.setdefault("range", rng)
+            return jsonify(res)
+        except Exception as e:
+            return jsonify({"ok": False, "error": str(e)}), 500
 
     @bp.route("/api/reports/export")
     def api_reports_export():

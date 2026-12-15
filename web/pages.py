@@ -457,7 +457,25 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       </div>
       <a class="btn ghost mini" id="rep-export" href="/api/reports/export?range=24h">تصدير CSV</a>
       <a class="btn ghost mini" id="rep-export-html" href="/api/reports/export?range=24h&format=html" target="_blank" rel="noopener">تقرير PDF/طباعة</a>
+      <button type="button" class="btn ghost mini" id="rep-send-now">إرسال الآن</button>
     </div>
+    <details class="summary" id="rep-schedule-box" open>
+      <summary>جدولة التقرير التلقائي</summary>
+      <div class="rowline" style="gap:8px;flex-wrap:wrap;margin-top:8px">
+        <label class="checks" style="margin:0"><input type="checkbox" id="rep-sch-enabled"> تفعيل الجدولة</label>
+        <select id="rep-sch-freq"><option value="daily">يومي</option><option value="weekly">أسبوعي</option></select>
+        <select id="rep-sch-day">
+          <option value="0">الاثنين</option><option value="1">الثلاثاء</option><option value="2">الأربعاء</option>
+          <option value="3">الخميس</option><option value="4">الجمعة</option><option value="5">السبت</option><option value="6">الأحد</option>
+        </select>
+        <input id="rep-sch-hour" type="number" min="0" max="23" style="width:80px" placeholder="ساعة">
+        <input id="rep-sch-minute" type="number" min="0" max="59" style="width:80px" placeholder="دقيقة">
+        <select id="rep-sch-range"><option value="24h">آخر 24 ساعة</option><option value="7d">آخر 7 أيام</option><option value="30d">آخر 30 يومًا</option></select>
+        <button type="button" class="btn primary mini" id="rep-sch-save">حفظ الجدولة</button>
+        <span class="hint" id="rep-sch-msg"></span>
+      </div>
+      <div class="hint" style="margin-top:6px">عند التفعيل: يرسل Nabd ملخص التقرير عبر القنوات المفعّلة (حسب إعدادات الإشعارات) في الموعد المحدد. الإرسال اليدوي يرسل الآن حسب المدى المختار.</div>
+    </details>
     <div class="cards" id="rep-cards"></div>
     <details id="smart-summary" class="summary" open>
       <summary>الملخص الذكي <span class="muted" id="sm-range"></span></summary>
