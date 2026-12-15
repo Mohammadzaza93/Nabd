@@ -3470,21 +3470,34 @@ async function loadServiceQuality(force){
 function renderServiceQuality(){
   const box = $("svcq-list"); if(!box) return;
   const items = state.svcq || [];
+  const f = state.svcqFilter || "all";
+  const counts = {all:items.length, ok:0, warn:0, down:0};
+  for (const it of items){ const k=(it.status==="down"?"down":it.status==="warn"?"warn":"ok"); counts[k]++; }
+  const sum = $("svcq-summary");
+  if (sum) sum.textContent = `الكل: ${counts.all} · سليم: ${counts.ok} · تحذير: ${counts.warn} · متوقف: ${counts.down}`;
+  ["all","down","warn","ok"].forEach(k=>{ const b=$("svcq-f-"+k); if(b) b.classList.toggle("active", f===k); });
   box.replaceChildren();
-  if (!items.length){ box.appendChild(mk("div","hint","\u0644\u0627 \u062a\u0648\u062c\u062f \u0646\u062a\u0627\u0626\u062c \u0628\u0639\u062f. \u0641\u0639\u0651\u0644 \u0641\u062d\u0635 \u062c\u0648\u062f\u0629 \u0627\u0644\u062e\u062f\u0645\u0629.")); return; }
-  for (const it of items){
+  const shown = items.filter(it => f==="all" ? true : (f==="down"?it.status==="down":f==="warn"?it.status==="warn":(it.status!=="down"&&it.status!=="warn")));
+  if (!shown.length){ box.appendChild(mk("div","hint", items.length ? "لا توجد نتائج لهذا الفلتر." : "\u0644\u0627 \u062a\u0648\u062c\u062f \u0646\u062a\u0627\u0626\u062c \u0628\u0639\u062f. \u0641\u0639\u0651\u0644 \u0641\u062d\u0635 \u062c\u0648\u062f\u0629 \u0627\u0644\u062e\u062f\u0645\u0629.")); return; }
+  for (const it of shown){
     const bad = it.status === "down";
     const warn = it.status === "warn";
     const row = mk("div","alert " + (bad?"critical":(warn?"warning":"info")));
-    row.appendChild(mk("span","sev " + (bad?"critical":(warn?"warning":"info")), bad?"\u062d\u0631\u062c":(warn?"\u062a\u062d\u0630\u064a\u0631":"OK")));
+    row.appendChild(mk("span","sev " + (bad?"critical":(warn?"warning":"info")), bad?"\u0645\u062a\u0648\u0642\u0641":(warn?"\u062a\u062d\u0630\u064a\u0631":"\u0633\u0644\u064a\u0645")));
     const body = mk("div","msg");
-    const kindLabel = {http:" (HTTP)", ping:" (Ping)", dns:" (DNS)", rtsp:" (RTSP)", tcp:" (TCP)", smtp:" (SMTP)", web_keyword:" (Web Keyword)", api:" (API)", redis:" (Redis)", postgres:" (PostgreSQL)", mysql:" (MySQL)", vmware:" (VMware)", proxmox:" (Proxmox)", hyperv:" (Hyper-V)", aws:" (AWS)", azure:" (Azure)", custom:" (Cloud/VM)"}[it.kind] || " (" + (it.kind||"?") + ")";
-    body.appendChild(mk("b","", (it.target||"?") + kindLabel));
+    const kind = (it.kind||"?");
+    const kindLabel = {http:"HTTP", ping:"Ping", dns:"DNS", rtsp:"RTSP", tcp:"TCP", smtp:"SMTP", web_keyword:"Web Keyword", api:"API", redis:"Redis", postgres:"PostgreSQL", mysql:"MySQL", vmware:"VMware", proxmox:"Proxmox", hyperv:"Hyper-V", aws:"AWS", azure:"Azure", custom:"Cloud/VM"}[kind] || kind.toUpperCase();
+    const title = mk("div","rowline"); title.style.gap="8px"; title.style.flexWrap="wrap";
+    title.appendChild(mk("b","", it.target||"?"));
+    const chip = mk("span","pill st-unknown", kindLabel); chip.style.fontSize="11px"; title.appendChild(chip);
+    const rt = (it.latency_ms===0 || it.latency_ms) ? (Math.round(Number(it.latency_ms)) + " ms") : "—";
+    const rtP = mk("span","pill " + (bad?"st-down":warn?"st-unknown":"st-up"), "RT: " + rt); rtP.style.fontSize="11px"; title.appendChild(rtP);
+    body.appendChild(title);
     let meta = (it.host||"");
-    if (it.kind === "ping") meta += " \u00b7 \u0627\u0644\u0641\u0642\u062f: " + (it.loss_pct ?? 0) + "% \u00b7 Jitter: " + (it.jitter_ms ?? 0) + "ms \u00b7 RTT: " + (it.latency_ms ?? "?") + "ms";
-    else if (it.kind === "tcp" || it.kind === "redis" || it.kind === "postgres" || it.kind === "mysql") meta += " \u00b7 \u0632\u0645\u0646 \u0627\u0644\u0627\u062a\u0635\u0627\u0644: " + (it.latency_ms ?? "?") + "ms";
-    else if (it.kind === "smtp") meta += " \u00b7 SMTP: " + (it.status_code || "?") + " \u00b7 \u0632\u0645\u0646: " + (it.latency_ms ?? "?") + "ms";
-    else meta += " \u00b7 \u0627\u0644\u062d\u0627\u0644\u0629: " + (it.status_code || "?") + " \u00b7 \u0632\u0645\u0646: " + (it.latency_ms ?? "?") + "ms";
+    if (kind === "ping") meta += " \u00b7 \u0627\u0644\u0641\u0642\u062f: " + (it.loss_pct ?? 0) + "% \u00b7 Jitter: " + (it.jitter_ms ?? 0) + "ms \u00b7 RTT: " + (it.latency_ms ?? "?") + "ms";
+    else if (kind === "tcp" || kind === "redis" || kind === "postgres" || kind === "mysql") meta += " \u00b7 \u0632\u0645\u0646 \u0627\u0644\u0627\u0633\u062a\u062c\u0627\u0628\u0629: " + (it.latency_ms ?? "?") + "ms";
+    else if (kind === "smtp") meta += " \u00b7 SMTP: " + (it.status_code || "?") + " \u00b7 \u0632\u0645\u0646 \u0627\u0644\u0627\u0633\u062a\u062c\u0627\u0628\u0629: " + (it.latency_ms ?? "?") + "ms";
+    else meta += " \u00b7 \u0627\u0644\u062d\u0627\u0644\u0629: " + (it.status_code || "?") + " \u00b7 \u0632\u0645\u0646 \u0627\u0644\u0627\u0633\u062a\u062c\u0627\u0628\u0629: " + (it.latency_ms ?? "?") + "ms";
     if (it.detail) meta += " \u00b7 " + it.detail;
     body.appendChild(mk("div","meta", meta));
     row.appendChild(body);
@@ -3492,6 +3505,17 @@ function renderServiceQuality(){
   }
 }
 if ($("svcq-refresh")) $("svcq-refresh").addEventListener("click", ()=>loadServiceQuality(true));
+document.addEventListener("click", (e)=>{
+  const fb = e.target.closest && e.target.closest("[data-svcq-filter]");
+  if (fb){ state.svcqFilter = fb.getAttribute("data-svcq-filter") || "all"; renderServiceQuality(); }
+  const tpl = e.target.closest && e.target.closest("#svcq-templates");
+  if (tpl){ const d=$("svcq-templates-modal"); if(d && d.showModal) d.showModal(); }
+  const cp = e.target.closest && e.target.closest("#svcq-copy-templates");
+  if (cp){
+    const txt = `service_quality:\n  enabled: true\n  http_targets:\n    - name: "بوابة داخلية"\n      url: "https://intranet.local/health"\n  tcp_targets:\n    - name: "DNS"\n      host: "1.1.1.1"\n      port: 53\n  smtp_targets:\n    - name: "Mail Gateway"\n      host: "mail.local"\n      port: 25\n      use_tls: false\n  redis_targets:\n    - name: "Redis"\n      host: "127.0.0.1"\n      port: 6379\n  postgres_targets:\n    - name: "Postgres"\n      host: "127.0.0.1"\n      port: 5432\n  mysql_targets:\n    - name: "MySQL"\n      host: "127.0.0.1"\n      port: 3306\n`;
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(()=>{});
+  }
+});
 
 async function loadReportSchedule(){
   try {

@@ -341,9 +341,19 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
       <div>
         <h2 style="margin:0">جودة الإنترنت والخدمات</h2>
-        <div class="hint">فحص DNS/إنترنت (Loss/Jitter) وفحص HTTP للمواقع الحيوية.</div>
+        <div class="hint">فحص DNS/إنترنت/HTTP/TCP/SMTP/DB مع حالة واضحة وزمن الاستجابة.</div>
       </div>
-      <button type="button" class="btn ghost mini" id="svcq-refresh">تحديث</button>
+      <div class="rowline" style="gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn ghost mini" id="svcq-templates">قوالب جاهزة</button>
+        <button type="button" class="btn ghost mini" id="svcq-refresh">تحديث</button>
+      </div>
+    </div>
+    <div class="rowline" style="gap:6px;flex-wrap:wrap;margin-top:8px">
+      <button type="button" class="btn ghost mini active" data-svcq-filter="all" id="svcq-f-all">الكل</button>
+      <button type="button" class="btn ghost mini" data-svcq-filter="down" id="svcq-f-down">متوقف</button>
+      <button type="button" class="btn ghost mini" data-svcq-filter="warn" id="svcq-f-warn">تحذير</button>
+      <button type="button" class="btn ghost mini" data-svcq-filter="ok" id="svcq-f-ok">سليم</button>
+      <span class="hint" id="svcq-summary"></span>
     </div>
     <div id="svcq-list" class="alerts" style="margin-top:10px"></div>
   </div>
@@ -1131,6 +1141,42 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div class="modal-actions">
       <button type="submit" class="btn primary">حفظ كجهاز معروف</button>
       <button type="button" class="btn ghost" id="cl-name-cancel">إلغاء</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="svcq-templates-modal" class="modal" aria-labelledby="svcqtpl-title">
+  <form method="dialog">
+    <h3 id="svcqtpl-title">قوالب جاهزة لفحص الخدمات</h3>
+    <p class="hint">انسخ القالب إلى <code>config.yaml</code> ضمن <code>service_quality:</code> ثم عدّل القيم. (فحص محلي/إعداد فقط)</p>
+    <div class="grid2" style="gap:10px">
+      <div class="card"><h4>HTTP</h4><pre class="mono" style="white-space:pre-wrap;font-size:12px">http_targets:
+  - name: "بوابة داخلية"
+    url: "https://intranet.local/health"</pre></div>
+      <div class="card"><h4>TCP</h4><pre class="mono" style="white-space:pre-wrap;font-size:12px">tcp_targets:
+  - name: "DNS"
+    host: "1.1.1.1"
+    port: 53</pre></div>
+      <div class="card"><h4>SMTP</h4><pre class="mono" style="white-space:pre-wrap;font-size:12px">smtp_targets:
+  - name: "Mail Gateway"
+    host: "mail.local"
+    port: 25
+    use_tls: false</pre></div>
+      <div class="card"><h4>DB (Redis/Postgres/MySQL)</h4><pre class="mono" style="white-space:pre-wrap;font-size:12px">redis_targets:
+  - name: "Redis"
+    host: "127.0.0.1"
+    port: 6379
+postgres_targets:
+  - name: "Postgres"
+    host: "127.0.0.1"
+    port: 5432
+mysql_targets:
+  - name: "MySQL"
+    host: "127.0.0.1"
+    port: 3306</pre></div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn ghost" id="svcq-copy-templates">نسخ كل القوالب</button>
+      <button type="submit" class="btn primary">إغلاق</button>
     </div>
   </form>
 </dialog>
