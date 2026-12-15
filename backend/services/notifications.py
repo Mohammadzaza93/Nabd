@@ -41,6 +41,7 @@ class NotificationService:
         get_version,
         get_email,
         get_webhook,
+        get_sms,
         get_policies,
         get_templates,
         get_escalation_state,
@@ -50,9 +51,11 @@ class NotificationService:
         get_chats,
         emailq,
         hookq,
+        smsq,
         outq,
         email_max_queue,
         hook_max_queue,
+        sms_max_queue,
         tg_max_queue,
         tg_max_pending,
         tg_session,
@@ -65,6 +68,7 @@ class NotificationService:
         self._get_version = get_version
         self._get_email = get_email
         self._get_webhook = get_webhook
+        self._get_sms = get_sms
         self._get_policies = get_policies
         self._get_templates = get_templates
         self._get_escalation_state = get_escalation_state
@@ -74,9 +78,11 @@ class NotificationService:
         self._get_chats = get_chats
         self.emailq = emailq
         self.hookq = hookq
+        self.smsq = smsq
         self.outq = outq
         self.email_max_queue = email_max_queue
         self.hook_max_queue = hook_max_queue
+        self.sms_max_queue = sms_max_queue
         self.tg_max_queue = tg_max_queue
         self.tg_max_pending = tg_max_pending
         self.tg_session = tg_session
@@ -97,6 +103,12 @@ class NotificationService:
             return False
         kinds = (self._get_webhook() or {}).get("kinds") or []
         return not kinds or not kind or kind in kinds
+
+    def sms_ready(self):
+        sms = self._get_sms() or {}
+        url = str(sms.get("url") or "").strip()
+        to = list(sms.get("to") or [])
+        return bool(sms.get("enabled") and url.startswith(("http://", "https://")) and to)
 
     def chat_kinds_on(self, kind):
         """هل يُرسل هذا النوع إلى Slack/Teams؟ يتبع نفس قائمة الأنواع."""
@@ -180,6 +192,13 @@ class NotificationService:
                 except Exception:
                     pass
                 self.hookq.put((final_text, send_kind or "info", channel))
+        if self.sms_ready():
+            try:
+                while self.smsq.qsize() >= self.sms_max_queue:
+                    self.smsq.get_nowait()
+            except Exception:
+                pass
+            self.smsq.put((final_text, send_kind or "info"))
         if not self._get_tg_on():
             return
         try:
@@ -423,6 +442,80 @@ class NotificationService:
             pending[0][3] = tries
             if tries >= 3:
                 self._log(f"تعذر إرسال {channel} بعد 3 محاولات: {result}")
+                pending.popleft()
+            else:
+                time.sleep(min(60, 10 * tries))
+
+    # ------------------------------------------------------------ SMS
+    def sms_send(self, text, kind="info"):
+        sms = self._get_sms() or {}
+        url = str(sms.get("url") or "").strip()
+        to = [str(x).strip() for x in (sms.get("to") or []) if str(x).strip()]
+        if not url.startswith(("http://", "https://")) or len(url) > 2000:
+            return "drop (bad sms url)"
+        if not to:
+            return "drop (no sms recipients)"
+        unsafe = self._unsafe_webhook_url(url)
+        if unsafe:
+            return f"drop ({unsafe})"
+        payload = {
+            "source": "nabd",
+            "kind": str(kind or "info")[:64],
+            "to": to[:20],
+            "from": str(sms.get("from") or "")[:80],
+            "message": str(text)[:1000],
+            "timestamp": time.time(),
+            "time": self._now_str(),
+        }
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        headers = {
+            "Content-Type": "application/json; charset=utf-8",
+            "User-Agent": "Nabd/" + str(self._get_version()),
+            "X-Nabd-Source": "nabd",
+            "X-Nabd-Event": payload["kind"],
+        }
+        token = str(sms.get("token") or "")
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        timeout = self._to_int(sms.get("timeout"), 10) or 10
+        try:
+            r = self.hook_session.post(url, data=body, headers=headers, timeout=timeout, allow_redirects=False)
+        except Exception:
+            return "retry"
+        if 300 <= r.status_code < 400:
+            return "drop (redirect blocked)"
+        if 200 <= r.status_code < 300:
+            return "ok"
+        if r.status_code in (408, 429) or r.status_code >= 500:
+            return f"retry ({r.status_code})"
+        return f"drop ({r.status_code})"
+
+    def sms_worker(self):
+        pending = deque()  # [text, kind, tries]
+        while True:
+            try:
+                while True:
+                    item = self.smsq.get_nowait()
+                    text, kind = (item if len(item) == 2 else (item[0], "info"))
+                    pending.append([text, kind, 0])
+            except queue.Empty:
+                pass
+            while len(pending) > self.sms_max_queue:
+                pending.popleft()
+            if not pending:
+                time.sleep(1)
+                continue
+            text, kind, tries = pending[0]
+            result = self.sms_send(text, kind)
+            if result == "ok" or str(result).startswith("drop"):
+                pending.popleft()
+                if str(result).startswith("drop"):
+                    self._log(f"SMS drop: {result}")
+                continue
+            tries += 1
+            pending[0][2] = tries
+            if tries >= 3:
+                self._log(f"SMS failed after retries: {result}")
                 pending.popleft()
             else:
                 time.sleep(min(60, 10 * tries))

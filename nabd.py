@@ -329,6 +329,9 @@ def _init_state():
     EMAIL_MAX_QUEUE = 200
     WEBHOOK = dict(CFG.get("webhook") or {})
     HOOK_MAX_QUEUE = 200
+    SMS = dict(CFG.get("sms") or {})
+    SMSQ = RUNTIME.sms_queue
+    SMS_MAX_QUEUE = 200
 
     # ---------------------------------------------------------------- سجل القياسات
     METRICS = dict(CFG.get("metrics") or {})
@@ -350,21 +353,22 @@ def _init_state():
     # خدمة الإشعارات: منطق النقل في backend/services/notifications.py،
     # وتُحقن الإعدادات المتغيّرة كـ getters لتبقى قابلة لإعادة الربط.
     global NOTIFICATIONS, notify, tg_send, tg_worker, email_send, email_worker
-    global webhook_send, chat_send, webhook_worker, email_ready, webhook_ready
+    global webhook_send, chat_send, webhook_worker, sms_send, sms_worker, sms_ready, email_ready, webhook_ready
     global webhook_on, chat_kinds_on
     NOTIFICATIONS = NotificationService(
         log=log, now_str=now_str, to_int=to_int, notif_on=notif_on,
         get_version=lambda: VERSION,
         get_email=lambda: EMAIL,
         get_webhook=lambda: WEBHOOK,
+        get_sms=lambda: SMS,
         get_policies=lambda: ESCALATION_POLICIES,
         get_templates=lambda: NOTIF_TEMPLATES,
         get_escalation_state=lambda: ESCALATION_STATE,
         escalation_lock=ESC_LOCK,
         get_tg_on=lambda: RUNTIME.get_tg_on(), get_token=lambda: RUNTIME.token,
         get_chats=lambda: CHATS,
-        emailq=EMAILQ, hookq=HOOKQ, outq=OUTQ,
-        email_max_queue=EMAIL_MAX_QUEUE, hook_max_queue=HOOK_MAX_QUEUE,
+        emailq=EMAILQ, hookq=HOOKQ, smsq=SMSQ, outq=OUTQ,
+        email_max_queue=EMAIL_MAX_QUEUE, hook_max_queue=HOOK_MAX_QUEUE, sms_max_queue=SMS_MAX_QUEUE,
         tg_max_queue=TG_MAX_QUEUE, tg_max_pending=TG_MAX_PENDING,
         tg_session=_tg_session, hook_session=_hook_session,
     )
@@ -376,6 +380,9 @@ def _init_state():
     webhook_send = NOTIFICATIONS.webhook_send
     chat_send = NOTIFICATIONS.chat_send
     webhook_worker = NOTIFICATIONS.webhook_worker
+    sms_send = NOTIFICATIONS.sms_send
+    sms_worker = NOTIFICATIONS.sms_worker
+    sms_ready = NOTIFICATIONS.sms_ready
     email_ready = NOTIFICATIONS.email_ready
     webhook_ready = NOTIFICATIONS.webhook_ready
     webhook_on = NOTIFICATIONS.webhook_on
@@ -437,7 +444,7 @@ def apply_runtime_config(cfg):
     global DASH_PW, VIEWER_PW, OPERATOR_PW, MFA_SECRET, BASIC_AUTH_ENABLED, DASH_HOST, DASH_PORT, LIVE_SECONDS, DISC, SCAN, _DR, DISC_ON, NOTIF
     global AUTH_MAX_FAILS, AUTH_BLOCK_SECONDS
     global SNMP, SNMP_ON, EMAIL, METRICS, METRICS_ON, METRICS_STEP, METRICS_KEEP_DAYS
-    global METRICS_ROLLUP_ON, METRICS_ROLLUP_KEEP_DAYS, RETENTION, WEBHOOK, THRESHOLDS_DEFAULTS
+    global METRICS_ROLLUP_ON, METRICS_ROLLUP_KEEP_DAYS, RETENTION, WEBHOOK, SMS, THRESHOLDS_DEFAULTS
     cfg = _normalize_config(cfg)
     bk = cfg["database"]["backup"]
     DBM.backup_cfg.update({k: bk[k] for k in
@@ -505,6 +512,7 @@ def apply_runtime_config(cfg):
     SNMP_ON = bool(SNMP.get("enabled", True))
     EMAIL = cfg["email"]
     WEBHOOK = cfg["webhook"]
+    SMS = cfg.get("sms") or {}
     METRICS = cfg["metrics"]
     METRICS_ON = bool(METRICS.get("enabled", True))
     METRICS_STEP = _as_int(METRICS.get("sample_seconds", 60), 60, 10)
@@ -6092,6 +6100,7 @@ def main():
     threading.Thread(target=tg_worker, daemon=True, name="telegram").start()
     threading.Thread(target=email_worker, daemon=True, name="email").start()
     threading.Thread(target=webhook_worker, daemon=True, name="webhook").start()
+    threading.Thread(target=sms_worker, daemon=True, name="sms").start()
     threading.Thread(target=monitor_loop, daemon=True, name="monitor").start()
     threading.Thread(target=discover_loop, daemon=True, name="discover").start()
     threading.Thread(target=scan_loop, daemon=True, name="scan").start()
@@ -6123,8 +6132,8 @@ _LAZY_NAMES = frozenset(['AUTH_BLOCK_SECONDS', 'AUTH_FAILS', 'AUTH_FAIL_LOCK', '
 
 _LAZY_NAMES = _LAZY_NAMES | frozenset({
     'NOTIFICATIONS', 'notify', 'tg_send', 'tg_worker', 'email_send',
-    'email_worker', 'webhook_send', 'chat_send', 'webhook_worker',
-    'email_ready', 'webhook_ready', 'webhook_on', 'chat_kinds_on',
+    'email_worker', 'webhook_send', 'chat_send', 'webhook_worker', 'sms_send', 'sms_worker',
+    'email_ready', 'webhook_ready', 'sms_ready', 'webhook_on', 'chat_kinds_on',
 })
 
 

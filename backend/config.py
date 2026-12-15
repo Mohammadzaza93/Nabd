@@ -626,6 +626,19 @@ def _normalize_config(cfg):
     em["tls"] = bool(em.get("tls", True))
     em["ssl"] = bool(em.get("ssl", False))
 
+    sms = cfg.get("sms") or {}
+    cfg["sms"] = sms
+    sms["enabled"] = bool(sms.get("enabled", False))
+    sms["provider"] = str(sms.get("provider") or "webhook").strip().lower()[:30] or "webhook"
+    sms["url"] = str(sms.get("url") or "").strip()[:500]
+    sms["token"] = str(sms.get("token") or "")
+    sms["from"] = str(sms.get("from") or sms.get("sender") or "").strip()[:80]
+    to = sms.get("to") or []
+    if isinstance(to, str):
+        to = re.split(r"[,;\s]+", to)
+    sms["to"] = [str(x).strip()[:40] for x in to if str(x).strip()][:20]
+    sms["timeout"] = _as_int(sms.get("timeout", 10), 10, 2)
+
     cfg["check_interval"] = _as_int(cfg.get("check_interval", 10), 10, 2)
     cfg["fail_threshold"] = _as_int(cfg.get("fail_threshold", 3), 3, 1)
     cfg["workers"] = _as_int(cfg.get("workers", 100), 100, 1)

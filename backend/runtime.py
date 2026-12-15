@@ -136,6 +136,7 @@ class AppRuntime:
         # Notification queues
         self.email_queue = queue.Queue(maxsize=200)
         self.webhook_queue = queue.Queue(maxsize=200)
+        self.sms_queue = queue.Queue(maxsize=200)
 
         # Locks / synchronization
         self.cfg_lock = threading.RLock()
