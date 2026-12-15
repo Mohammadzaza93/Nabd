@@ -347,50 +347,108 @@ function renderProblems(j){
   const probs = j.devices.filter(d => d.eff === "down" || d.eff === "unreachable");
   panel.hidden = !probs.length;
   if (!probs.length) return;
+  const byName = new Map(j.devices.map(d => [d.name, d]));
   const names = new Set(probs.map(d => d.name));
-  // الجهاز المتأثر بغيره يُعرض ضمن سطر المسبب لا كمشكلة مستقلة
-  const roots = probs.filter(d => !(d.eff === "unreachable" && names.has(d.blocked_by)))
-    .sort((a, b) => (ORD[a.eff] ?? 9) - (ORD[b.eff] ?? 9) || a.name.localeCompare(b.name, "ar"));
+  // group by root cause
+  const groups = new Map();
+  for (const d of probs){
+    let root = d.name;
+    let rootLabel = d.name;
+    if (d.eff === "unreachable" && d.blocked_by) {
+      root = d.blocked_by;
+      const rd = byName.get(d.blocked_by);
+      rootLabel = d.blocked_by + (rd && rd.ip ? " ("+rd.ip+")" : "");
+    } else if (d.parent && d.eff !== "up") {
+      // keep device itself as root unless it's blocked; but still useful to group children later
+      root = d.name;
+    }
+    if (!groups.has(root)) groups.set(root, {root, rootLabel, items:[]});
+    groups.get(root).items.push(d);
+  }
+  const groupList = [...groups.values()].map(g=>{
+    const rootDev = byName.get(g.root);
+    const down = g.items.filter(x=>x.eff==='down').length;
+    const unreach = g.items.filter(x=>x.eff==='unreachable').length;
+    const sev = (rootDev && rootDev.eff==='down') || down>0 ? 2 : (unreach>0?1:0);
+    g.down=down; g.unreach=unreach; g.sev=sev; g.rootDev=rootDev;
+    return g;
+  }).sort((a,b)=> (b.sev-a.sev) || ((b.items.length)-(a.items.length)) || String(a.root).localeCompare(String(b.root),'ar'));
+
+  const totalDown = probs.filter(d=>d.eff==='down').length;
+  const totalUnreach = probs.filter(d=>d.eff==='unreachable').length;
+  const totalUnknown = j.devices.filter(d=>d.eff==='unknown').length;
+
   const head = mk("div", "problems-head");
-  head.append(mk("h3", "", "يحتاج انتباهك الآن"),
-    mk("span", "count", "مشاكل أساسية: " + roots.length + " · أجهزة متأثرة: " + probs.length));
-  const items = roots.slice(0, 6).map(d => {
-    const item = mk("div", "problem-item " + d.eff);
-    item.tabIndex = 0;
-    item.setAttribute("role", "button");
-    const body = mk("div", "problem-body");
-    const title = mk("div", "problem-title");
-    title.append(mk("span", "problem-name", d.name), mk("span", "ip-badge", d.ip || "—"));
-    const reason = mk("div", "problem-reason", d.reason || "—");
-    const meta = mk("div", "problem-meta");
-    const kind = ({router:"راوتر",switch:"سويتش",camera:"كاميرا",server:"سيرفر",printer:"طابعة",pc:"كمبيوتر",ap:"نقطة وصول",wifi:"واي فاي",internet:"إنترنت",ups:"UPS",nvr:"NVR",dvr:"DVR"}[(d.kind||"").toLowerCase()] || d.kind || "جهاز");
-    meta.append(mk("span", "meta-chip", kind));
-    if (d.group) meta.append(mk("span", "meta-chip", d.group));
-    meta.append(mk("span", "meta-chip", "التوقف: " + fmtDur(j.now - d.since)));
-    const seen = d.last_ok == null ? "لم يُرَ بعد" : ((j.now - d.last_ok < 15) ? "آخر استجابة: الآن" : "آخر استجابة: منذ " + fmtDur(j.now - d.last_ok));
-    meta.append(mk("span", "meta-chip muted", seen));
-    body.append(title, reason, meta);
-    const behind = probs.filter(x => x !== d && x.eff === "unreachable" && x.blocked_by === d.name);
-    if (behind.length) body.appendChild(mk("div", "problem-affected",
-      "متأثر بسببه: " + behind.map(x => x.name).join("، ")));
-    const side = mk("div", "problem-side");
-    side.appendChild(mk("span", "problem-time", "منذ " + fmtDur(j.now - d.since)));
-    const acts = mk("div", "problem-acts");
-    const b1 = mk("button", "btn mini ghost", "نسخ IP"); b1.type="button";
-    b1.addEventListener("click", async (e)=>{ e.stopPropagation(); try{ await navigator.clipboard.writeText(d.ip||""); showToast("تم نسخ IP", "ok"); }catch(_){ showToast("تعذر النسخ", "bad"); } });
-    const b2 = mk("button", "btn mini ghost", "تفاصيل"); b2.type="button";
-    b2.addEventListener("click", (e)=>{ e.stopPropagation(); openDetail(d.name); });
-    acts.append(b1,b2);
-    side.appendChild(acts);
-    item.append(mk("span", "problem-mark"), body, side);
-    item.addEventListener("click", () => openDetail(d.name));
-    item.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(d.name); } });
-    return item;
+  const left = mk("div","");
+  left.appendChild(mk("h3", "", "يحتاج انتباهك الآن"));
+  const counters = mk("div","rowline");
+  counters.style.gap = "6px"; counters.style.flexWrap = "wrap";
+  const mkC = (txt, cls)=>{ const s=mk("span","pill "+cls, txt); return s; };
+  counters.append(mkC("حرج/متوقف: "+totalDown, "st-down"), mkC("غير متاح: "+totalUnreach, "st-unknown"), mkC("مجهول: "+totalUnknown, "st-unknown"));
+  left.appendChild(counters);
+  head.append(left, mk("span", "count", "أسباب جذرية: " + groupList.length + " · أجهزة متأثرة: " + probs.length));
+
+  const wrap = mk("div", "problems-groups");
+  wrap.style.display = "grid";
+  wrap.style.gap = "10px";
+
+  groupList.slice(0,6).forEach(g => {
+    const card = mk("div", "problem-group");
+    card.style.border = "1px solid var(--line, #2a3a4a)";
+    card.style.borderRadius = "10px";
+    card.style.padding = "10px";
+    const ghead = mk("div","rowline");
+    ghead.style.justifyContent = "space-between"; ghead.style.gap = "8px"; ghead.style.flexWrap="wrap";
+    const title = mk("div","problem-title");
+    const rootDev = g.rootDev;
+    const rootName = rootDev ? rootDev.name : g.root;
+    title.append(mk("span","problem-name", "السبب الجذري: " + rootName));
+    if (rootDev && rootDev.ip) title.append(mk("span","ip-badge", rootDev.ip));
+    const meta = mk("div","problem-meta");
+    meta.style.marginTop="4px";
+    const sevPill = mk("span","pill " + (g.sev===2?"st-down":"st-unknown"), g.sev===2?"حرج":"تحذير");
+    meta.append(sevPill, mk("span","meta-chip","متوقف: "+g.down), mk("span","meta-chip","غير متاح: "+g.unreach), mk("span","meta-chip","إجمالي: "+g.items.length));
+    const leftBox = mk("div",""); leftBox.append(title, meta);
+    if (rootDev && rootDev.reason) leftBox.appendChild(mk("div","problem-reason", rootDev.reason));
+    const actions = mk("div","problem-acts");
+    if (rootDev){
+      const b = mk("button","btn mini ghost","تفاصيل السبب"); b.type="button"; b.addEventListener("click",(e)=>{e.stopPropagation(); openDetail(rootDev.name);}); actions.appendChild(b);
+    }
+    ghead.append(leftBox, actions);
+    card.appendChild(ghead);
+
+    const list = mk("div","problem-list");
+    list.style.marginTop = "8px"; list.style.display="grid"; list.style.gap="6px";
+    g.items.slice(0,5).forEach(d => {
+      const item = mk("div", "problem-item " + d.eff);
+      item.tabIndex = 0; item.setAttribute("role","button");
+      item.style.margin="0";
+      const body = mk("div", "problem-body");
+      const t = mk("div", "problem-title");
+      t.append(mk("span", "problem-name", d.name), mk("span", "ip-badge", d.ip || "—"));
+      const reason = mk("div", "problem-reason", d.reason || "—");
+      const m = mk("div", "problem-meta");
+      const kind = ({router:"راوتر",switch:"سويتش",camera:"كاميرا",server:"سيرفر",printer:"طابعة",pc:"كمبيوتر",ap:"نقطة وصول",wifi:"واي فاي",internet:"إنترنت",ups:"UPS",nvr:"NVR",dvr:"DVR"}[(d.kind||"").toLowerCase()] || d.kind || "جهاز");
+      m.append(mk("span","meta-chip",kind));
+      if (d.group) m.append(mk("span","meta-chip",d.group));
+      m.append(mk("span","meta-chip","التوقف: " + fmtDur(j.now - d.since)));
+      if (d.blocked_by && d.blocked_by !== d.name) m.append(mk("span","meta-chip muted","بسبب: " + d.blocked_by));
+      body.append(t, reason, m);
+      const side = mk("div","problem-side");
+      side.appendChild(mk("span","problem-time","منذ " + fmtDur(j.now - d.since)));
+      item.append(mk("span","problem-mark"), body, side);
+      item.addEventListener("click", () => openDetail(d.name));
+      item.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(d.name); } });
+      list.appendChild(item);
+    });
+    if (g.items.length > 5) list.appendChild(mk("div","problems-more","+" + (g.items.length-5) + " أجهزة أخرى ضمن نفس السبب."));
+    card.appendChild(list);
+    wrap.appendChild(card);
   });
-  panel.replaceChildren(head, ...items);
-  if (roots.length > items.length)
-    panel.appendChild(mk("div", "problems-more", "وهناك " + (roots.length - items.length) +
-      " أخرى — استخدم فلتر «المشاكل فقط» أو بطاقة «متوقفة»."));
+
+  panel.replaceChildren(head, wrap);
+  if (groupList.length > 6)
+    panel.appendChild(mk("div", "problems-more", "وهناك " + (groupList.length - 6) + " أسباب جذرية أخرى — استخدم فلتر «المشاكل فقط»."));
 }
 
 function renderTable(j){
