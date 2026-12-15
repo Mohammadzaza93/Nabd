@@ -6069,7 +6069,14 @@ try{
 async function loadApm(){
   const cards = $("apm-cards");
   try{
-    const r = await fetch('/api/otel/status',{cache:'no-store'});
+    const q = ($("apm-q") && $("apm-q").value || "").trim();
+    const svc = ($("apm-service") && $("apm-service").value) || "";
+    const kind = ($("apm-kind") && $("apm-kind").value) || "";
+    const p = new URLSearchParams();
+    if (q) p.set("q", q);
+    if (svc) p.set("service", svc);
+    if (kind) p.set("kind", kind);
+    const r = await fetch('/api/otel/status' + (p.toString() ? ('?' + p.toString()) : ''), {cache:'no-store'});
     const j = await r.json().catch(()=>null);
     if (!r.ok || !j) throw new Error((j && j.error) || ('HTTP ' + r.status));
     state.apm = j; state.apmAt = Date.now();
@@ -6122,12 +6129,29 @@ function renderApm(){
     bigCard('Logs', String(c.logs||0), 'neutral'),
     bigCard('Errors', String(c.errors||0), (c.errors? 'bad':'ok'))
   );
+  const limits = j.limits || {};
+  const lim = $("apm-limits");
+  if (lim) lim.textContent = `Retention: in-memory ring buffer (آخر ${limits.traces||500} trace / ${limits.metrics||500} metric / ${limits.logs||500} log)`;
+  const meta = $("apm-meta");
+  if (meta) meta.textContent = j.last_ts ? ("آخر استقبال: " + new Date(j.last_ts*1000).toLocaleString('ar-SY')) : "لم يتم استقبال بيانات بعد";
+  const svcSel = $("apm-service");
+  if (svcSel) {
+    const cur = svcSel.value || ((j.filters||{}).service || "");
+    const opts = [""].concat(Array.isArray(j.services)?j.services:[]);
+    svcSel.replaceChildren();
+    const o0=document.createElement('option'); o0.value=''; o0.textContent='كل الخدمات'; svcSel.appendChild(o0);
+    opts.filter(Boolean).forEach(sv=>{ const o=document.createElement('option'); o.value=sv; o.textContent=sv; if(sv===cur) o.selected=true; svcSel.appendChild(o); });
+  }
   const traces = $("apm-traces"), logs=$("apm-logs"), metrics=$("apm-metrics");
+  const linkMeta = (it) => [it.service?`service=${it.service}`:'', it.host?`host=${it.host}`:'', it.device?`device=${it.device}`:'', it.traceId?`trace=${it.traceId}`:'', it.spanId?`span=${it.spanId}`:''].filter(Boolean).join(' · ');
   if(traces){ traces.replaceChildren(); const items=(j.recent&&j.recent.traces)||[]; if(!items.length) traces.appendChild(mk('div','hint','\u0644\u0627 \u062a\u0648\u062c\u062f traces \u0628\u0639\u062f.')); 
-    items.slice(0,20).forEach(t=>{ const row=mk('div','alert info'); row.appendChild(mk('span','sev info','trace')); const b=mk('div','msg'); b.appendChild(mk('b','',t.name||'(span)')); b.appendChild(mk('div','meta', (t.traceId?('trace='+t.traceId+' '):'') + (t.spanId?('span='+t.spanId):''))); row.appendChild(b); traces.appendChild(row); }); }
+    items.slice(0,30).forEach(t=>{ const row=mk('div','alert info'); row.appendChild(mk('span','sev info','trace')); const b=mk('div','msg'); b.appendChild(mk('b','',t.name||'(span)')); b.appendChild(mk('div','meta', linkMeta(t) || '-')); row.appendChild(b); traces.appendChild(row); }); }
   if(logs){ logs.replaceChildren(); const items=(j.recent&&j.recent.logs)||[]; if(!items.length) logs.appendChild(mk('div','hint','\u0644\u0627 \u062a\u0648\u062c\u062f logs \u0628\u0639\u062f.')); 
-    items.slice(0,20).forEach(l=>{ const row=mk('div','alert ' + (String(l.severity||'').toUpperCase().includes('ERROR')?'critical':'info')); row.appendChild(mk('span','sev ' + (String(l.severity||'').toUpperCase().includes('ERROR')?'critical':'info'), l.severity||'log')); const b=mk('div','msg'); b.appendChild(mk('b','',(l.body||'').slice(0,140)||'log')); b.appendChild(mk('div','meta',(l.traceId?('trace='+l.traceId):''))); row.appendChild(b); logs.appendChild(row); }); }
+    items.slice(0,30).forEach(l=>{ const isErr = String(l.severity||'').toUpperCase().includes('ERROR') || String(l.severity||'')==='17'; const row=mk('div','alert ' + (isErr?'critical':'info')); row.appendChild(mk('span','sev ' + (isErr?'critical':'info'), l.severity||'log')); const b=mk('div','msg'); b.appendChild(mk('b','',(l.body||'').slice(0,160)||'log')); b.appendChild(mk('div','meta', linkMeta(l) || '-')); row.appendChild(b); logs.appendChild(row); }); }
   if(metrics){ metrics.replaceChildren(); const items=(j.recent&&j.recent.metrics)||[]; if(!items.length) metrics.appendChild(mk('div','hint','\u0644\u0627 \u062a\u0648\u062c\u062f metrics \u0628\u0639\u062f.')); 
-    items.slice(0,20).forEach(m=>{ const row=mk('div','alert info'); row.appendChild(mk('span','sev info', m.type||'metric')); const b=mk('div','msg'); b.appendChild(mk('b','',m.name||'metric')); b.appendChild(mk('div','meta',(m.unit?('unit='+m.unit):''))); row.appendChild(b); metrics.appendChild(row); }); }
+    items.slice(0,30).forEach(m=>{ const row=mk('div','alert info'); row.appendChild(mk('span','sev info', m.type||'metric')); const b=mk('div','msg'); b.appendChild(mk('b','',m.name||'metric')); b.appendChild(mk('div','meta',[m.unit?('unit='+m.unit):'', m.service?('service='+m.service):'', m.host?('host='+m.host):'', m.device?('device='+m.device):''].filter(Boolean).join(' · ') || '-')); row.appendChild(b); metrics.appendChild(row); }); }
 }
 document.addEventListener('click',(e)=>{ const b=e.target.closest && e.target.closest('#apm-refresh'); if(b) loadApm(); const c=e.target.closest && e.target.closest('#cep-refresh'); if(c) loadCep(); });
+let _apmT=null;
+document.addEventListener('input',(e)=>{ if(e.target && e.target.id==='apm-q'){ clearTimeout(_apmT); _apmT=setTimeout(()=>loadApm(), 300); } });
+document.addEventListener('change',(e)=>{ if(e.target && (e.target.id==='apm-service' || e.target.id==='apm-kind')) loadApm(); });

@@ -706,13 +706,19 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <span class="spacer"></span>
       <button type="button" class="btn ghost mini" id="apm-refresh">تحديث</button>
     </div>
+    <div class="rowline" style="gap:8px;flex-wrap:wrap;margin:8px 0">
+      <input id="apm-q" placeholder="بحث (service/host/device/trace/name...)" style="min-width:260px">
+      <select id="apm-service"><option value="">كل الخدمات</option></select>
+      <select id="apm-kind"><option value="">كل الأنواع</option><option value="error">Errors/Logs error</option></select>
+      <span class="hint" id="apm-meta"></span>
+    </div>
     <div class="cards" id="apm-cards"></div>
     <div class="grid2" style="margin-top:10px">
       <div class="card"><h3 style="margin-top:0">Recent Traces</h3><div id="apm-traces" class="alerts"></div></div>
       <div class="card"><h3 style="margin-top:0">Recent Logs</h3><div id="apm-logs" class="alerts"></div></div>
     </div>
     <div class="card" style="margin-top:10px"><h3 style="margin-top:0">Recent Metrics</h3><div id="apm-metrics" class="alerts"></div></div>
-    <div class="hint" style="margin-top:8px">Endpoints: <code>/api/otel/v1/traces</code> ، <code>/api/otel/v1/metrics</code> ، <code>/api/otel/v1/logs</code></div>
+    <div class="hint" style="margin-top:8px">Endpoints: <code>/api/otel/v1/traces</code> ، <code>/api/otel/v1/metrics</code> ، <code>/api/otel/v1/logs</code> · <span id="apm-limits"></span></div>
     <div class="card" style="margin-top:10px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
         <h3 style="margin:0">CEP / Event Correlation</h3>
