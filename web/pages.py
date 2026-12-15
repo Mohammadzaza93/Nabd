@@ -209,7 +209,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   <main class="main">
 
   <section id="view-devices" class="view">
-  <section id="hero" class="hero" aria-live="polite">
+  <section id="hero" class="hero widget-block" data-widget="hero" aria-live="polite">
     <span class="hero-dot"><svg class="i" aria-hidden="true"><use id="hero-icon" href="#i-refresh"/></svg></span>
     <div><h2 id="hero-title">جارٍ فحص الشبكة…</h2><p id="hero-sub"></p></div>
     <div id="net" class="net unknown">
@@ -218,7 +218,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     </div>
   </section>
 
-  <section class="cards" id="summary-cards">
+  <section class="cards widget-block" id="summary-cards" data-widget="cards">
     <div class="card neutral clickable" data-filter="all" role="button" tabindex="0" title="عرض كل الأجهزة"><span class="k">إجمالي الأجهزة</span><b id="c-total">0</b></div>
     <div class="card ok clickable" data-filter="up" role="button" tabindex="0" title="عرض الأجهزة التي تعمل"><span class="k">تعمل</span><b id="c-up">0</b></div>
     <div class="card bad clickable" data-filter="down" role="button" tabindex="0" title="عرض الأجهزة المتوقفة"><span class="k">متوقفة</span><b id="c-down">0</b></div>
@@ -226,9 +226,9 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div class="card clickable" data-filter="unknown" role="button" tabindex="0" title="عرض الأجهزة قيد الفحص"><span class="k">قيد الفحص</span><b id="c-unknown">0</b></div>
   </section>
 
-  <div id="problems-panel" class="problems-panel" hidden></div>
+  <div id="problems-panel" class="problems-panel widget-block" data-widget="problems" hidden></div>
 
-  <details id="summary" class="summary" open>
+  <details id="summary" class="summary widget-block" data-widget="summary" open>
     <summary>ملخص الأسبوع</summary>
     <div class="summary-grid">
       <div class="panel"><h3>انقطاعات الأجهزة يومياً</h3><div id="sum-days" class="daybars"></div>
@@ -296,10 +296,12 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <tbody id="tb"></tbody>
   </table></div>
 
+  <div class="widget-block" data-widget="talkers" id="widget-talkers">
   <h2 id="talkers-title">أعلى استهلاك للحركة الآن <span class="muted">(SNMP)</span></h2>
   <div id="talkers" class="talkers"></div>
 
-  <div class="card" id="svcq-card" style="margin-top:14px">
+  </div>
+  <div class="card widget-block" id="svcq-card" data-widget="svcq" style="margin-top:14px">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
       <div>
         <h2 style="margin:0">جودة الإنترنت والخدمات</h2>
@@ -310,11 +312,13 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div id="svcq-list" class="alerts" style="margin-top:10px"></div>
   </div>
 
-  <h2>آخر الأحداث <span id="evcount" class="muted"></span></h2>
+    <div class="widget-block" data-widget="events" id="widget-events">
+<h2>آخر الأحداث <span id="evcount" class="muted"></span></h2>
   <div class="scroll"><table class="stack">
     <thead><tr><th>منذ</th><th>الجهاز</th><th>الحدث</th></tr></thead>
     <tbody id="ev"></tbody>
   </table></div>
+  </div>
   </section>
 
   <section id="view-clients" class="view" hidden>
@@ -922,6 +926,20 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     </div>
 
     <div class="sect">
+      <h4>??????? ????????? (Actions / Steps / Media)</h4>
+      <div class="hint">????? ??????? ????? ????: ?? ????? ????? ????? ????? ????? ????? ????? (????? + ?????). ?????? ????? ??????? ??? ?????? ?????????.</div>
+      <div id="notif-actions-list" class="alerts" style="margin-top:8px"></div>
+      <label>??????? JSON
+        <textarea id="notif-actions-json" rows="8" style="width:100%;font-family:ui-monospace,monospace;font-size:12px" placeholder='[{"name":"Escalate down","enabled":true,"kinds":["device_down"],"steps":[{"delay_minutes":0,"media":["telegram","email"]},{"delay_minutes":10,"media":["telegram","sms"]}]}]'></textarea>
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost mini" id="notif-actions-example">????</button>
+        <button type="button" class="btn ghost mini" id="notif-actions-clear">???</button>
+      </div>
+      <div id="notif-actions-msg" class="msg" hidden></div>
+    </div>
+
+    <div class="sect">
       <h4>اللوحة</h4>
       <div class="grid2">
         <label>كلمة مرور جديدة (فارغة = بدون تغيير)<input id="s-dash-pass" type="password" autocomplete="new-password" placeholder="اتركها فارغة للإبقاء"></label>
@@ -1026,14 +1044,15 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 </dialog>
 <dialog id="customize" class="modal" aria-labelledby="cust-title">
   <form method="dialog">
-    <h3 id="cust-title">تخصيص اللوحة</h3>
-    <p class="hint">اختر الودجات التي تريد إظهارها — تُحفظ في هذا المتصفح.</p>
+    <h3 id="cust-title">????? ??????</h3>
+    <p class="hint">????/???? ??????? ??????? ?????? ? ????? ??? ?????? ??? ??? ???????.</p>
     <div id="widget-list" class="widget-list"></div>
     <label class="checks" style="margin-top:10px;color:var(--mut);font-size:12.5px">
-      <input type="checkbox" id="w-notif"> إشعارات النظام عند السقوط/العودة (عند إخفاء الصفحة)
+      <input type="checkbox" id="w-notif"> ??????? ?????? ??? ??????/?????? (??? ????? ??????)
     </label>
     <div class="modal-actions">
-      <button type="submit" class="btn primary">تم</button>
+      <button type="button" class="btn ghost" id="widgets-reset">????? ?????</button>
+      <button type="submit" class="btn primary">??</button>
     </div>
   </form>
 </dialog>

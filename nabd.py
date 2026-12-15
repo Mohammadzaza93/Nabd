@@ -365,6 +365,7 @@ def _init_state():
         get_templates=lambda: NOTIF_TEMPLATES,
         get_escalation_state=lambda: ESCALATION_STATE,
         escalation_lock=ESC_LOCK,
+        get_notification_actions=lambda: (CFG.get('notification_actions') or []),
         get_tg_on=lambda: RUNTIME.get_tg_on(), get_token=lambda: RUNTIME.token,
         get_chats=lambda: CHATS,
         emailq=EMAILQ, hookq=HOOKQ, smsq=SMSQ, outq=OUTQ,

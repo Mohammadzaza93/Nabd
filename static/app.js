@@ -1409,6 +1409,58 @@ const NOTIF_IDS = {device_down:"n-device_down", device_up:"n-device_up",
   high_rtt:"n-high_rtt", sfp_low:"n-sfp_low", custom_sensor:"n-custom_sensor",
   new_client:"n-new_client"};
 
+function renderNotifActions(actions){
+  const box = $("notif-actions-list");
+  if (!box) return;
+  box.replaceChildren();
+  const list = Array.isArray(actions) ? actions : [];
+  if (!list.length){
+    box.appendChild(mk("div","hint","?? ???? ??????? ????? (?????? ????????? ?????)."));
+    return;
+  }
+  list.forEach((a, i) => {
+    const row = mk("div","alert info");
+    const kinds = Array.isArray(a.kinds) && a.kinds.length ? a.kinds.join(", ") : "?? ???????";
+    const steps = Array.isArray(a.steps) ? a.steps : [];
+    const stepsTxt = steps.map(s => {
+      const d = Number(s.delay_minutes||0);
+      const media = Array.isArray(s.media) ? s.media.join("+") : "telegram";
+      return (d>0 ? (d+"?:") : "?????:") + media;
+    }).join("  ?  ");
+    row.appendChild(mk("span","sev info", a.enabled===false ? "????" : "?????"));
+    const body = mk("div","msg");
+    body.appendChild(mk("b","", (a.name || ("Action "+(i+1)))));
+    body.appendChild(mk("div","meta", "???????: " + kinds));
+    body.appendChild(mk("div","meta", "???????: " + (stepsTxt || "?")));
+    row.appendChild(body);
+    box.appendChild(row);
+  });
+}
+document.addEventListener("click", (e) => {
+  const ex = e.target.closest && e.target.closest("#notif-actions-example");
+  if (ex){
+    const sample = [
+      {name:"Device down escalation", enabled:true, kinds:["device_down"], steps:[
+        {delay_minutes:0, media:["telegram","email"], message_prefix:"[P1]"},
+        {delay_minutes:10, media:["telegram","sms","email"], message_prefix:"[P1 ESCALATION]"}
+      ]},
+      {name:"Service/API issues", enabled:true, kinds:["service_down","service_degraded"], steps:[
+        {delay_minutes:0, media:["telegram","webhook"]},
+        {delay_minutes:15, media:["telegram","sms"], message_prefix:"[SERVICE ESCALATION]"}
+      ]}
+    ];
+    const ta = $("notif-actions-json"); if (ta) ta.value = JSON.stringify(sample, null, 2);
+    renderNotifActions(sample);
+    msg("notif-actions-msg","?? ????? ???? ? ????? ?? ????.", "ok");
+  }
+  const clr = e.target.closest && e.target.closest("#notif-actions-clear");
+  if (clr){
+    const ta = $("notif-actions-json"); if (ta) ta.value = "";
+    renderNotifActions([]);
+    msg("notif-actions-msg","?? ????? (???????? ?????? ????????? ??? ?????).", "ok");
+  }
+});
+
 async function openSettings(){
   msg("s-msg", "");
   msg("tg-msg", "");
@@ -1524,6 +1576,11 @@ async function openSettings(){
     for (const opt of $("w-kinds").options) opt.selected = kinds.includes(opt.value);
     $("w-url").placeholder = wh.ready ? "جاهز للإرسال" : "https://hooks.example.com/nabd";
     msg("w-msg", "");
+    const na = Array.isArray(j.notification_actions) ? j.notification_actions : [];
+    const naBox = $("notif-actions-json");
+    if (naBox) naBox.value = na.length ? JSON.stringify(na, null, 2) : "";
+    renderNotifActions(na);
+    msg("notif-actions-msg", "");
     loadMfa();
     loadTokens();
     $("settings").showModal();
@@ -1623,6 +1680,20 @@ async function saveSettings(ev){
       kinds: Array.from($("w-kinds").selectedOptions).map(o => o.value)
     }
   };
+  const naRaw = $("notif-actions-json") ? $("notif-actions-json").value.trim() : "";
+  if (naRaw) {
+    try {
+      const parsed = JSON.parse(naRaw);
+      if (!Array.isArray(parsed)) throw new Error("??? ?? ???? Actions ?????? JSON");
+      body.notification_actions = parsed;
+    } catch (e) {
+      msg("notif-actions-msg", "JSON ??? ???? ???????? ?????????: " + e.message, "bad");
+      btn.disabled = false;
+      return;
+    }
+  } else {
+    body.notification_actions = [];
+  }
   if (snmpCommunity) body.snmp.community = snmpCommunity;
   for (const [k, id] of Object.entries(NOTIF_IDS)) body.notifications[k] = $(id).checked;
   try {
@@ -5030,47 +5101,131 @@ function maybeNotifyChanges(j){
   else if (u > 0) localNotify("عاد " + u + " جهاز", "العاملة الآن: " + cur.up);
 }
 
-// تخصيص الودجات
+// ????? ???????
 const WIDGETS = [
-  {id:"cards", label:"بطاقات الحالة"},
-  {id:"problems", label:"لوحة المشاكل الحالية"},
-  {id:"summary", label:"ملخص الأسبوع"},
-  {id:"talkers", label:"أعلى استهلاك للحركة"},
+  {id:"hero", label:"???? ?????? ??????"},
+  {id:"cards", label:"?????? ??????"},
+  {id:"problems", label:"???? ??????? ???????"},
+  {id:"summary", label:"???? ???????"},
+  {id:"talkers", label:"???? ??????? ??????"},
+  {id:"svcq", label:"???? ???????? ????????"},
+  {id:"events", label:"??? ???????"},
 ];
-const WKEY = "nabd.widgets.v1";
-function widgetState(){ try { return JSON.parse(localStorage.getItem(WKEY)||"{}")||{}; } catch(e){ return {}; } }
+const WKEY_BASE = "nabd.widgets.v2";
+function widgetUserKey(){
+  const role = (document.body.dataset.role || "default");
+  return WKEY_BASE + "." + role;
+}
+function widgetState(){
+  try {
+    const raw = JSON.parse(localStorage.getItem(widgetUserKey()) || "null");
+    if (raw && typeof raw === "object") return raw;
+  } catch(e){}
+  try {
+    const v1 = JSON.parse(localStorage.getItem("nabd.widgets.v1") || "null");
+    if (v1 && typeof v1 === "object") return {hidden: v1, order: WIDGETS.map(w=>w.id)};
+  } catch(e){}
+  return {hidden:{}, order: WIDGETS.map(w=>w.id)};
+}
+function saveWidgetState(st){ try { localStorage.setItem(widgetUserKey(), JSON.stringify(st)); } catch(e){} }
+function widgetOrder(st){
+  const known = new Set(WIDGETS.map(w=>w.id));
+  const order = Array.isArray(st.order) ? st.order.filter(id=>known.has(id)) : [];
+  for (const w of WIDGETS) if (!order.includes(w.id)) order.push(w.id);
+  return order;
+}
 function applyWidgets(){
   const st = widgetState();
-  for (const w of WIDGETS) document.body.classList.toggle("hide-w-" + w.id, st[w.id] === false);
+  const hidden = (st.hidden && typeof st.hidden === 'object') ? st.hidden : st;
+  const order = widgetOrder(st);
+  for (const w of WIDGETS) document.body.classList.toggle("hide-w-" + w.id, hidden[w.id] === false);
+  const parent = document.getElementById('view-devices');
+  if (parent){
+    const items = order.map(id => parent.querySelector('[data-widget="'+id+'"]')).filter(Boolean);
+    if (items.length > 1){
+      let last = items[0];
+      for (let i=1;i<items.length;i++){
+        const el = items[i];
+        if (el.parentElement === last.parentElement){
+          last.parentElement.insertBefore(el, last.nextSibling);
+        }
+        last = el;
+      }
+    }
+  }
 }
 function renderWidgetList(){
   const st = widgetState();
+  const hidden = (st.hidden && typeof st.hidden === 'object') ? st.hidden : st;
+  const order = widgetOrder(st);
   const box = $("widget-list");
   if (!box) return;
-  box.replaceChildren(...WIDGETS.map(w => {
+  box.replaceChildren();
+  order.forEach((id) => {
+    const w = WIDGETS.find(x=>x.id===id); if(!w) return;
+    const row = document.createElement("div");
+    row.className = "widget-row";
+    row.draggable = true;
+    row.dataset.wid = id;
+    row.style.display = "flex";
+    row.style.alignItems = "center";
+    row.style.gap = "8px";
+    row.style.padding = "6px 4px";
+    row.style.border = "1px solid var(--line, #2a3a4a)";
+    row.style.borderRadius = "8px";
+    row.style.cursor = "grab";
+    const handle = document.createElement("span");
+    handle.textContent = "??";
+    handle.title = "???? ???????";
+    handle.style.opacity = "0.7";
+    handle.style.userSelect = "none";
     const label = document.createElement("label");
+    label.style.display = "flex"; label.style.alignItems = "center"; label.style.gap = "8px"; label.style.flex = "1";
     const cb = document.createElement("input");
     cb.type = "checkbox";
-    cb.checked = st[w.id] !== false;
+    cb.checked = hidden[w.id] !== false;
     cb.addEventListener("change", () => {
       const s = widgetState();
-      s[w.id] = cb.checked;
-      try { localStorage.setItem(WKEY, JSON.stringify(s)); } catch(e){}
+      const h = (s.hidden && typeof s.hidden==='object') ? s.hidden : (s.hidden={});
+      h[w.id] = cb.checked;
+      s.hidden = h; s.order = widgetOrder(s);
+      saveWidgetState(s);
       applyWidgets();
-
     });
     label.appendChild(cb);
     label.appendChild(document.createTextNode(w.label));
-    return label;
-  }));
+    row.appendChild(handle);
+    row.appendChild(label);
+    row.addEventListener('dragstart', (e)=>{ row.classList.add('dragging'); try{e.dataTransfer.effectAllowed='move'; e.dataTransfer.setData('text/plain', id);}catch(_){} });
+    row.addEventListener('dragend', ()=> row.classList.remove('dragging'));
+    row.addEventListener('dragover', (e)=>{ e.preventDefault(); try{e.dataTransfer.dropEffect='move';}catch(_){} });
+    row.addEventListener('drop', (e)=>{
+      e.preventDefault();
+      const from = (e.dataTransfer && e.dataTransfer.getData('text/plain')) || '';
+      const to = id;
+      if(!from || from===to) return;
+      const s = widgetState();
+      const ord = widgetOrder(s);
+      const fi = ord.indexOf(from), ti = ord.indexOf(to);
+      if(fi<0||ti<0) return;
+      ord.splice(fi,1); ord.splice(ti,0,from);
+      s.order = ord; s.hidden = (s.hidden && typeof s.hidden==='object') ? s.hidden : {};
+      saveWidgetState(s); renderWidgetList(); applyWidgets();
+    });
+    box.appendChild(row);
+  });
 }
 if ($("customize-btn")) $("customize-btn").addEventListener("click", () => {
   renderWidgetList();
   $("customize").showModal();
 });
+if ($("widgets-reset")) $("widgets-reset").addEventListener("click", () => {
+  try { localStorage.removeItem(widgetUserKey()); } catch(e){}
+  renderWidgetList();
+  applyWidgets();
+});
 applyWidgets();
 
-// إذن إشعارات النظام
 if ($("w-notif")){
   $("w-notif").checked = notifEnabled() && ("Notification" in window) &&
     Notification.permission === "granted";

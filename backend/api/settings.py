@@ -122,6 +122,7 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
                     "tls": bool(cfg["email"]["tls"]),
                     "ssl": bool(cfg["email"]["ssl"]),
                 },
+                "notification_actions": cfg.get("notification_actions") or [],
                 "version": VERSION,
             })
 
@@ -405,10 +406,18 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
         if "kinds" in hook_in:
             raw_kinds = hook_in.get("kinds") or []
             if isinstance(raw_kinds, str):
-                raw_kinds = re.split(r"[,،\s]+", raw_kinds)
+                raw_kinds = re.split(r"[,?\s]+", raw_kinds)
             wh["kinds"] = [k for k in NOTIF_KEYS if k in {str(x).strip() for x in raw_kinds}]
         if wh["enabled"] and not wh["url"]:
-            return jsonify({"ok": False, "error": "لتشغيل Webhook: اكتب رابط الاستقبال"}), 400
+            return jsonify({"ok": False, "error": "?????? Webhook: ???? ???? ?????????"}), 400
+
+        if "notification_actions" in data:
+            na = data.get("notification_actions")
+            if na is None:
+                na = []
+            if not isinstance(na, list):
+                return jsonify({"ok": False, "error": "notification_actions ??? ?? ???? ?????"}), 400
+            cfg["notification_actions"] = na[:30]
 
         try:
             save_config_file(cfg)

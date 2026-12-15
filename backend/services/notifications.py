@@ -46,6 +46,7 @@ class NotificationService:
         get_templates,
         get_escalation_state,
         escalation_lock,
+        get_notification_actions,
         get_tg_on,
         get_token,
         get_chats,
@@ -73,6 +74,8 @@ class NotificationService:
         self._get_templates = get_templates
         self._get_escalation_state = get_escalation_state
         self._escalation_lock = escalation_lock
+        self._get_notification_actions = get_notification_actions
+        self._action_state = {}
         self._get_tg_on = get_tg_on
         self._get_token = get_token
         self._get_chats = get_chats
@@ -159,23 +162,70 @@ class NotificationService:
             return text, kind
 
     # ------------------------------------------------------------ التوزيع
+    def _resolve_action_media(self, kind):
+        try:
+            actions = self._get_notification_actions() or []
+        except Exception:
+            actions = []
+        if not actions:
+            return None
+        kind = str(kind or '')
+        now = time.time()
+        for a in actions:
+            if not isinstance(a, dict) or not a.get('enabled', True):
+                continue
+            kinds = a.get('kinds') or []
+            if kinds and kind not in kinds:
+                continue
+            steps = [s for s in (a.get('steps') or []) if isinstance(s, dict)]
+            if not steps:
+                steps = [{"delay_minutes": 0, "media": ["telegram"], "message_prefix": ""}]
+            steps = sorted(steps, key=lambda x: int(x.get('delay_minutes', 0) or 0))
+            key = str(a.get('name') or 'action') + '|' + kind
+            st = self._action_state.get(key)
+            if not st or now - float(st.get('first', 0)) > 24*3600:
+                st = {'first': now}
+                self._action_state[key] = st
+            elapsed_min = (now - float(st.get('first', now))) / 60.0
+            chosen = steps[0]
+            for step in steps:
+                if elapsed_min + 0.001 >= int(step.get('delay_minutes', 0) or 0):
+                    chosen = step
+            media = [str(m).strip().lower() for m in (chosen.get('media') or []) if str(m).strip()]
+            if not media:
+                media = ['telegram']
+            prefix = str(chosen.get('message_prefix') or '').strip()
+            return set(media), prefix
+        return None
+
     def notify(self, text, kind=None, escalate=True):
-        """يرسل التنبيه عبر القنوات مع تطبيق سياسة التصعيد عند الحاجة."""
+        """Send notification via channels; supports Actions/Steps/Media when configured."""
         text = str(text)
-        self._log("إشعار: " + text.replace("\n", " | "))
+        self._log("?????: " + text.replace("\n", " | "))
         if kind and not self._notif_on(kind):
             return
         final_text, send_kind = text, kind
         if escalate and kind:
             final_text, send_kind = self.escalated_notify(text, kind)
-        if self.email_ready():
+
+        action = self._resolve_action_media(send_kind or kind)
+        media = None
+        if action:
+            media, prefix = action
+            if prefix:
+                final_text = prefix + "\n" + final_text
+
+        def _media_allowed(name):
+            return media is None or name in media
+
+        if _media_allowed("email") and self.email_ready():
             try:
                 while self.emailq.qsize() >= self.email_max_queue:
                     self.emailq.get_nowait()
             except Exception:
                 pass
             self.emailq.put(final_text)
-        if self.webhook_on(send_kind):
+        if _media_allowed("webhook") and self.webhook_on(send_kind):
             try:
                 while self.hookq.qsize() >= self.hook_max_queue:
                     self.hookq.get_nowait()
@@ -184,6 +234,8 @@ class NotificationService:
             self.hookq.put((final_text, send_kind or "info", "webhook"))
         if self.chat_kinds_on(send_kind):
             for channel in ("slack", "teams"):
+                if not _media_allowed(channel):
+                    continue
                 if not (self._get_webhook() or {}).get(channel + "_url"):
                     continue
                 try:
@@ -192,14 +244,14 @@ class NotificationService:
                 except Exception:
                     pass
                 self.hookq.put((final_text, send_kind or "info", channel))
-        if self.sms_ready():
+        if _media_allowed("sms") and self.sms_ready():
             try:
                 while self.smsq.qsize() >= self.sms_max_queue:
                     self.smsq.get_nowait()
             except Exception:
                 pass
             self.smsq.put((final_text, send_kind or "info"))
-        if not self._get_tg_on():
+        if (not _media_allowed("telegram")) or (not self._get_tg_on()):
             return
         try:
             while self.outq.qsize() >= self.tg_max_queue:

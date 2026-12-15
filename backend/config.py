@@ -668,6 +668,42 @@ def _normalize_config(cfg):
     sms["to"] = [str(x).strip()[:40] for x in to if str(x).strip()][:20]
     sms["timeout"] = _as_int(sms.get("timeout", 10), 10, 2)
 
+    actions = cfg.get("notification_actions") or []
+    clean_actions = []
+    for a in (actions if isinstance(actions, list) else [])[:30]:
+        if not isinstance(a, dict):
+            continue
+        kinds = a.get("kinds") or []
+        if isinstance(kinds, str):
+            kinds = re.split(r"[,?\s]+", kinds)
+        kinds = [str(x).strip() for x in kinds if str(x).strip()][:40]
+        steps = a.get("steps") or []
+        clean_steps = []
+        for stp in (steps if isinstance(steps, list) else [])[:10]:
+            if not isinstance(stp, dict):
+                continue
+            media = stp.get("media") or []
+            if isinstance(media, str):
+                media = re.split(r"[,?\s]+", media)
+            allowed_media = {"telegram","email","webhook","slack","teams","sms"}
+            media = [str(x).strip().lower() for x in media if str(x).strip().lower() in allowed_media][:10]
+            if not media:
+                media = ["telegram"]
+            clean_steps.append({
+                "delay_minutes": _as_int(stp.get("delay_minutes", 0), 0, 0),
+                "media": media,
+                "message_prefix": str(stp.get("message_prefix") or "").strip()[:120],
+            })
+        if not clean_steps:
+            clean_steps = [{"delay_minutes": 0, "media": ["telegram"], "message_prefix": ""}]
+        clean_actions.append({
+            "name": str(a.get("name") or "Action").strip()[:80] or "Action",
+            "enabled": bool(a.get("enabled", True)),
+            "kinds": kinds,
+            "steps": clean_steps,
+        })
+    cfg["notification_actions"] = clean_actions
+
     cfg["check_interval"] = _as_int(cfg.get("check_interval", 10), 10, 2)
     cfg["fail_threshold"] = _as_int(cfg.get("fail_threshold", 3), 3, 1)
     cfg["workers"] = _as_int(cfg.get("workers", 100), 100, 1)

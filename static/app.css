@@ -491,6 +491,11 @@ button.card{text-align:start}
 body.hide-w-cards #summary-cards, body.hide-w-problems #problems-panel,
 body.hide-w-summary #summary, body.hide-w-talkers #talkers,
 body.hide-w-talkers #talkers-title{display:none !important}
+body.hide-w-hero #hero{display:none !important}
+body.hide-w-svcq #svcq-card{display:none !important}
+body.hide-w-events #widget-events{display:none !important}
+.widget-row.dragging{opacity:.5}
+.widget-row:focus{outline:2px solid var(--accent,#3aaed8);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 /* UI/UX improvements (dashboard) */
