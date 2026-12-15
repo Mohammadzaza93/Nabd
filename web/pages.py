@@ -812,6 +812,25 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
         <label>تبريد التنبيه (دقيقة)<input id="s-snmp-cooldown" type="number" min="0" max="1440"></label>
       </div>
       <div class="hint" id="s-snmp-hint"></div>
+
+      <details style="margin-top:8px">
+        <summary>????? ????? ??? ??? ?????? (???????)</summary>
+        <div class="hint">?????? ???????? ??? ??????? ???? ?? ???? ???? ????. ???? ?????? ?????? ?????? ??????.</div>
+        <div class="grid2" style="margin-top:8px">
+          <label>????? CPU%<input id="tpl-server-cpu" type="number" min="1" max="100"></label>
+          <label>????? RAM%<input id="tpl-server-mem" type="number" min="1" max="100"></label>
+          <label>????? CPU%<input id="tpl-switch-cpu" type="number" min="1" max="100"></label>
+          <label>????? RAM%<input id="tpl-switch-mem" type="number" min="1" max="100"></label>
+          <label>????? CPU%<input id="tpl-router-cpu" type="number" min="1" max="100"></label>
+          <label>????? RAM%<input id="tpl-router-mem" type="number" min="1" max="100"></label>
+          <label>AP CPU%<input id="tpl-ap-cpu" type="number" min="1" max="100"></label>
+          <label>AP RAM%<input id="tpl-ap-mem" type="number" min="1" max="100"></label>
+        </div>
+        <div class="grid2" style="margin-top:6px">
+          <label>????? RTT (ms)<input id="tpl-server-rtt" type="number" min="1" max="600000"></label>
+          <label>????? SFP min (dBm)<input id="tpl-server-sfp" type="number" min="-60" max="10" step="0.5"></label>
+        </div>
+      </details>
       <div class="modal-actions">
         <input id="s-snmp-test-ip" placeholder="عنوان IP لاختبار سريع (اختياري)" style="max-width:260px" autocomplete="off">
         <button type="button" class="btn" id="snmp-test">اختبار SNMP</button>

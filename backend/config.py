@@ -161,6 +161,27 @@ def _normalize_config(cfg):
     snmp["mem_warn"] = _as_int(snmp.get("mem_warn", 85), 85, 1)
     snmp["rtt_warn"] = _as_range(snmp.get("rtt_warn", 200.0), 200.0, 1, 600000)
     snmp["sfp_rx_min"] = _as_range(snmp.get("sfp_rx_min", -20.0), -20.0, -60, 10)
+    tpl_defaults = {
+        "server": {"cpu_warn": 85, "mem_warn": 85, "rtt_warn": 200.0, "sfp_rx_min": -20.0},
+        "switch": {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0},
+        "router": {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0},
+        "ap":     {"cpu_warn": 75, "mem_warn": 75, "rtt_warn": 50.0,  "sfp_rx_min": -20.0},
+    }
+    raw_tpl = snmp.get("threshold_templates") or {}
+    if not isinstance(raw_tpl, dict):
+        raw_tpl = {}
+    clean_tpl = {}
+    for kind, defs in tpl_defaults.items():
+        row = raw_tpl.get(kind) or {}
+        if not isinstance(row, dict):
+            row = {}
+        clean_tpl[kind] = {
+            "cpu_warn": min(100, _as_int(row.get("cpu_warn", defs["cpu_warn"]), defs["cpu_warn"], 1)),
+            "mem_warn": min(100, _as_int(row.get("mem_warn", defs["mem_warn"]), defs["mem_warn"], 1)),
+            "rtt_warn": _as_range(row.get("rtt_warn", defs["rtt_warn"]), defs["rtt_warn"], 1, 600000),
+            "sfp_rx_min": _as_range(row.get("sfp_rx_min", defs["sfp_rx_min"]), defs["sfp_rx_min"], -60, 10),
+        }
+    snmp["threshold_templates"] = clean_tpl
     snmp["history_points"] = _as_int(snmp.get("history_points", 120), 120, 10)
     snmp["alert_cooldown_minutes"] = _as_int(
         snmp.get("alert_cooldown_minutes", 30), 30, 0)

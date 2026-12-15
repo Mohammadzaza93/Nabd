@@ -192,13 +192,14 @@ def _init_state():
     PROBE_TCP = "tcp"
     PROBE_DNS = "dns"
 
-    # Default thresholds per device type
+    # Default thresholds per device type (can be overridden via config snmp.threshold_templates)
+    _snmp_tpl = (CFG.get("snmp") or {}).get("threshold_templates") or {}
     THRESHOLDS_DEFAULTS = {
-        "server": {"cpu_warn": 85, "mem_warn": 85, "rtt_warn": 200.0, "sfp_rx_min": -20.0},
-        "switch": {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0},
-        "ap": {"cpu_warn": 75, "mem_warn": 75, "rtt_warn": 50.0, "sfp_rx_min": -20.0},
-        "router": {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0},
-        "default": {"cpu_warn": 85, "mem_warn": 85, "rtt_warn": 200.0, "sfp_rx_min": -20.0},
+        "server": dict(_snmp_tpl.get("server") or {"cpu_warn": 85, "mem_warn": 85, "rtt_warn": 200.0, "sfp_rx_min": -20.0}),
+        "switch": dict(_snmp_tpl.get("switch") or {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0}),
+        "ap": dict(_snmp_tpl.get("ap") or {"cpu_warn": 75, "mem_warn": 75, "rtt_warn": 50.0, "sfp_rx_min": -20.0}),
+        "router": dict(_snmp_tpl.get("router") or {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0}),
+        "default": {"cpu_warn": (CFG.get("snmp") or {}).get("cpu_warn", 85), "mem_warn": (CFG.get("snmp") or {}).get("mem_warn", 85), "rtt_warn": (CFG.get("snmp") or {}).get("rtt_warn", 200.0), "sfp_rx_min": (CFG.get("snmp") or {}).get("sfp_rx_min", -20.0)},
     }
 
     DASH = CFG.get("dashboard") or {}
@@ -436,7 +437,7 @@ def apply_runtime_config(cfg):
     global DASH_PW, VIEWER_PW, OPERATOR_PW, MFA_SECRET, BASIC_AUTH_ENABLED, DASH_HOST, DASH_PORT, LIVE_SECONDS, DISC, SCAN, _DR, DISC_ON, NOTIF
     global AUTH_MAX_FAILS, AUTH_BLOCK_SECONDS
     global SNMP, SNMP_ON, EMAIL, METRICS, METRICS_ON, METRICS_STEP, METRICS_KEEP_DAYS
-    global METRICS_ROLLUP_ON, METRICS_ROLLUP_KEEP_DAYS, RETENTION, WEBHOOK
+    global METRICS_ROLLUP_ON, METRICS_ROLLUP_KEEP_DAYS, RETENTION, WEBHOOK, THRESHOLDS_DEFAULTS
     cfg = _normalize_config(cfg)
     bk = cfg["database"]["backup"]
     DBM.backup_cfg.update({k: bk[k] for k in
@@ -516,6 +517,19 @@ def apply_runtime_config(cfg):
                                 enabled=METRICS_ROLLUP_ON)
     NOTIF.clear()
     NOTIF.update(cfg["notifications"])
+    # threshold templates (type-based) -> runtime SNMP defaults
+    try:
+        _tpl = ((cfg.get('snmp') or {}).get('threshold_templates') or {})
+        THRESHOLDS_DEFAULTS.clear()
+        THRESHOLDS_DEFAULTS.update({
+            "server": dict(_tpl.get("server") or {"cpu_warn": 85, "mem_warn": 85, "rtt_warn": 200.0, "sfp_rx_min": -20.0}),
+            "switch": dict(_tpl.get("switch") or {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0}),
+            "ap":     dict(_tpl.get("ap") or {"cpu_warn": 75, "mem_warn": 75, "rtt_warn": 50.0, "sfp_rx_min": -20.0}),
+            "router": dict(_tpl.get("router") or {"cpu_warn": 80, "mem_warn": 80, "rtt_warn": 100.0, "sfp_rx_min": -20.0}),
+            "default": {"cpu_warn": (cfg.get("snmp") or {}).get("cpu_warn", 85), "mem_warn": (cfg.get("snmp") or {}).get("mem_warn", 85), "rtt_warn": (cfg.get("snmp") or {}).get("rtt_warn", 200.0), "sfp_rx_min": (cfg.get("snmp") or {}).get("sfp_rx_min", -20.0)},
+        })
+    except Exception:
+        pass
     with CFG_LOCK:
         CFG.clear()
         CFG.update(cfg)
@@ -523,6 +537,10 @@ def apply_runtime_config(cfg):
         RUNTIME.cfg = CFG
         RUNTIME.notif = NOTIF
         _sync_runtime_scalars()
+    try:
+        _configure_snmp_service()
+    except Exception:
+        pass
 
 
 def config_for_save():

@@ -1476,6 +1476,18 @@ async function openSettings(){
     $("s-snmp-sfp").value = sn.sfp_rx_min ?? -20;
     $("s-snmp-history").value = sn.history_points ?? 120;
     $("s-snmp-cooldown").value = sn.alert_cooldown_minutes ?? 30;
+    const tpl = sn.threshold_templates || {};
+    const tget = (k, f, d) => (tpl[k] && tpl[k][f] != null ? tpl[k][f] : d);
+    if ($("tpl-server-cpu")) $("tpl-server-cpu").value = tget("server","cpu_warn",85);
+    if ($("tpl-server-mem")) $("tpl-server-mem").value = tget("server","mem_warn",85);
+    if ($("tpl-switch-cpu")) $("tpl-switch-cpu").value = tget("switch","cpu_warn",80);
+    if ($("tpl-switch-mem")) $("tpl-switch-mem").value = tget("switch","mem_warn",80);
+    if ($("tpl-router-cpu")) $("tpl-router-cpu").value = tget("router","cpu_warn",80);
+    if ($("tpl-router-mem")) $("tpl-router-mem").value = tget("router","mem_warn",80);
+    if ($("tpl-ap-cpu")) $("tpl-ap-cpu").value = tget("ap","cpu_warn",75);
+    if ($("tpl-ap-mem")) $("tpl-ap-mem").value = tget("ap","mem_warn",75);
+    if ($("tpl-server-rtt")) $("tpl-server-rtt").value = tget("server","rtt_warn",200);
+    if ($("tpl-server-sfp")) $("tpl-server-sfp").value = tget("server","sfp_rx_min",-20);
     const poll = sn.poll || {};
     $("s-snmp-hint").textContent = poll.running
       ? ("جارٍ الاستعلام الآن… " + (poll.done || 0) + "/" + (poll.total || 0))
@@ -1575,7 +1587,13 @@ async function saveSettings(ev){
       rtt_warn: Number($("s-snmp-rtt").value) || 200,
       sfp_rx_min: Number($("s-snmp-sfp").value || -20),
       history_points: Number($("s-snmp-history").value) || 120,
-      alert_cooldown_minutes: Number($("s-snmp-cooldown").value) || 0
+      alert_cooldown_minutes: Number($("s-snmp-cooldown").value) || 0,
+      threshold_templates: {
+        server: { cpu_warn: Number($("tpl-server-cpu")?.value)||85, mem_warn: Number($("tpl-server-mem")?.value)||85, rtt_warn: Number($("tpl-server-rtt")?.value)||200, sfp_rx_min: Number($("tpl-server-sfp")?.value || -20) },
+        switch: { cpu_warn: Number($("tpl-switch-cpu")?.value)||80, mem_warn: Number($("tpl-switch-mem")?.value)||80 },
+        router: { cpu_warn: Number($("tpl-router-cpu")?.value)||80, mem_warn: Number($("tpl-router-mem")?.value)||80 },
+        ap:     { cpu_warn: Number($("tpl-ap-cpu")?.value)||75, mem_warn: Number($("tpl-ap-mem")?.value)||75 }
+      }
     },
     metrics: {
       enabled: $("m-enabled").checked,

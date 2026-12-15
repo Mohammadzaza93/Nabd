@@ -89,6 +89,7 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
                     "mem_warn": cfg["snmp"]["mem_warn"],
                     "rtt_warn": cfg["snmp"]["rtt_warn"],
                     "sfp_rx_min": cfg["snmp"]["sfp_rx_min"],
+                    "threshold_templates": cfg["snmp"].get("threshold_templates") or {},
                     "history_points": cfg["snmp"]["history_points"],
                     "alert_cooldown_minutes": cfg["snmp"]["alert_cooldown_minutes"],
                     "poll": dict(RUNTIME.snmp_poll_state),
@@ -292,6 +293,27 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
                                        sn["rtt_warn"], 1, 600000)
         if "sfp_rx_min" in snmp_in:
             sn["sfp_rx_min"] = _as_range(snmp_in.get("sfp_rx_min", sn["sfp_rx_min"]), sn["sfp_rx_min"], -60, 10)
+        tpl_in = snmp_in.get("threshold_templates")
+        if isinstance(tpl_in, dict):
+            cur_tpl = sn.get("threshold_templates") or {}
+            if not isinstance(cur_tpl, dict):
+                cur_tpl = {}
+            allowed = ("server", "switch", "router", "ap")
+            for kind in allowed:
+                row = tpl_in.get(kind)
+                if not isinstance(row, dict):
+                    continue
+                base = cur_tpl.get(kind) or {}
+                if not isinstance(base, dict):
+                    base = {}
+                merged = {
+                    "cpu_warn": min(100, _as_int(row.get("cpu_warn", base.get("cpu_warn", 85)), base.get("cpu_warn", 85), 1)) if "cpu_warn" in row else base.get("cpu_warn"),
+                    "mem_warn": min(100, _as_int(row.get("mem_warn", base.get("mem_warn", 85)), base.get("mem_warn", 85), 1)) if "mem_warn" in row else base.get("mem_warn"),
+                    "rtt_warn": _as_range(row.get("rtt_warn", base.get("rtt_warn", 200.0)), base.get("rtt_warn", 200.0), 1, 600000) if "rtt_warn" in row else base.get("rtt_warn"),
+                    "sfp_rx_min": _as_range(row.get("sfp_rx_min", base.get("sfp_rx_min", -20.0)), base.get("sfp_rx_min", -20.0), -60, 10) if "sfp_rx_min" in row else base.get("sfp_rx_min"),
+                }
+                cur_tpl[kind] = merged
+            sn["threshold_templates"] = cur_tpl
         if "history_points" in snmp_in:
             sn["history_points"] = min(1440, _as_int(
                 snmp_in.get("history_points", sn["history_points"]), sn["history_points"], 10))
