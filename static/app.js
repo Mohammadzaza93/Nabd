@@ -3066,7 +3066,7 @@ function renderServiceQuality(){
     const row = mk("div","alert " + (bad?"critical":(warn?"warning":"info")));
     row.appendChild(mk("span","sev " + (bad?"critical":(warn?"warning":"info")), bad?"\u062d\u0631\u062c":(warn?"\u062a\u062d\u0630\u064a\u0631":"OK")));
     const body = mk("div","msg");
-    const kindLabel = {http:" (HTTP)", ping:" (Ping)", dns:" (DNS)", rtsp:" (RTSP)", tcp:" (TCP)", smtp:" (SMTP)", web_keyword:" (Web Keyword)", api:" (API)", redis:" (Redis)", postgres:" (PostgreSQL)", mysql:" (MySQL)"}[it.kind] || " (" + (it.kind||"?") + ")";
+    const kindLabel = {http:" (HTTP)", ping:" (Ping)", dns:" (DNS)", rtsp:" (RTSP)", tcp:" (TCP)", smtp:" (SMTP)", web_keyword:" (Web Keyword)", api:" (API)", redis:" (Redis)", postgres:" (PostgreSQL)", mysql:" (MySQL)", vmware:" (VMware)", proxmox:" (Proxmox)", hyperv:" (Hyper-V)", aws:" (AWS)", azure:" (Azure)", custom:" (Cloud/VM)"}[it.kind] || " (" + (it.kind||"?") + ")";
     body.appendChild(mk("b","", (it.target||"?") + kindLabel));
     let meta = (it.host||"");
     if (it.kind === "ping") meta += " \u00b7 \u0627\u0644\u0641\u0642\u062f: " + (it.loss_pct ?? 0) + "% \u00b7 Jitter: " + (it.jitter_ms ?? 0) + "ms \u00b7 RTT: " + (it.latency_ms ?? "?") + "ms";

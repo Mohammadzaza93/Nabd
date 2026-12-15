@@ -3320,6 +3320,100 @@ def check_service_quality(force=False):
             "detail": detail[:300],
         })
 
+    # Virtualization / Cloud monitors (HTTP API probes; Hyper-V local PowerShell probe)
+    vmcfg = (CFG.get('virtualization_monitor') or {}) if isinstance(CFG, dict) else {}
+    if vmcfg.get('enabled'):
+        vm_timeout = _as_range(vmcfg.get('timeout', 8), 8, 2, 30)
+        for t in (vmcfg.get('targets') or []):
+            provider = str((t or {}).get('provider') or 'custom').strip().lower() or 'custom'
+            name = str((t or {}).get('name') or provider).strip() or provider
+            url = str((t or {}).get('url') or '').strip()
+            token = str((t or {}).get('token') or '')
+            expect_status = _as_int((t or {}).get('expect_status', 200), 200, 100)
+            json_key = str((t or {}).get('json_key') or '').strip()
+            ok = False
+            ms = None
+            status = None
+            detail = ''
+            if provider == 'hyperv' and not url:
+                # local Hyper-V probe (Windows only, opt-in via config)
+                t0 = time.time()
+                try:
+                    if os.name != 'nt':
+                        detail = 'Hyper-V probe requires Windows'
+                    else:
+                        ps = shutil.which('powershell') or shutil.which('pwsh')
+                        if not ps:
+                            detail = 'PowerShell not found'
+                        else:
+                            cmd = [ps, '-NoProfile', '-NonInteractive', '-Command',
+                                   'try { $vms = Get-VM -ErrorAction Stop; $o = $vms | Select-Object -First 20 Name,State; $o | ConvertTo-Json -Compress } catch { Write-Output ("__ERR__" + $_.Exception.Message) }']
+                            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=vm_timeout, shell=False)
+                            out = (proc.stdout or '').strip()
+                            err = (proc.stderr or '').strip()
+                            if out.startswith('__ERR__'):
+                                detail = out[7:][:200]
+                            elif proc.returncode == 0:
+                                ok = True
+                                detail = ('Hyper-V OK' + (': ' + out[:160] if out and out != 'null' else ''))
+                            else:
+                                detail = (err or out or f'exit {proc.returncode}')[:200]
+                except Exception as e:
+                    detail = str(e)[:200]
+                ms = round((time.time() - t0) * 1000, 1)
+            elif url:
+                t0 = time.time()
+                try:
+                    headers = {"User-Agent": "Nabd-Monitor/2.7"}
+                    if token:
+                        headers["Authorization"] = "Bearer " + token
+                    r = requests.get(url, timeout=vm_timeout, allow_redirects=True, headers=headers, stream=True)
+                    status = int(getattr(r, 'status_code', 0) or 0)
+                    raw = b''
+                    try:
+                        for chunk in r.iter_content(chunk_size=8192):
+                            if not chunk: continue
+                            raw += chunk
+                            if len(raw) >= 65536:
+                                raw = raw[:65536]
+                                break
+                    finally:
+                        try: r.close()
+                        except Exception: pass
+                    body = raw.decode(getattr(r,'encoding',None) or 'utf-8', errors='replace')
+                    ok = (status == expect_status)
+                    detail = f"HTTP {status}"
+                    if ok and json_key:
+                        found_key = False
+                        try:
+                            obj = json.loads(body or '{}')
+                            cur = obj
+                            found_key = True
+                            for part in [p for p in json_key.split('.') if p.strip()]:
+                                if isinstance(cur, dict) and part in cur:
+                                    cur = cur[part]
+                                elif isinstance(cur, list) and part.isdigit() and int(part) < len(cur):
+                                    cur = cur[int(part)]
+                                else:
+                                    found_key = False
+                                    break
+                        except Exception:
+                            found_key = False
+                        ok = ok and found_key
+                        detail += f"; json:{json_key} {'ok' if found_key else 'missing'}"
+                except Exception as e:
+                    detail = str(e)[:200]
+                ms = round((time.time() - t0) * 1000, 1)
+            else:
+                detail = 'missing url'
+                ms = 0.0
+            items.append({
+                "ts": now, "target": name, "host": url or provider, "kind": provider,
+                "ok": ok, "latency_ms": ms, "loss_pct": 0.0 if ok else 100.0,
+                "jitter_ms": None, "status_code": status, "status": "ok" if ok else "down",
+                "detail": detail[:300],
+            })
+
     # store history + latest
     SERVICE_QUALITY_STATE["items"] = items
     for it in items:

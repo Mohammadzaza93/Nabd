@@ -446,6 +446,35 @@ def _normalize_config(cfg):
     em["targets"] = clean[:50]
     em["timeout"] = _as_int(em.get("timeout", 10), 10, 2)
 
+    vm = cfg.get("virtualization_monitor") or {}
+    cfg["virtualization_monitor"] = vm
+    vm["enabled"] = bool(vm.get("enabled", False))
+    vm["interval_seconds"] = _as_int(vm.get("interval_seconds", 120), 120, 30)
+    vm["timeout"] = _as_int(vm.get("timeout", 8), 8, 2)
+    vm_targets = vm.get("targets") or []
+    clean_vm = []
+    for t in vm_targets:
+        if isinstance(t, str):
+            t = {"name": t, "provider": "custom", "url": t}
+        provider = str((t or {}).get("provider") or "custom").strip().lower()[:30] or "custom"
+        if provider not in ("vmware", "proxmox", "hyperv", "aws", "azure", "custom"):
+            provider = "custom"
+        name = str((t or {}).get("name") or provider).strip()[:120]
+        url = str((t or {}).get("url") or "").strip()[:500]
+        token = str((t or {}).get("token") or "")
+        expect_status = _as_int((t or {}).get("expect_status", 200), 200, 100)
+        json_key = str((t or {}).get("json_key") or "").strip()[:120]
+        if name and (url or provider == "hyperv"):
+            clean_vm.append({
+                "name": name,
+                "provider": provider,
+                "url": url,
+                "token": token,
+                "expect_status": expect_status,
+                "json_key": json_key,
+            })
+    vm["targets"] = clean_vm[:30]
+
     sshm = cfg.get("ssh_monitor") or {}
     cfg["ssh_monitor"] = sshm
     sshm["enabled"] = bool(sshm.get("enabled", False))
