@@ -171,11 +171,20 @@ def normalize_device(data, *, valid_ip, parse_sensors):
                 mac = ':'.join(bare[i:i+2] for i in range(0,12,2))
             else:
                 raise ValueError("عنوان MAC غير صالح")
+    site = str(data.get("site") or "").strip()[:80]
+    location = str(data.get("location") or "").strip()[:120]
+    gps = str(data.get("gps") or "").strip()[:64]
+    provider = str(data.get("provider") or "").strip()[:80]
+    model = str(data.get("model") or "").strip()[:80]
+    peer = str(data.get("peer") or "").strip()[:80]
+    band = str(data.get("band") or "").strip()[:40]
 
     return {"name": name, "ip": ip, "kind": kind, "parent": parent, "group": group,
             "parent_port": parent_port,
             "agent": agent,
             "mac": mac,
+            "site": site, "location": location, "gps": gps,
+            "provider": provider, "model": model, "peer": peer, "band": band,
             "snmp": snmp_mode, "snmp_community": community, "profile": profile,
             "cpu_warn": threshold("cpu_warn", "حد CPU", 1, 100),
             "mem_warn": threshold("mem_warn", "حد الذاكرة", 1, 100),

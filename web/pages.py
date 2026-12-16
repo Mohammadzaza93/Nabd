@@ -812,6 +812,19 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <label>الوكيل/الفرع (Agent) — اختياري لمراقبة الفروع البعيدة<input id="f-agent" maxlength="64" autocomplete="off" placeholder="مثال: branch-1"></label>
     <label>عنوان MAC (مطلوب لـ Wake-on-LAN / التعريف)<input id="f-mac" maxlength="32" autocomplete="off" placeholder="AA:BB:CC:DD:EE:FF"></label>
     <div id="f-community-clear-row" hidden><div class="checks"><label><input id="f-community-clear" type="checkbox"> حذف المجتمع الخاص واستخدام العام</label></div></div>
+    <details id="f-linkmeta-box">
+      <summary>موقع/معلومات الرابط (Tower/Dish/Starlink - اختياري)</summary>
+      <div class="grid2">
+        <label>الموقع/البرج<input id="f-site" maxlength="80" autocomplete="off" placeholder="مثال: برج الشمال"></label>
+        <label>الموقع النصي<input id="f-location" maxlength="120" autocomplete="off" placeholder="مدينة/منطقة"></label>
+        <label>GPS<input id="f-gps" maxlength="64" autocomplete="off" placeholder="lat,lon"></label>
+        <label>المزوّد<input id="f-provider" maxlength="80" autocomplete="off" placeholder="Starlink / MikroTik / UBNT"></label>
+        <label>الموديل<input id="f-model" maxlength="80" autocomplete="off" placeholder="Dish / Radio model"></label>
+        <label>الطرف المقابل (Peer)<input id="f-peer" maxlength="80" autocomplete="off" placeholder="اسم/عنوان الطرف الآخر"></label>
+        <label>التردد/النطاق<input id="f-band" maxlength="40" autocomplete="off" placeholder="5GHz / Ku / ..."></label>
+      </div>
+      <div class="hint">حقول اختيارية تساعد في إدارة الأبراج والروابط وStarlink.</div>
+    </details>
     <details id="f-limits-box">
       <summary>عتبات التنبيه لهذا الجهاز (اختياري)</summary>
       <div class="grid2">

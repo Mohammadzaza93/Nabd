@@ -1270,6 +1270,13 @@ def make_dev(row):
         "parent_port": (row.get("parent_port") or "").strip(),
         "agent": (row.get("agent") or "").strip(),
         "mac": (row.get("mac") or "").strip().lower(),
+        "site": (row.get("site") or "").strip(),
+        "location": (row.get("location") or "").strip(),
+        "gps": (row.get("gps") or "").strip(),
+        "provider": (row.get("provider") or "").strip(),
+        "model": (row.get("model") or "").strip(),
+        "peer": (row.get("peer") or "").strip(),
+        "band": (row.get("band") or "").strip(),
         "group": (row.get("group") or "عام").strip() or "عام",
         "fails": 0,
         "raw": "unknown",
@@ -1296,7 +1303,8 @@ def load_devices():
 # ---------------------------------------------------------------- تحميل/حفظ الأجهزة
 CSV_FIELDS = ("name", "ip", "kind", "parent", "group", "snmp",
               "snmp_community", "profile", "cpu_warn", "mem_warn",
-              "rtt_warn", "sfp_rx_min", "sensors", "parent_port", "agent", "mac")
+              "rtt_warn", "sfp_rx_min", "sensors", "parent_port", "agent", "mac",
+              "site", "location", "gps", "provider", "model", "peer", "band")
 CSV_LOCK = threading.RLock()
 
 

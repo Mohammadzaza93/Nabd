@@ -1266,6 +1266,13 @@ function openForm(dev){
   $("f-parent-port").value = dev ? (dev.parent_port || "") : "";
   if ($("f-agent")) $("f-agent").value = dev ? (dev.agent || "") : "";
   if ($("f-mac")) $("f-mac").value = dev ? (dev.mac || "") : "";
+  if ($("f-site")) $("f-site").value = dev ? (dev.site || "") : "";
+  if ($("f-location")) $("f-location").value = dev ? (dev.location || "") : "";
+  if ($("f-gps")) $("f-gps").value = dev ? (dev.gps || "") : "";
+  if ($("f-provider")) $("f-provider").value = dev ? (dev.provider || "") : "";
+  if ($("f-model")) $("f-model").value = dev ? (dev.model || "") : "";
+  if ($("f-peer")) $("f-peer").value = dev ? (dev.peer || "") : "";
+  if ($("f-band")) $("f-band").value = dev ? (dev.band || "") : "";
   $("f-snmp").value = dev ? (dev.snmp || "auto") : "auto";
   $("f-profile").value = dev ? (dev.profile || "auto") : "auto";
   $("f-community").value = "";
@@ -1300,6 +1307,13 @@ async function saveDevice(ev){
     parent_port: $("f-parent-port").value.trim(),
     agent: $("f-agent") ? $("f-agent").value.trim() : "",
     mac: $("f-mac") ? $("f-mac").value.trim() : "",
+    site: $("f-site") ? $("f-site").value.trim() : "",
+    location: $("f-location") ? $("f-location").value.trim() : "",
+    gps: $("f-gps") ? $("f-gps").value.trim() : "",
+    provider: $("f-provider") ? $("f-provider").value.trim() : "",
+    model: $("f-model") ? $("f-model").value.trim() : "",
+    peer: $("f-peer") ? $("f-peer").value.trim() : "",
+    band: $("f-band") ? $("f-band").value.trim() : "",
     snmp: $("f-snmp").value,
     profile: $("f-profile").value,
     snmp_community: $("f-community").value.trim(),
@@ -5201,8 +5215,9 @@ function renderMap(){
     if (!d || !d.parent) continue;
     const pp = L.pos[d.parent], p = L.pos[n];
     if (!pp || !p) continue;
-    const base = MAP_COLORS[d.eff] || "var(--off)";
-    const bad = d.eff === "down" || d.eff === "unreachable";
+    const highLatency = (typeof d.rtt === 'number' && d.rtt >= 200);
+    const base = (d.eff === 'up' && highLatency) ? 'var(--warn)' : (MAP_COLORS[d.eff] || "var(--off)");
+    const bad = d.eff === "down" || d.eff === "unreachable" || highLatency;
     const x1 = pp.x + L.nodeW / 2, y1 = pp.y, x2 = p.x - L.nodeW / 2, y2 = p.y;
     const mx = (x1 + x2) / 2;
     const linkAttrs = {
