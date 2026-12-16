@@ -231,6 +231,14 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 
   <div id="problems-panel" class="problems-panel widget-block" data-widget="problems" hidden></div>
 
+  <div class="card widget-block" id="links-card" data-widget="links" style="margin-top:14px">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+      <h3 style="margin:0">روابط الأبراج / Starlink</h3>
+      <span class="hint" id="links-summary"></span>
+    </div>
+    <div id="links-list" class="alerts" style="margin-top:10px"></div>
+  </div>
+
   <div class="card widget-block" id="top-hosts-card" data-widget="tophosts" style="margin-top:14px">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
       <h3 style="margin:0">Top Hosts / Problems</h3>
@@ -292,6 +300,11 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <option value="ups">UPS</option>
       <option value="internet">إنترنت</option>
       <option value="isp">مزود/إنترنت</option>
+      <option value="tower">برج</option>
+      <option value="dish">صحن/رابط لاسلكي (PTP)</option>
+      <option value="sector">قطاع/AP</option>
+      <option value="starlink">Starlink</option>
+      <option value="links">أبراج وروابط (Tower/Dish/Starlink)</option>
       <option value="device">جهاز</option>
     </select>
     <select id="filter" aria-label="الحالة">
@@ -1179,6 +1192,20 @@ mysql_targets:
   - name: "MySQL"
     host: "127.0.0.1"
     port: 3306</pre></div>
+      <div class="card"><h4>Starlink / Gateway (Ping+HTTP)</h4><pre class="mono" style="white-space:pre-wrap;font-size:12px"># Starlink gateway (مثال محلي)
+ping_targets:
+  - name: "Starlink Gateway"
+    host: "192.168.100.1"
+http_targets:
+  - name: "Internet HTTP"
+    url: "https://1.1.1.1"</pre></div>
+      <div class="card"><h4>رابط برج/PTP (TCP/HTTP)</h4><pre class="mono" style="white-space:pre-wrap;font-size:12px">tcp_targets:
+  - name: "Tower Radio"
+    host: "10.0.0.10"
+    port: 443
+http_targets:
+  - name: "Radio Web"
+    url: "http://10.0.0.10"</pre></div>
     </div>
     <div class="modal-actions">
       <button type="button" class="btn ghost" id="svcq-copy-templates">نسخ كل القوالب</button>

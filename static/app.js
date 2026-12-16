@@ -272,6 +272,36 @@ function _topHostAlertCount(name){
   for (const a of items){ if ((a.name||a.device||a.host) === name) n++; }
   return n;
 }
+
+function renderLinks(j){
+  const box = $("links-list"); if (!box) return;
+  const devs = ((j && j.devices) || []).filter(d => ["tower","dish","ptp","sector","starlink","ap","wifi","ubiquiti","ubnt","wireless"].includes(String(d.kind||"").toLowerCase()));
+  const sum = $("links-summary");
+  if (sum) {
+    const down = devs.filter(d=>d.eff==="down"||d.eff==="unreachable").length;
+    sum.textContent = devs.length ? (`${devs.length} ???? ? ?????: ${down}`) : "?? ???? ????? ?????/Starlink ???";
+  }
+  box.replaceChildren();
+  if (!devs.length){
+    box.appendChild(mk("div","hint","??? ????? ???? Tower/Dish/Sector/Starlink (?? AP/WiFi) ????? ???."));
+    return;
+  }
+  devs.sort((a,b)=> ( (a.eff==="down"?2:a.eff==="unreachable"?1:0) - (b.eff==="down"?2:b.eff==="unreachable"?1:0) ) * -1 || (Number(b.rtt||0)-Number(a.rtt||0)) || String(a.name||'').localeCompare(String(b.name||''),'ar'));
+  devs.slice(0,12).forEach(d=>{
+    const bad = d.eff==="down"||d.eff==="unreachable";
+    const warn = (typeof d.rtt==='number' && d.rtt>=200);
+    const row = mk('div','alert ' + (bad?'critical':warn?'warning':'info'));
+    row.style.cursor='pointer';
+    row.addEventListener('click', ()=>openDetail(d.name));
+    row.appendChild(mk('span','sev ' + (bad?'critical':warn?'warning':'info'), bad?'Down':warn?'Latency':'OK'));
+    const b = mk('div','msg');
+    const k = ({tower:'???',dish:'???/PTP',ptp:'PTP',sector:'????',starlink:'Starlink',ap:'AP',wifi:'WiFi',ubiquiti:'UBNT',ubnt:'UBNT',wireless:'Wireless'}[(String(d.kind||'').toLowerCase())] || d.kind || 'Link');
+    b.appendChild(mk('b','', (d.name||'?') + ' ? ' + k));
+    const meta = [d.ip||'', d.group?('group='+d.group):'', (typeof d.rtt==='number'?('RTT='+Math.round(d.rtt)+'ms'):''), d.parent?('parent='+d.parent):''].filter(Boolean).join(' ? ');
+    b.appendChild(mk('div','meta', meta || '-'));
+    row.appendChild(b); box.appendChild(row);
+  });
+}
 function renderTopHosts(j){
   const body = $("top-hosts-body");
   if (!body) return;
@@ -458,9 +488,10 @@ function renderTable(j){
     if (state.kindFilter){
       const k = (d.kind || "device").toLowerCase();
       const fk = state.kindFilter;
-      const ok = fk === "ap" ? ["ap","wifi","ubiquiti","ubnt","wireless"].includes(k)
+      const ok = fk === "ap" ? ["ap","wifi","ubiquiti","ubnt","wireless","sector"].includes(k)
         : fk === "router" ? ["router","mikrotik","routeros"].includes(k)
         : fk === "switch" ? ["switch","sfp"].includes(k)
+        : fk === "links" ? ["tower","dish","ptp","sector","starlink","ap","wifi","ubiquiti","ubnt","wireless"].includes(k)
         : k === fk;
       if (!ok) return false;
     }
@@ -648,6 +679,7 @@ function render(){
   renderFilterMeta();
   renderQuickFilters();
   renderProblems(j);
+  renderLinks(j);
   renderTopHosts(j);
   renderTable(j);
   renderEvents(j);
@@ -934,11 +966,12 @@ $("tb").addEventListener("click", (e) => {
 });
 
 const KIND_OPTIONS = [
-  ["device", "جهاز عام"], ["router", "راوتر"], ["switch", "سويتش"],
-  ["ap", "نقطة وصول"], ["wifi", "واي فاي"], ["server", "سيرفر"],
-  ["camera", "كاميرا"], ["nvr", "NVR"], ["dvr", "DVR"],
-  ["printer", "طابعة"], ["pc", "كمبيوتر"], ["ups", "UPS"],
-  ["internet", "إنترنت"], ["isp", "مزود الخدمة"], ["mikrotik", "MikroTik"]
+  ["device", "???? ???"], ["router", "?????"], ["switch", "?????"],
+  ["ap", "???? ????"], ["wifi", "??? ???"], ["server", "?????"],
+  ["camera", "??????"], ["nvr", "NVR"], ["dvr", "DVR"],
+  ["printer", "?????"], ["pc", "???????"], ["ups", "UPS"],
+  ["internet", "??????"], ["tower", "???"], ["dish", "???/???? ?????? (PTP)"],
+  ["sector", "????/AP"], ["starlink", "Starlink"]
 ];
 const GROUP_OPTIONS = ["عام", "السيرفرات", "الكاميرات", "السويتشات", "الراوتر",
   "الطابعات", "الواي فاي", "أجهزة", "مكتشف"];
