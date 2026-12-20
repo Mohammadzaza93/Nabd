@@ -841,8 +841,15 @@ def _report_html(range_key="24h"):
     branding = (CFG.get("reports") or {}) if isinstance(CFG, dict) else {}
     org_name = str(branding.get("org_name") or "نبض").strip() or "نبض"
     logo_url = str(branding.get("logo_url") or "").strip()
+    if logo_url and not (logo_url.startswith(("http://", "https://", "/"))):
+        logo_url = ""
     def esc(v):
-        return str(v if v is not None else "—").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        return (str(v if v is not None else "—")
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace('"', "&quot;")
+                .replace("'", "&#39;"))
     def pct(v): return "—" if v is None else f"{v}%"
     def sec(v): return "—" if v in (None, "") else fmt_dur(float(v))
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -2572,7 +2579,7 @@ def agent_make_config(data, host_url=''):
     token = str((data or {}).get('token') or '').strip() or secrets.token_urlsafe(24)
     server = str((data or {}).get('server') or host_url or '').strip().rstrip('/')
     config = {
-        'server': server or 'http://YOUR-NABD-SERVER:5000',
+        'server': server or 'http://YOUR-NABD-SERVER:8080',
         'token': token,
         'agent': name,
         'interval': int((data or {}).get('interval') or 30),

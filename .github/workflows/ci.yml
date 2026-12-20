@@ -58,8 +58,11 @@ jobs:
 
       - name: Syntax check
         run: |
-          python -m py_compile nabd.py snmp.py db.py discover.py docker_entrypoint.py
-          python -m py_compile collector/*.py collector/probes/*.py backend/*.py backend/*/*.py frontend/*.py frontend/*/*.py
+          python -m py_compile nabd.py snmp.py snmpv3.py db.py discover.py docker_entrypoint.py nabd_agent.py
+          python -m py_compile collector/*.py collector/probes/*.py backend/*.py backend/*/*.py frontend/*.py frontend/*/*.py web/*.py
+
+      - name: Docker build (smoke)
+        run: docker build -t nabd-ci:smoke .
 
       - name: SNMP client test
         run: python tests/test_snmp.py

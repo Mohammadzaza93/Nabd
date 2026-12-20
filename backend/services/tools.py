@@ -676,6 +676,12 @@ def voice_quality_probe(ip, *, count=30, timeout_ms=1000):
             lost = max(0, sent - recv)
         elif ml:
             lost = int(ml.group(1))
+        # Linux summary: "10 packets transmitted, 8 received, 20% packet loss, time 9012ms"
+        ml2 = re.search(r'(\d+)\s+packets?\s+transmitted\s*,\s*(\d+)\s+(?:packets?\s+)?received', out, re.I)
+        if ml2:
+            sent = int(ml2.group(1))
+            recv = int(ml2.group(2))
+            lost = max(0, sent - recv)
     # if we saw replies but no explicit loss lines, infer
     if sent == 0:
         sent = count
@@ -700,6 +706,12 @@ def voice_quality_probe(ip, *, count=30, timeout_ms=1000):
             min_ms = float(mmin.group(1).replace(',', '.'))
         if mmax:
             max_ms = float(mmax.group(1).replace(',', '.'))
+        # Linux: rtt min/avg/max/mdev = 10.1/12.2/14.3/1.1 ms
+        mlinux = re.search(r'=\s*(\d+(?:[\.,]\d+)?)/(\d+(?:[\.,]\d+)?)/(\d+(?:[\.,]\d+)?)/(\d+(?:[\.,]\d+)?)\s*ms', out, re.I)
+        if mlinux:
+            min_ms = float(mlinux.group(1).replace(',', '.'))
+            avg_ms = float(mlinux.group(2).replace(',', '.'))
+            max_ms = float(mlinux.group(3).replace(',', '.'))
         # If still no avg but we have loss summary, keep None
     # jitter: mean absolute difference of consecutive samples (RFC3550-like)
     jitter_ms = None
