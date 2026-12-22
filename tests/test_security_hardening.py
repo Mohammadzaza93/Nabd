@@ -42,6 +42,9 @@ def _login(nabd, password, ip):
     resp = client.post("/api/login", json={"password": password},
                        environ_base={"REMOTE_ADDR": ip})
     assert resp.status_code == 200, resp.get_json()
+    csrf = client.get_cookie(nabd._csrf_cookie())
+    assert csrf and csrf.value
+    client.environ_base["HTTP_X_CSRF_TOKEN"] = csrf.value
     return client
 
 

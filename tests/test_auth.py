@@ -44,6 +44,10 @@ def login(password, ip="10.0.0.1"):
     c = nabd.app.test_client()
     r = c.post("/api/login", json={"password": password},
                environ_base={"REMOTE_ADDR": ip})
+    if r.status_code == 200:
+        csrf = c.get_cookie(nabd._csrf_cookie())
+        assert csrf and csrf.value, "لم يصدر الخادم Cookie CSRF بعد الدخول"
+        c.environ_base["HTTP_X_CSRF_TOKEN"] = csrf.value
     return c, r
 
 
@@ -66,6 +70,7 @@ def check_page_script():
     static_js = ROOT / "static" / "app.js"
     if static_js.exists():
         sources.append(static_js.read_text(encoding="utf-8"))
+        assert "X-CSRF-Token" in sources[-1]
     names = []
     for src in sources:
         names += re.findall(r"^(?:async )?function (\w+)\(", src, re.M)
@@ -78,9 +83,14 @@ def check_roles():
     assert r.status_code == 200 and r.get_json()["role"] == "admin", r.get_json()
     cookie = r.headers["Set-Cookie"]
     assert "HttpOnly" in cookie and "SameSite=Strict" in cookie, cookie
+    csrf = admin.get_cookie(nabd._csrf_cookie())
+    assert csrf and csrf.value, "Cookie CSRF غير موجودة في العميل"
     assert admin.get("/api/status").get_json()["role"] == "admin"
     for path in ADMIN_GETS:
         assert admin.get(path).status_code == 200, path
+    assert admin.post("/api/alerts/ack", json={"key": "csrf-test", "ack": False},
+                      headers={"X-CSRF-Token": "invalid"}).status_code == 403
+    assert admin.post("/api/alerts/ack", json={"key": "csrf-test", "ack": False}).status_code == 200
 
     viewer, r = login(VIEWER)
     assert r.get_json()["role"] == "viewer"

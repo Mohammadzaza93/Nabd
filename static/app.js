@@ -32,7 +32,18 @@ const state = {q:"", group:"", kindFilter:"", filter:"all", sort:"status", pause
 // انتهت الجلسة أو تغيرت كلمة المرور: إلى صفحة الدخول
 const rawFetch = window.fetch.bind(window);
 window.fetch = async (...args) => {
-  const r = await rawFetch(...args);
+  const input = args[0], init = {...(args[1] || {})};
+  const method = String(init.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+  const url = new URL(input instanceof Request ? input.url : input, location.href);
+  if (url.origin === location.origin && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+    if (!headers.has("Authorization")) {
+      const pair = document.cookie.split(";").map(x => x.trim()).find(x => x.startsWith("nabd_csrf_"));
+      if (pair) headers.set("X-CSRF-Token", decodeURIComponent(pair.slice(pair.indexOf("=") + 1)));
+    }
+    init.headers = headers;
+  }
+  const r = await rawFetch(input, init);
   if (r.status === 401) location.replace("/login");
   return r;
 };

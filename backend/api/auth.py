@@ -22,7 +22,7 @@ from web.pages import LOGIN_PAGE
 
 def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
              CFG, CFG_LOCK, _audit_login, _blocked_reply, _record_failure,
-             _session_cookie, _write_guard, totp_verify,
+             _session_cookie, _csrf_cookie, _write_guard, totp_verify,
              apply_runtime_config, save_config_file, migrate_password,
              get_dash_pw, get_viewer_pw, get_operator_pw, get_mfa_secret, log=None):
     """سجّل مسارات المصادقة ويعيد الـ Blueprint."""
@@ -108,6 +108,8 @@ def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
         resp = jsonify({"ok": True, "role": role})
         resp.set_cookie(_session_cookie(), SESSIONS.create(role), max_age=auth.SESSION_SECONDS,
                         httponly=True, samesite="Strict", secure=request.is_secure)
+        resp.set_cookie(_csrf_cookie(), secrets.token_urlsafe(32), max_age=auth.SESSION_SECONDS,
+                        httponly=False, samesite="Strict", secure=request.is_secure, path="/")
         return resp
 
 
@@ -119,6 +121,7 @@ def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
         SESSIONS.drop(request.cookies.get(_session_cookie()))
         resp = jsonify({"ok": True})
         resp.delete_cookie(_session_cookie())
+        resp.delete_cookie(_csrf_cookie(), path="/")
         return resp
 
     @bp.route("/api/mfa/status")

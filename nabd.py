@@ -4103,6 +4103,11 @@ def _session_cookie():
     return f"nabd_session_{DASH_PORT}"
 
 
+def _csrf_cookie():
+    # Cookie منفصلة لكل منفذ، وتبقى قابلة للقراءة من JavaScript لإرسال الترويسة.
+    return f"nabd_csrf_{DASH_PORT}"
+
+
 def _bearer_token():
     """يقرأ رمز API من ترويسة Authorization: Bearer أو X-API-Token."""
     authz = request.headers.get("Authorization", "")
@@ -4234,6 +4239,8 @@ def _auth():
         return None
     ip = request.remote_addr or "-"
     role = SESSIONS.role(request.cookies.get(_session_cookie()))
+    if role:
+        g.via = "session"
     if not role:
         role = token_role(_bearer_token())   # تكاملات API برمز مستقل
         if role:
@@ -4248,6 +4255,7 @@ def _auth():
                 role = auth.role_for(basic.password, DASH_PW, VIEWER_PW, OPERATOR_PW)
                 if not role:
                     return _record_failure(ip) or Response("كلمة المرور خاطئة", 401)
+                g.via = "basic"
                 with AUTH_FAIL_LOCK:
                     AUTH_FAILS.pop(ip, None)
     if not role:
@@ -4303,7 +4311,7 @@ def alert_counts():
 
 
 def _write_guard():
-    if request.method in ("POST", "PUT") and not request.is_json:
+    if request.method in ("POST", "PUT", "PATCH") and not request.is_json:
         return jsonify({"ok": False, "error": "أرسل البيانات بصيغة JSON"}), 415
     origin = request.headers.get("Origin")
     if origin and urlparse(origin).netloc != request.host:
@@ -4312,6 +4320,13 @@ def _write_guard():
     site = request.headers.get("Sec-Fetch-Site")
     if not origin and site and site not in ("same-origin", "none"):
         return jsonify({"ok": False, "error": "طلب غير مسموح"}), 403
+    # CSRF مطلوب فقط لجلسات Cookie؛ Bearer وBasic لا يعتمدان على Cookie المتصفح.
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and getattr(g, "via", "") == "session":
+        expected = request.cookies.get(_csrf_cookie(), "")
+        provided = request.headers.get("X-CSRF-Token", "")
+        if (not expected or not provided or
+                not hmac.compare_digest(str(expected), str(provided))):
+            return jsonify({"ok": False, "error": "رمز CSRF مفقود أو غير صالح"}), 403
     return None
 
 
@@ -4503,7 +4518,8 @@ def _register_nabd_blueprints(app, runtime=None):
         SESSIONS=SESSIONS, MFA_PENDING=MFA_PENDING, CFG=CFG,
         CFG_LOCK=CFG_LOCK, _audit_login=_audit_login,
         _blocked_reply=_blocked_reply, _record_failure=_record_failure,
-        _session_cookie=_session_cookie, _write_guard=_write_guard,
+        _session_cookie=_session_cookie, _csrf_cookie=_csrf_cookie,
+        _write_guard=_write_guard,
         totp_verify=totp_verify, apply_runtime_config=apply_runtime_config,
         save_config_file=save_config_file,
         migrate_password=_migrate_password_hash,
