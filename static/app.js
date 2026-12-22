@@ -2366,32 +2366,32 @@ function renderSnmpPane(){
         const st = {t: up ? "يعمل" : (r.admin === 2 ? "معطّل" : "متوقف"), c: up ? "sig-good" : "sig-bad"};
         const n = (v) => (v == null ? "—" : String(v));
         const nz = (v) => { const x = Number(v||0); return {t: String(x), c: x>0?"sig-bad":""}; };
+        const pps = (v) => (v == null ? "—" : (Number(v).toFixed(2) + " pps"));
         return [
           {t: r.name, title: r.alias || r.descr || ""},
           st,
-          n(r.rx_pauses),
-          nz(r.rx_mac_errors),
-          nz(r.rx_fcs_errors),
-          nz(r.rx_jabbers),
-          nz(r.rx_runts),
-          nz(r.rx_fragments),
-          n(r.rx_overruns),
-          n(r.tx_pauses),
-          n(r.tx_underruns),
-          nz(r.tx_collisions),
-          nz(r.tx_multi_collisions),
-          nz(r.tx_excessive_collisions),
-          nz(r.tx_late_collisions),
-          n(r.tx_deferred),
-          n(r.reset_errors),
+          fmtBps(r.in_bps), fmtBps(r.out_bps),
+          pps(r.in_pps), pps(r.out_pps),
+          fmtBytes(r.in_octets), fmtBytes(r.out_octets),
+          n(r.in_pkts), n(r.out_pkts),
+          n(r.in_ucast_pkts), n(r.out_ucast_pkts),
+          n(r.in_bcast_pkts), n(r.out_bcast_pkts),
+          n(r.in_mcast_pkts), n(r.out_mcast_pkts),
+          n(r.tx_qlen),
+          n(r.rx_pauses), nz(r.rx_mac_errors), nz(r.rx_fcs_errors), nz(r.rx_jabbers), nz(r.rx_runts), nz(r.rx_fragments), n(r.rx_overruns),
+          n(r.tx_pauses), n(r.tx_underruns), nz(r.tx_collisions), nz(r.tx_multi_collisions), nz(r.tx_excessive_collisions), nz(r.tx_late_collisions), n(r.tx_deferred), n(r.reset_errors),
         ];
       });
       pane.appendChild(snmpTable([
         "المنفذ","الحالة",
+        "Rx Rate","Tx Rate","Rx Packet Rate","Tx Packet Rate",
+        "Rx Bytes","Tx Bytes","Rx Total Packets","Tx Total Packets",
+        "Rx Unicasts","Tx Unicasts","Rx Broadcasts","Tx Broadcasts","Rx Multicasts","Tx Multicasts",
+        "Tx Queue",
         "Rx Pauses","Rx MAC Errors","Rx FCS Errors","Rx Jabber","Rx Runts","Rx Fragments","Rx Overruns",
         "Tx Pauses","Tx Underruns","Tx Collisions","Tx Multiple Collisions","Tx Excessive Collisions","Tx Late Collisions","Tx Deferred","Reset Errors"
       ], rows));
-      pane.appendChild(mk("div","hint","ملاحظة: هذه العدادات تُقرأ عبر SNMP (EtherLike/dot3Stats وRMON عند توفرها). حقول غير مدعومة من الجهاز قد تظهر 0 (مثل Overruns/Underruns/Reset Errors على بعض الطرازات)."));
+      pane.appendChild(mk("div","hint","ملاحظة: العدادات تُقرأ عبر SNMP (IF-MIB/IFX-MIB + EtherLike/RMON عند توفرها). بعض السويتشات لا تدعم Unicast/Broadcast/Multicast أو Queue أو بعض عدادات الأخطاء؛ تظهر كـ — أو 0 حسب دعم الجهاز."));
     }
   } else if (tab === "sfp"){
     const items = s.sfp || [];

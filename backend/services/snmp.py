@@ -69,10 +69,15 @@ SYS_OIDS = {
 }
 IF_BASE = "1.3.6.1.2.1.2.2.1"
 IF_COLUMNS = {2: "descr", 3: "type", 5: "speed_bps", 6: "mac", 7: "admin",
-              8: "oper", 10: "in_octets", 13: "in_discards", 14: "in_errors",
-              16: "out_octets", 19: "out_discards", 20: "out_errors"}
+              8: "oper", 10: "in_octets", 11: "in_ucast", 12: "in_nucast",
+              13: "in_discards", 14: "in_errors", 16: "out_octets",
+              17: "out_ucast", 18: "out_nucast", 19: "out_discards", 20: "out_errors",
+              21: "out_qlen"}
 IFX_BASE = "1.3.6.1.2.1.31.1.1.1"
-IFX_COLUMNS = {1: "name", 6: "in_hc", 10: "out_hc", 15: "high_speed", 18: "alias"}
+IFX_COLUMNS = {1: "name", 2: "in_mcast", 3: "in_bcast", 4: "out_mcast", 5: "out_bcast",
+               6: "in_hc", 7: "hc_in_ucast", 8: "hc_in_mcast", 9: "hc_in_bcast",
+               10: "out_hc", 11: "hc_out_ucast", 12: "hc_out_mcast", 13: "hc_out_bcast",
+               15: "high_speed", 18: "alias"}
 # EtherLike-MIB (dot3StatsTable) - indexed by ifIndex
 DOT3_BASE = "1.3.6.1.2.1.10.7.2.1"
 DOT3_COLUMNS = {
@@ -323,16 +328,65 @@ def _read_interfaces(client, rates_prev, now):
         if out_oct is None:
             out_oct = _num(row.get("out_octets"), 0)
         in_oct, out_oct = int(in_oct or 0), int(out_oct or 0)
+
+        # Packet counters (prefer 64-bit HC from ifXTable)
+        in_ucast = _num(xrow.get("hc_in_ucast"))
+        if in_ucast is None:
+            in_ucast = _num(row.get("in_ucast"))
+        out_ucast = _num(xrow.get("hc_out_ucast"))
+        if out_ucast is None:
+            out_ucast = _num(row.get("out_ucast"))
+        in_mcast = _num(xrow.get("hc_in_mcast"))
+        if in_mcast is None:
+            in_mcast = _num(xrow.get("in_mcast"))
+        out_mcast = _num(xrow.get("hc_out_mcast"))
+        if out_mcast is None:
+            out_mcast = _num(xrow.get("out_mcast"))
+        in_bcast = _num(xrow.get("hc_in_bcast"))
+        if in_bcast is None:
+            in_bcast = _num(xrow.get("in_bcast"))
+        out_bcast = _num(xrow.get("hc_out_bcast"))
+        if out_bcast is None:
+            out_bcast = _num(xrow.get("out_bcast"))
+
+        in_ucast_i = int(in_ucast or 0)
+        out_ucast_i = int(out_ucast or 0)
+        in_mcast_i = int(in_mcast or 0) if in_mcast is not None else None
+        out_mcast_i = int(out_mcast or 0) if out_mcast is not None else None
+        in_bcast_i = int(in_bcast or 0) if in_bcast is not None else None
+        out_bcast_i = int(out_bcast or 0) if out_bcast is not None else None
+        in_nucast = _num(row.get("in_nucast"))
+        out_nucast = _num(row.get("out_nucast"))
+
+        if in_mcast_i is not None or in_bcast_i is not None:
+            in_total_pkts = in_ucast_i + (in_mcast_i or 0) + (in_bcast_i or 0)
+        else:
+            in_total_pkts = in_ucast_i + int(in_nucast or 0)
+        if out_mcast_i is not None or out_bcast_i is not None:
+            out_total_pkts = out_ucast_i + (out_mcast_i or 0) + (out_bcast_i or 0)
+        else:
+            out_total_pkts = out_ucast_i + int(out_nucast or 0)
+
         in_bps = out_bps = 0
+        in_pps = out_pps = 0
         was = rates_prev.get(idx)
         if was:
-            p_ts, p_in, p_out, p_oper = was
+            p_ts = was[0]
+            p_in = was[1]
+            p_out = was[2]
+            p_oper = was[3]
+            p_in_pkts = was[4] if len(was) > 4 else None
+            p_out_pkts = was[5] if len(was) > 5 else None
             dt = now - p_ts
             if dt > 0.5:
                 if in_oct >= p_in:
                     in_bps = round((in_oct - p_in) * 8 / dt)
                 if out_oct >= p_out:
                     out_bps = round((out_oct - p_out) * 8 / dt)
+                if p_in_pkts is not None and in_total_pkts >= p_in_pkts:
+                    in_pps = round((in_total_pkts - p_in_pkts) / dt, 2)
+                if p_out_pkts is not None and out_total_pkts >= p_out_pkts:
+                    out_pps = round((out_total_pkts - p_out_pkts) / dt, 2)
             prev_oper[name] = p_oper
         total_in += in_bps
         total_out += out_bps
@@ -355,6 +409,7 @@ def _read_interfaces(client, rates_prev, now):
         tx_excessive = int(_num(d3.get("excessive_collisions"), 0) or 0)
         tx_late = int(_num(d3.get("late_collisions"), 0) or 0)
         tx_collisions = tx_single + tx_multi + tx_excessive + tx_late
+        out_qlen = _num(row.get("out_qlen"))
         interfaces.append({
             "index": idx, "name": name,
             "descr": str(row.get("descr") or ""),
@@ -366,6 +421,12 @@ def _read_interfaces(client, rates_prev, now):
             "speed": speed,
             "in_octets": in_oct, "out_octets": out_oct,
             "in_bps": in_bps, "out_bps": out_bps,
+            "in_pps": in_pps, "out_pps": out_pps,
+            "in_pkts": in_total_pkts, "out_pkts": out_total_pkts,
+            "in_ucast_pkts": in_ucast_i, "out_ucast_pkts": out_ucast_i,
+            "in_bcast_pkts": in_bcast_i, "out_bcast_pkts": out_bcast_i,
+            "in_mcast_pkts": in_mcast_i, "out_mcast_pkts": out_mcast_i,
+            "out_qlen": int(out_qlen) if out_qlen is not None else None,
             "in_errors": int(_num(row.get("in_errors"), 0) or 0),
             "out_errors": int(_num(row.get("out_errors"), 0) or 0),
             "in_discards": int(_num(row.get("in_discards"), 0) or 0),
@@ -392,7 +453,7 @@ def _read_interfaces(client, rates_prev, now):
         0 if "/" not in r["name"] else 1,
         r["name"],
     ))
-    new_prev = {r["index"]: (now, r["in_octets"], r["out_octets"], r["oper"])
+    new_prev = {r["index"]: (now, r["in_octets"], r["out_octets"], r["oper"], r["in_pkts"], r["out_pkts"])
                 for r in interfaces}
     return interfaces, new_prev, round(total_in), round(total_out)
 
