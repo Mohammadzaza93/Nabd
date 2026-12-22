@@ -296,3 +296,5 @@ database:
     keep_monthly: 3
     external: ""          # مجلد خارجي (شبكة/SMB) لمزامنة النسخ، مثلاً "\\\\server\\share\\nabd"
     external_keep: 30     # عدد النسخ المحفوظة في المجلد الخارجي
+    # التشفير AES-256-GCM مفعّل دائمًا للنسخ الجديدة.
+    # المفتاح خارج هذا الملف عبر NABD_BACKUP_ENCRYPTION_KEY أو NABD_BACKUP_KEY_FILE.

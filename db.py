@@ -15,6 +15,7 @@
   * ضغط gzip + SHA-256 + تدوير يومي/أسبوعي/شهري، واستعادة مع نسخة أمان.
 """
 import glob
+import base64
 import gzip
 import hashlib
 import os
@@ -27,6 +28,8 @@ import threading
 import time
 from datetime import datetime
 
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
 try:
     import psycopg
 except ImportError:  # يُترك الاستيراد هنا حتى يعمل وضع SQLite بدون psycopg
@@ -34,6 +37,10 @@ except ImportError:  # يُترك الاستيراد هنا حتى يعمل وض
 
 IS_WIN = os.name == "nt"
 STAMP_RE = re.compile(r"nabd-(\d{8})-(\d{6})-([a-z]+)\.(db|sql)\.gz$")
+_BACKUP_ENCRYPTION_MAGIC = b"NABDENC1"
+_BACKUP_NONCE_SIZE = 12
+_BACKUP_TAG_SIZE = 16
+_BACKUP_KEY_SIZE = 32
 
 
 def _to_int(value, default, minimum=0):
@@ -126,6 +133,7 @@ class Database:
             "keep_weekly": max(0, int(bk.get("keep_weekly") or 4)),
             "keep_monthly": max(0, int(bk.get("keep_monthly") or 3)),
             "external_keep": max(0, int(bk.get("external_keep") or 30)),
+            "encryption": "aes-256-gcm",
         }
         # مجلد خارجي (مجلد شبكة/SMB/مزامنة سحابية) لنسخ الاحتياطي المزدوج
         self.external_dir = str(bk.get("external") or "")
@@ -832,6 +840,128 @@ class Database:
                 "backups": binfo, "postgres": pg_info, "recommendations": rec}
 
     # ------------------------------------------------------------- النسخ الاحتياطي
+    @staticmethod
+    def _decode_backup_key(value):
+        """يفك مفتاح AES من Base64 URL-safe أو يقبل 32 بايت خاماً."""
+        raw = value.strip() if isinstance(value, bytes) else str(value or "").strip().encode("ascii")
+        if len(raw) == _BACKUP_KEY_SIZE:
+            return raw
+        try:
+            decoded = base64.urlsafe_b64decode(raw + b"=" * (-len(raw) % 4))
+        except Exception as e:
+            raise RuntimeError("مفتاح تشفير النسخ الاحتياطية ليس Base64 صالحاً") from e
+        if len(decoded) != _BACKUP_KEY_SIZE:
+            raise RuntimeError("مفتاح تشفير النسخ الاحتياطية يجب أن يكون 32 بايت")
+        return decoded
+
+    def _backup_key(self):
+        """يقرأ مفتاح التشفير من البيئة أو ملف أسرار خارج config.yaml."""
+        value = os.environ.get("NABD_BACKUP_ENCRYPTION_KEY", "")
+        key_file = os.environ.get("NABD_BACKUP_KEY_FILE", "").strip()
+        if value:
+            return self._decode_backup_key(value)
+        if not key_file:
+            raise RuntimeError(
+                "مفتاح تشفير النسخ غير مضبوط؛ عيّن NABD_BACKUP_ENCRYPTION_KEY "
+                "أو NABD_BACKUP_KEY_FILE"
+            )
+        try:
+            st = os.stat(key_file)
+            if os.name != "nt" and st.st_mode & 0o077:
+                raise RuntimeError("ملف مفتاح النسخ يجب ألا يكون قابلاً للقراءة أو الكتابة من المجموعة/الآخرين")
+            with open(key_file, "rb") as f:
+                return self._decode_backup_key(f.read())
+        except RuntimeError:
+            raise
+        except OSError as e:
+            raise RuntimeError(f"تعذر قراءة ملف مفتاح النسخ: {e}") from e
+
+    @staticmethod
+    def _is_encrypted(path):
+        try:
+            with open(path, "rb") as f:
+                return f.read(len(_BACKUP_ENCRYPTION_MAGIC)) == _BACKUP_ENCRYPTION_MAGIC
+        except OSError:
+            return False
+
+    def _encrypt_file(self, src, dst):
+        """يشفر الملف بتدفق AES-256-GCM دون تخزين النص الصريح في النسخة النهائية."""
+        key = self._backup_key()
+        nonce = os.urandom(_BACKUP_NONCE_SIZE)
+        encryptor = Cipher(algorithms.AES(key), modes.GCM(nonce)).encryptor()
+        tmp = dst + ".tmp"
+        try:
+            with open(src, "rb") as f_in, open(tmp, "wb") as f_out:
+                f_out.write(_BACKUP_ENCRYPTION_MAGIC + nonce)
+                for chunk in iter(lambda: f_in.read(1024 * 1024), b""):
+                    f_out.write(encryptor.update(chunk))
+                f_out.write(encryptor.finalize())
+                f_out.write(encryptor.tag)
+            os.replace(tmp, dst)
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+
+    def _decrypt_file(self, src, dst):
+        """يفك تشفير AES-GCM إلى ملف مؤقت، ولا يترك ناتجاً عند فشل المصادقة."""
+        key = self._backup_key()
+        size = os.path.getsize(src)
+        header_size = len(_BACKUP_ENCRYPTION_MAGIC) + _BACKUP_NONCE_SIZE
+        if size < header_size + _BACKUP_TAG_SIZE:
+            raise RuntimeError("النسخة المشفرة قصيرة أو تالفة")
+        tmp = dst + ".tmp"
+        try:
+            with open(src, "rb") as f_in:
+                if f_in.read(len(_BACKUP_ENCRYPTION_MAGIC)) != _BACKUP_ENCRYPTION_MAGIC:
+                    raise RuntimeError("صيغة النسخة المشفرة غير معروفة")
+                nonce = f_in.read(_BACKUP_NONCE_SIZE)
+                ciphertext_size = size - header_size - _BACKUP_TAG_SIZE
+                decryptor = Cipher(algorithms.AES(key), modes.GCM(nonce)).decryptor()
+                with open(tmp, "wb") as f_out:
+                    remaining = ciphertext_size
+                    while remaining:
+                        chunk = f_in.read(min(1024 * 1024, remaining))
+                        if not chunk:
+                            raise RuntimeError("النسخة المشفرة مبتورة")
+                        f_out.write(decryptor.update(chunk))
+                        remaining -= len(chunk)
+                    tag = f_in.read(_BACKUP_TAG_SIZE)
+                    f_out.write(decryptor.finalize_with_tag(tag))
+            os.replace(tmp, dst)
+        except Exception as e:
+            if isinstance(e, RuntimeError):
+                raise
+            raise RuntimeError("فشل التحقق من تشفير النسخة الاحتياطية") from e
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+
+    def _extract_backup(self, path, dst):
+        """يفك تشفير النسخة عند الحاجة ثم يفك ضغط gzip إلى dst."""
+        compressed = dst + ".compressed"
+        encrypted = self._is_encrypted(path)
+        try:
+            source = path
+            if encrypted:
+                self._decrypt_file(path, compressed)
+                source = compressed
+            with gzip.open(source, "rb") as f_in, open(dst, "wb") as f_out:
+                shutil.copyfileobj(f_in, f_out, 1024 * 1024)
+        except OSError as e:
+            raise RuntimeError(f"تعذر فك ضغط النسخة: {e}") from e
+        finally:
+            if os.path.exists(compressed):
+                try:
+                    os.remove(compressed)
+                except OSError:
+                    pass
+
     def _gzip_file(self, src, dst):
         tmp = dst + ".tmp"
         with open(src, "rb") as f_in, gzip.open(tmp, "wb", compresslevel=6) as f_out:
@@ -848,8 +978,11 @@ class Database:
                                       os.path.getsize(path)))
 
     def create_backup(self, reason="manual"):
-        """ينشئ نسخة احتياطية متسقة ومضغوطة مع SHA-256، ثم يدوّر القديم."""
+        """ينشئ نسخة متسقة مضغوطة ومشفرة مع SHA-256، ثم يدوّر القديم."""
         os.makedirs(self.backup_dir, exist_ok=True)
+        if os.name != "nt":
+            os.chmod(self.backup_dir, 0o700)
+        self._backup_key()  # فشل مغلق قبل إنشاء أي نسخة جديدة
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         reason = re.sub(r"[^a-z0-9_-]", "", str(reason).lower())[:16] or "manual"
         ext = "db" if self.driver == "sqlite" else "sql"
@@ -885,7 +1018,15 @@ class Database:
                                        env=env, timeout=180)
                 if r.returncode:
                     raise RuntimeError(r.stderr.decode("utf-8", "replace").strip()[:300])
-            self._gzip_file(tmp, dst)
+            compressed = dst + ".compressed"
+            try:
+                self._gzip_file(tmp, compressed)
+                self._encrypt_file(compressed, dst)
+            finally:
+                if os.path.exists(compressed):
+                    os.remove(compressed)
+            if os.name != "nt":
+                os.chmod(dst, 0o600)
             self._sha256(dst)
             removed = self._rotate()
             self._last_backup = time.time()
@@ -931,6 +1072,7 @@ class Database:
                 "reason": m.group(3),
                 "checksum": os.path.exists(path + ".sha256"),
                 "verified": self._verify(path) if os.path.exists(path + ".sha256") else None,
+                "encrypted": self._is_encrypted(path),
             })
         out.sort(key=lambda x: x["ts"], reverse=True)
         return out
@@ -1051,8 +1193,7 @@ class Database:
         tmp = os.path.join(tempfile.gettempdir(),
                            f"nabd-restore-test-{os.getpid()}.raw")
         try:
-            with gzip.open(path, "rb") as f_in, open(tmp, "wb") as f_out:
-                shutil.copyfileobj(f_in, f_out, 1024 * 1024)
+            self._extract_backup(path, tmp)
         except Exception as e:
             result["error"] = f"تعذر فك الضغط: {e}"
             try:
@@ -1105,8 +1246,7 @@ class Database:
         safe = self.create_backup("before-restore")
         raw = os.path.join(self.backup_dir, "." + name + ".restore")
         try:
-            with gzip.open(path, "rb") as f_in, open(raw, "wb") as f_out:
-                shutil.copyfileobj(f_in, f_out, 1024 * 1024)
+            self._extract_backup(path, raw)
             if self.driver == "sqlite":
                 os.replace(raw, self.sqlite_path)
             else:

@@ -12,6 +12,7 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TMP = pathlib.Path(tempfile.mkdtemp(prefix="nabd-db-api-"))
 os.environ["NABD_HOME"] = str(TMP)
+os.environ["NABD_BACKUP_ENCRYPTION_KEY"] = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
 sys.path.insert(0, str(ROOT))
 
 cfg = yaml.safe_load((ROOT / "config.example.yaml").read_text(encoding="utf-8"))

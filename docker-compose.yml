@@ -42,6 +42,8 @@ services:
       NABD_DASH_PASSWORD: ${NABD_DASH_PASSWORD:?Set NABD_DASH_PASSWORD in .env}
       NABD_ALLOWED_HOSTS: ${NABD_ALLOWED_HOSTS:-}
       NABD_SMTP_PASSWORD: ${NABD_SMTP_PASSWORD:-}
+      NABD_BACKUP_ENCRYPTION_KEY: ${NABD_BACKUP_ENCRYPTION_KEY:-}
+      NABD_BACKUP_KEY_FILE: ${NABD_BACKUP_KEY_FILE:-}
     volumes:
       # config.yaml + devices.csv + nabd.db + backups/
       - nabddata:/data
