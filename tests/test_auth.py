@@ -139,6 +139,7 @@ def check_operator():
         assert oper.get(path).status_code == 200, path
     for path in ("/api/settings", "/api/db/status", "/api/tokens", "/api/audit"):
         assert oper.get(path).status_code == 403, path
+    assert oper.get("/api/db/backups/nabd-20200101-000000-x.db.gz/download").status_code == 403
     r = oper.put("/api/settings", json={"dashboard": {"viewer_password": "x"}})
     assert r.status_code == 403, r.status_code
     # عمليات مسموحة للمشغّل (JSON صالح حتى لا يصطدم بحارس الكتابة)

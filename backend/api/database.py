@@ -11,7 +11,9 @@ import re
 import threading
 import time
 
-from flask import Blueprint, jsonify, request, send_file
+from flask import Blueprint, g, jsonify, request, send_file
+
+from backend.core import auth
 
 _BACKUP_NAME = re.compile(r"^nabd-\d{8}-\d{6}-[a-z0-9_-]+\.(db|sql)\.gz$")
 
@@ -159,6 +161,11 @@ def register(app, *, dbm, version, guard, as_int, config_snapshot,
 
     @bp.route("/api/db/backups/<name>/download")
     def api_db_backup_download(name):
+        blocked = guard()
+        if blocked:
+            return blocked
+        if getattr(g, "role", None) != auth.ADMIN:
+            return jsonify({"ok": False, "error": "صلاحية المدير مطلوبة"}), 403
         if not _BACKUP_NAME.match(name or ""):
             return jsonify({"ok": False, "error": "اسم نسخة غير صالح"}), 400
         path = os.path.join(dbm.backup_dir, name)

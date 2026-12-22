@@ -135,6 +135,15 @@ def _discover_missing():
     return missing
 
 
+def _validate_dashboard_binding(host, password):
+    """يرفض تعريض اللوحة للشبكة إذا لم تُضبط كلمة مرور المدير."""
+    normalized_host = str(host or "").strip().lower()
+    if normalized_host in ("0.0.0.0", "::") and not str(password or "").strip():
+        raise RuntimeError(
+            "رفض تشغيل لوحة التحكم على عنوان خارجي دون dashboard.password"
+        )
+
+
 def _init_state():
     """تُهيّئ الحالة المشتركة مرة واحدة فقط، وتُستدعى من bootstrap()."""
     global _STATE_READY
@@ -153,6 +162,12 @@ def _init_state():
     global THRESHOLDS_DEFAULTS, TLS_CERT, TLS_KEY, TOKEN, TOKEN_OK, VIEWER_PW, WEBHOOK, WEBHOOK_RETRY_BASE_DELAY
     global WEBHOOK_RETRY_MAX, WORKERS, _DR, _V3, _env, _key, BASIC_AUTH_ENABLED
     CFG = _load_cfg(CONFIG_PATH, _fail)
+    dashboard = CFG.get("dashboard") or {}
+    dashboard_password = (os.environ.get("NABD_DASH_PASSWORD_HASH", "")
+                          or os.environ.get("NABD_DASH_PASSWORD", "")
+                          or str(dashboard.get("password") or ""))
+    _validate_dashboard_binding(dashboard.get("host") or "127.0.0.1",
+                                dashboard_password)
     DBM = Database(BASE, CFG.get("database") or {})
     SAMPLE_STORE = SampleStore(DBM)
     COLLECTOR_PUBLISHER = ResultPublisher()
@@ -447,6 +462,12 @@ def apply_runtime_config(cfg):
     global SNMP, SNMP_ON, EMAIL, METRICS, METRICS_ON, METRICS_STEP, METRICS_KEEP_DAYS
     global METRICS_ROLLUP_ON, METRICS_ROLLUP_KEEP_DAYS, RETENTION, WEBHOOK, SMS, THRESHOLDS_DEFAULTS
     cfg = _normalize_config(cfg)
+    dash = cfg["dashboard"]
+    effective_dash_password = (os.environ.get("NABD_DASH_PASSWORD_HASH", "")
+                               or os.environ.get("NABD_DASH_PASSWORD", "")
+                               or str(dash.get("password") or ""))
+    _validate_dashboard_binding(dash.get("host") or "127.0.0.1",
+                                effective_dash_password)
     bk = cfg["database"]["backup"]
     DBM.backup_cfg.update({k: bk[k] for k in
                            ("enabled", "interval_hours", "keep_daily",
@@ -477,7 +498,6 @@ def apply_runtime_config(cfg):
         PING_TRACKER.threshold = THRESH
     EVENTS_KEEP_DAYS = cfg["events_retention_days"]
     HB_HOUR = cfg["heartbeat_hour"]
-    dash = cfg["dashboard"]
     old_passwords = (DASH_PW, VIEWER_PW, OPERATOR_PW)
     DASH_PW = (os.environ.get("NABD_DASH_PASSWORD_HASH", "")
                or os.environ.get("NABD_DASH_PASSWORD", "")
@@ -4355,6 +4375,12 @@ def _config_snapshot():
 
 
 def _save_and_apply(cfg):
+    dash = (cfg or {}).get("dashboard") or {}
+    effective_dash_password = (os.environ.get("NABD_DASH_PASSWORD_HASH", "")
+                               or os.environ.get("NABD_DASH_PASSWORD", "")
+                               or str(dash.get("password") or ""))
+    _validate_dashboard_binding(dash.get("host") or "127.0.0.1",
+                                effective_dash_password)
     save_config_file(cfg)
     apply_runtime_config(cfg)
 
