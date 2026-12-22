@@ -73,6 +73,32 @@ IF_COLUMNS = {2: "descr", 3: "type", 5: "speed_bps", 6: "mac", 7: "admin",
               16: "out_octets", 19: "out_discards", 20: "out_errors"}
 IFX_BASE = "1.3.6.1.2.1.31.1.1.1"
 IFX_COLUMNS = {1: "name", 6: "in_hc", 10: "out_hc", 15: "high_speed", 18: "alias"}
+# EtherLike-MIB (dot3StatsTable) - indexed by ifIndex
+DOT3_BASE = "1.3.6.1.2.1.10.7.2.1"
+DOT3_COLUMNS = {
+    2: "align_errors",
+    3: "fcs_errors",
+    4: "single_collisions",
+    5: "multi_collisions",
+    7: "deferred",
+    8: "late_collisions",
+    9: "excessive_collisions",
+    10: "internal_mac_tx_errors",
+    13: "frame_too_long",
+    16: "internal_mac_rx_errors",
+}
+# EtherLike-MIB pause (dot3PauseTable)
+DOT3_PAUSE_BASE = "1.3.6.1.2.1.10.7.10.1"
+DOT3_PAUSE_COLUMNS = {3: "rx_pauses", 4: "tx_pauses"}
+# RMON etherStatsTable (best-effort; index may not match ifIndex on all devices)
+ETHER_BASE = "1.3.6.1.2.1.16.1.1.1"
+ETHER_COLUMNS = {
+    1: "drop_events",
+    8: "undersize_pkts",
+    10: "fragments",
+    11: "jabbers",
+    12: "crc_align",
+}
 CPU_WALK = "1.3.6.1.2.1.25.3.3.1.2"
 CPU_UCD_IDLE = "1.3.6.1.4.1.2021.11.11.0"
 MEM_BASE = "1.3.6.1.2.1.25.2.3.1"
@@ -272,6 +298,11 @@ def _read_memory(client):
 def _read_interfaces(client, rates_prev, now):
     base_rows = _walk_table(client, IF_BASE, IF_COLUMNS)
     xrows = _walk_table(client, IFX_BASE, IFX_COLUMNS)
+    # Detailed ethernet counters (best-effort). Many switches expose dot3Stats*;
+    # RMON etherStats is optional and its index may not match ifIndex.
+    dot3 = _walk_table(client, DOT3_BASE, DOT3_COLUMNS, max_rows=4000)
+    dot3p = _walk_table(client, DOT3_PAUSE_BASE, DOT3_PAUSE_COLUMNS, max_rows=4000)
+    ether = _walk_table(client, ETHER_BASE, ETHER_COLUMNS, max_rows=4000)
     interfaces = []
     total_in = total_out = 0.0
     prev_oper = {}
@@ -305,6 +336,25 @@ def _read_interfaces(client, rates_prev, now):
             prev_oper[name] = p_oper
         total_in += in_bps
         total_out += out_bps
+        d3 = dot3.get(idx, {})
+        d3p = dot3p.get(idx, {})
+        rmon = ether.get(idx, {})
+        # Best-effort mapping to switch "port counters" fields.
+        rx_pauses = int(_num(d3p.get("rx_pauses"), 0) or 0)
+        tx_pauses = int(_num(d3p.get("tx_pauses"), 0) or 0)
+        fcs = int(_num(d3.get("fcs_errors"), 0) or 0)
+        align = int(_num(d3.get("align_errors"), 0) or 0)
+        rx_mac_errors = align + int(_num(d3.get("internal_mac_rx_errors"), 0) or 0)
+        # RMON fields may be unavailable or indexed differently; fall back to 0.
+        jabber = int(_num(rmon.get("jabbers"), 0) or 0)
+        runts = int(_num(rmon.get("undersize_pkts"), 0) or 0)
+        fragments = int(_num(rmon.get("fragments"), 0) or 0)
+        tx_deferred = int(_num(d3.get("deferred"), 0) or 0)
+        tx_single = int(_num(d3.get("single_collisions"), 0) or 0)
+        tx_multi = int(_num(d3.get("multi_collisions"), 0) or 0)
+        tx_excessive = int(_num(d3.get("excessive_collisions"), 0) or 0)
+        tx_late = int(_num(d3.get("late_collisions"), 0) or 0)
+        tx_collisions = tx_single + tx_multi + tx_excessive + tx_late
         interfaces.append({
             "index": idx, "name": name,
             "descr": str(row.get("descr") or ""),
@@ -320,6 +370,22 @@ def _read_interfaces(client, rates_prev, now):
             "out_errors": int(_num(row.get("out_errors"), 0) or 0),
             "in_discards": int(_num(row.get("in_discards"), 0) or 0),
             "out_discards": int(_num(row.get("out_discards"), 0) or 0),
+            # Detailed counters (switch/ethernet). 0 when not supported.
+            "rx_pauses": rx_pauses,
+            "rx_mac_errors": rx_mac_errors,
+            "rx_fcs_errors": fcs,
+            "rx_jabbers": jabber,
+            "rx_runts": runts,
+            "rx_fragments": fragments,
+            "rx_overruns": 0,  # not available via standard MIB
+            "tx_pauses": tx_pauses,
+            "tx_underruns": 0,  # not available via standard MIB
+            "tx_collisions": tx_collisions,
+            "tx_multi_collisions": tx_multi,
+            "tx_excessive_collisions": tx_excessive,
+            "tx_late_collisions": tx_late,
+            "tx_deferred": tx_deferred,
+            "reset_errors": 0,  # vendor-specific; not available via standard MIB
         })
     interfaces.sort(key=lambda r: (
         0 if (r["oper"] == 1) else 1,

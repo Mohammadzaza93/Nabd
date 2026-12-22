@@ -1277,6 +1277,7 @@ http_targets:
       <div class="tabs" id="det-tabs">
         <button type="button" data-tab="system" class="active">النظام</button>
         <button type="button" data-tab="ports">المنافذ</button>
+        <button type="button" data-tab="counters">عدادات المنفذ</button>
         <button type="button" data-tab="sfp">SFP الضوئي</button>
         <button type="button" data-tab="wifi">اللاسلكي</button>
         <button type="button" data-tab="sensors">مستشعراتي</button>

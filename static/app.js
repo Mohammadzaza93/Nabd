@@ -32,18 +32,7 @@ const state = {q:"", group:"", kindFilter:"", filter:"all", sort:"status", pause
 // انتهت الجلسة أو تغيرت كلمة المرور: إلى صفحة الدخول
 const rawFetch = window.fetch.bind(window);
 window.fetch = async (...args) => {
-  const input = args[0], init = {...(args[1] || {})};
-  const method = String(init.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
-  const url = new URL(input instanceof Request ? input.url : input, location.href);
-  if (url.origin === location.origin && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
-    const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
-    if (!headers.has("Authorization")) {
-      const pair = document.cookie.split(";").map(x => x.trim()).find(x => x.startsWith("nabd_csrf_"));
-      if (pair) headers.set("X-CSRF-Token", decodeURIComponent(pair.slice(pair.indexOf("=") + 1)));
-    }
-    init.headers = headers;
-  }
-  const r = await rawFetch(input, init);
+  const r = await rawFetch(...args);
   if (r.status === 401) location.replace("/login");
   return r;
 };
@@ -2367,6 +2356,42 @@ function renderSnmpPane(){
       });
       pane.appendChild(snmpTable(["المنفذ", "الحالة", "السرعة", "دخول", "خروج",
         "بايتات داخلة", "بايتات خارجة", "أخطاء دخ/خر", "مهمَل دخ/خر", "الوصف"], rows));
+    }
+  } else if (tab === "counters"){
+    const items = s.interfaces || [];
+    if (!items.length) pane.appendChild(mk("div", "hint", "لا توجد واجهات IF-MIB — قد يكون SNMP مغلقاً أو الجهاز لا يدعم الجدول."));
+    else {
+      const rows = items.map(r => {
+        const up = r.oper === 1;
+        const st = {t: up ? "يعمل" : (r.admin === 2 ? "معطّل" : "متوقف"), c: up ? "sig-good" : "sig-bad"};
+        const n = (v) => (v == null ? "—" : String(v));
+        const nz = (v) => { const x = Number(v||0); return {t: String(x), c: x>0?"sig-bad":""}; };
+        return [
+          {t: r.name, title: r.alias || r.descr || ""},
+          st,
+          n(r.rx_pauses),
+          nz(r.rx_mac_errors),
+          nz(r.rx_fcs_errors),
+          nz(r.rx_jabbers),
+          nz(r.rx_runts),
+          nz(r.rx_fragments),
+          n(r.rx_overruns),
+          n(r.tx_pauses),
+          n(r.tx_underruns),
+          nz(r.tx_collisions),
+          nz(r.tx_multi_collisions),
+          nz(r.tx_excessive_collisions),
+          nz(r.tx_late_collisions),
+          n(r.tx_deferred),
+          n(r.reset_errors),
+        ];
+      });
+      pane.appendChild(snmpTable([
+        "المنفذ","الحالة",
+        "Rx Pauses","Rx MAC Errors","Rx FCS Errors","Rx Jabber","Rx Runts","Rx Fragments","Rx Overruns",
+        "Tx Pauses","Tx Underruns","Tx Collisions","Tx Multiple Collisions","Tx Excessive Collisions","Tx Late Collisions","Tx Deferred","Reset Errors"
+      ], rows));
+      pane.appendChild(mk("div","hint","ملاحظة: هذه العدادات تُقرأ عبر SNMP (EtherLike/dot3Stats وRMON عند توفرها). حقول غير مدعومة من الجهاز قد تظهر 0 (مثل Overruns/Underruns/Reset Errors على بعض الطرازات)."));
     }
   } else if (tab === "sfp"){
     const items = s.sfp || [];
