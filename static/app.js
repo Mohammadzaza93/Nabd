@@ -279,11 +279,11 @@ function renderLinks(j){
   const sum = $("links-summary");
   if (sum) {
     const down = devs.filter(d=>d.eff==="down"||d.eff==="unreachable").length;
-    sum.textContent = devs.length ? (`${devs.length} ???? ? ?????: ${down}`) : "?? ???? ????? ?????/Starlink ???";
+    sum.textContent = devs.length ? (`${devs.length} جهاز · مشاكل: ${down}`) : "لا توجد أجهزة روابط/Starlink بعد";
   }
   box.replaceChildren();
   if (!devs.length){
-    box.appendChild(mk("div","hint","??? ????? ???? Tower/Dish/Sector/Starlink (?? AP/WiFi) ????? ???."));
+    box.appendChild(mk("div","hint","أضف أجهزة بنوع Tower/Dish/Sector/Starlink (أو AP/WiFi) لتظهر هنا."));
     return;
   }
   devs.sort((a,b)=> ( (a.eff==="down"?2:a.eff==="unreachable"?1:0) - (b.eff==="down"?2:b.eff==="unreachable"?1:0) ) * -1 || (Number(b.rtt||0)-Number(a.rtt||0)) || String(a.name||'').localeCompare(String(b.name||''),'ar'));
@@ -295,9 +295,9 @@ function renderLinks(j){
     row.addEventListener('click', ()=>openDetail(d.name));
     row.appendChild(mk('span','sev ' + (bad?'critical':warn?'warning':'info'), bad?'Down':warn?'Latency':'OK'));
     const b = mk('div','msg');
-    const k = ({tower:'???',dish:'???/PTP',ptp:'PTP',sector:'????',starlink:'Starlink',ap:'AP',wifi:'WiFi',ubiquiti:'UBNT',ubnt:'UBNT',wireless:'Wireless'}[(String(d.kind||'').toLowerCase())] || d.kind || 'Link');
-    b.appendChild(mk('b','', (d.name||'?') + ' ? ' + k));
-    const meta = [d.ip||'', d.group?('group='+d.group):'', (typeof d.rtt==='number'?('RTT='+Math.round(d.rtt)+'ms'):''), d.parent?('parent='+d.parent):''].filter(Boolean).join(' ? ');
+    const k = ({tower:'برج',dish:'صحن/PTP',ptp:'PTP',sector:'قطاع',starlink:'Starlink',ap:'AP',wifi:'WiFi',ubiquiti:'UBNT',ubnt:'UBNT',wireless:'Wireless'}[(String(d.kind||'').toLowerCase())] || d.kind || 'Link');
+    b.appendChild(mk('b','', (d.name||'?') + ' · ' + k));
+    const meta = [d.ip||'', d.group?('group='+d.group):'', (typeof d.rtt==='number'?('RTT='+Math.round(d.rtt)+'ms'):''), d.parent?('parent='+d.parent):''].filter(Boolean).join(' · ');
     b.appendChild(mk('div','meta', meta || '-'));
     row.appendChild(b); box.appendChild(row);
   });
@@ -966,12 +966,12 @@ $("tb").addEventListener("click", (e) => {
 });
 
 const KIND_OPTIONS = [
-  ["device", "???? ???"], ["router", "?????"], ["switch", "?????"],
-  ["ap", "???? ????"], ["wifi", "??? ???"], ["server", "?????"],
-  ["camera", "??????"], ["nvr", "NVR"], ["dvr", "DVR"],
-  ["printer", "?????"], ["pc", "???????"], ["ups", "UPS"],
-  ["internet", "??????"], ["tower", "???"], ["dish", "???/???? ?????? (PTP)"],
-  ["sector", "????/AP"], ["starlink", "Starlink"]
+  ["device", "جهاز عام"], ["router", "راوتر"], ["switch", "سويتش"],
+  ["ap", "نقطة وصول"], ["wifi", "واي فاي"], ["server", "سيرفر"],
+  ["camera", "كاميرا"], ["nvr", "NVR"], ["dvr", "DVR"],
+  ["printer", "طابعة"], ["pc", "كمبيوتر"], ["ups", "UPS"],
+  ["internet", "إنترنت"], ["tower", "برج"], ["dish", "صحن/رابط لاسلكي (PTP)"],
+  ["sector", "قطاع/AP"], ["starlink", "Starlink"]
 ];
 const GROUP_OPTIONS = ["عام", "السيرفرات", "الكاميرات", "السويتشات", "الراوتر",
   "الطابعات", "الواي فاي", "أجهزة", "مكتشف"];

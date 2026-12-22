@@ -3613,11 +3613,11 @@ def check_service_quality(force=False):
             elif it["kind"] == "api":
                 msg = f"⚠️ فشل فحص API: {it['target']}\nURL: {it['host']}\nالتفاصيل: {it.get('detail') or it.get('status_code') or ''}"
             elif it["kind"] == "redis":
-                msg = f"?? ??? Redis ???: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
+                msg = f"⚠️ فشل فحص Redis: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
             elif it["kind"] == "postgres":
-                msg = f"?? ??? PostgreSQL ???: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
+                msg = f"⚠️ فشل فحص PostgreSQL: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
             elif it["kind"] == "mysql":
-                msg = f"?? ??? MySQL ???: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
+                msg = f"⚠️ فشل فحص MySQL: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
             else:
                 msg = f"⚠️ فشل فحص خدمة: {it['target']} ({it['host']})\n{it.get('detail') or ''}"
             try:
