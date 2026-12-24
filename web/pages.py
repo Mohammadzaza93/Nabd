@@ -350,6 +350,33 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   <div id="talkers" class="talkers"></div>
 
   </div>
+
+  <!-- Widget: أكثر المنافذ أخطاءً (FCS/Errors) -->
+  <div class="card widget-block" id="widget-top-error-ports" style="margin-top:14px">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+      <h3 style="margin:0">أكثر المنافذ أخطاءً <span class="muted">(SNMP)</span></h3>
+      <span class="hint" id="top-error-ports-summary"></span>
+    </div>
+    <div id="top-error-ports-list" class="alerts" style="margin-top:10px"></div>
+  </div>
+
+  <!-- Widget: أجهزة غير مستجيحة SNMP -->
+  <div class="card widget-block" id="widget-snmp-down" style="margin-top:14px">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+      <h3 style="margin:0">أجهزة غير مستجيحة لـ SNMP <span class="muted">(تنبيه سريع)</span></h3>
+      <span class="hint" id="snmp-down-summary"></span>
+    </div>
+    <div id="snmp-down-list" class="alerts" style="margin-top:10px"></div>
+  </div>
+
+  <!-- Widget: تجميع الأجهزة حسب المجموعة -->
+  <div class="card widget-block" id="widget-group-summary" style="margin-top:14px">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+      <h3 style="margin:0">الأجهزة حسب المجموعة</h3>
+      <span class="hint" id="group-summary-summary"></span>
+    </div>
+    <div id="group-summary-list" class="rowline" style="gap:6px;margin-top:8px;flex-wrap:wrap"></div>
+  </div>
   <div class="card widget-block" id="svcq-card" data-widget="svcq" style="margin-top:14px">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
       <div>

@@ -684,6 +684,12 @@ function render(){
   renderTable(j);
   renderEvents(j);
   renderTalkers(j);
+  if (!state.infra || Date.now() - (state.infraAt || 0) > 60000){
+    loadInfra();
+  }
+  renderTopErrorPorts(state.infra);
+  renderSnmpDownDevices(state.infra);
+  renderGroupCards(j);
   updateAlertBadges(j.alerts);
   loadServiceQuality(false);
   if (state.view === "db" && Date.now() - (state.dbAt || 0) > 60000) loadDb();
@@ -2338,7 +2344,28 @@ function renderSnmpPane(){
     const items = s.interfaces || [];
     if (!items.length) pane.appendChild(mk("div", "hint", "لا توجد واجهات IF-MIB — قد يكون SNMP مغلقاً أو الجهاز لا يدعم الجدول."));
     else {
-      const rows = items.map(r => {
+      const hidden = $("det-port-filter");
+      const filter = hidden ? hidden.value : "all";
+      const filtered = items.filter(r => {
+        const up = r.oper === 1;
+        const disabled = r.admin === 2;
+        if (filter === "up") return up && !disabled;
+        if (filter === "down") return !up && !disabled;
+        if (filter === "disabled") return disabled;
+        return true;
+      });
+      const bar = mk("div", "rowline");
+      bar.style.cssText = "gap:6px;margin-bottom:8px;flex-wrap:wrap;align-items:center";
+      for (const [k,label] of [["all","الكل"],["up","يعمل"],["down","متوقف"],["disabled","معطّل"]]){
+        const b = mk("button", filter===k?"btn mini active":"btn mini", label);
+        b.type="button";
+        b.addEventListener("click", ()=>{ if(hidden){hidden.value=k;} renderSnmpPane(); });
+        bar.appendChild(b);
+      }
+      const inp = mk("input","",""); inp.type="hidden"; inp.id="det-port-filter"; inp.value=filter;
+      pane.appendChild(bar);
+      pane.appendChild(inp);
+      const rows = filtered.map(r => {
         const up = r.oper === 1;
         const st = {t: up ? "يعمل" : (r.admin === 2 ? "معطّل" : "متوقف"), c: up ? "sig-good" : "sig-bad"};
         return [
@@ -4029,6 +4056,127 @@ async function loadAlerts(){
     if (l) l.replaceChildren(mk("div", "msg bad", "تعذر جلب التنبيهات من الخادم"));
   }
 }
+/* ================= ويدجت: أكثر المنافذ أخطاءً (FCS/Errors) ================= */
+function portErrorScore(p){
+  return (p.in_errors||0) + (p.out_errors||0) + (p.in_discards||0) + (p.out_discards||0)
+    + (p.rx_fcs_errors||0) + (p.rx_jabbers||0) + (p.rx_runts||0) + (p.rx_fragments||0)
+    + (p.tx_collisions||0) + (p.tx_excessive_collisions||0) + (p.tx_late_collisions||0);
+}
+
+function renderTopErrorPorts(j){
+  const box = $("top-error-ports-list");
+  const sum = $("top-error-ports-summary");
+  if (!box) return;
+  const devs = (j && j.devices) || [];
+  const ports = [];
+  for (const d of devs){
+    if (!d.snmp_ok) continue; // فقط أجهزة لديها قراءة SNMP ناجحة
+    for (const p of (d.ports || [])){
+      const score = portErrorScore(p);
+      if (score > 0 || (!p.up && !p.disabled)){
+        ports.push({d, p, score});
+      }
+    }
+  }
+  ports.sort((a,b) => b.score - a.score || (b.p.in_errors||0) - (a.p.in_errors||0));
+  const top = ports.slice(0, 6);
+  box.replaceChildren();
+  if (sum) sum.textContent = top.length ? (`${top.length} منفذ يحتاج اهتمام`) : "لا توجد منافذ بأخطاء ظاهرة";
+  if (!top.length){
+    box.appendChild(mk("div", "hint", "لا توجد أخطاء ظاهرة في المنافذ عبر SNMP."));
+    return;
+  }
+  for (const it of top){
+    const row = mk("div", "talker");
+    const head = mk("div", "t");
+    head.appendChild(mk("b", "", it.d.name + " · " + (it.p.name || "")));
+    head.appendChild(mk("span", "", "أخطاء " + it.score));
+    const bar = mk("div", "progress");
+    const fill = mk("i", "");
+    fill.style.width = Math.min(100, Math.max(2, Math.round(it.score * 20))) + "%";
+    bar.appendChild(fill);
+    row.append(head, bar);
+    const errs = [];
+    if (it.p.in_errors) errs.push("داخل " + it.p.in_errors);
+    if (it.p.out_errors) errs.push("خارج " + it.p.out_errors);
+    if (it.p.in_discards) errs.push("مهمل داخل " + it.p.in_discards);
+    if (it.p.out_discards) errs.push("مهمل خارج " + it.p.out_discards);
+    if (it.p.rx_fcs_errors) errs.push("FCS " + it.p.rx_fcs_errors);
+    if (it.p.tx_collisions) errs.push("تصادم " + it.p.tx_collisions);
+    if (it.p.tx_late_collisions) errs.push("تصادم متأخر " + it.p.tx_late_collisions);
+    if (!it.p.up && !it.p.disabled) errs.push("بلا رابط");
+    row.title = it.p.alias ? (it.p.alias + " · ") : "" + errs.join(" · ") + " — اضغط للتفاصيل";
+    row.addEventListener("click", () => openDetail(it.d.name));
+    box.appendChild(row);
+  }
+}
+
+/* ================= ويدجت: أجهزة غير مستجيحة لـ SNMP ================= */
+function renderSnmpDownDevices(j){
+  const box = $("snmp-down-list");
+  const sum = $("snmp-down-summary");
+  if (!box) return;
+  const devs = (j && j.devices) || [];
+  const down = devs.filter(d => d.snmp_at && !d.snmp_ok);
+  box.replaceChildren();
+  if (sum) sum.textContent = down.length ? (`${down.length} جهاز لا يستجيب لـ SNMP`) : "كل الأجهزة المستجيحة لـ SNMP تعمل";
+  if (!down.length){
+    box.appendChild(mk("div", "hint", "لا توجد أجهزة غير مستجيحة لـ SNMP في هذه اللحظة."));
+    return;
+  }
+  for (const d of down.slice(0, 8)){
+    const row = mk("div", "talker bad");
+    const head = mk("div", "t");
+    head.appendChild(mk("b", "", d.name));
+    head.appendChild(mk("span", "", "SNMP"));
+    const bar = mk("div", "progress");
+    const fill = mk("i", "bad");
+    fill.style.width = "100%";
+    bar.appendChild(fill);
+    row.append(head, bar);
+    const at = d.snmp_at ? new Date(d.snmp_at * 1000).toLocaleString("ar-SY") : "غير معروف";
+    row.title = (d.snmp_error || "لا استجابة SNMP") + " · آخر محاولة: " + at + " · " + d.ip;
+    row.addEventListener("click", () => openDetail(d.name));
+    box.appendChild(row);
+  }
+}
+
+/* ================= widet: تجميع الأجهزة حسب المجموعة ================= */
+function renderGroupCards(j){
+  const box = $("group-summary-list");
+  const sum = $("group-summary-summary");
+  if (!box) return;
+  const devs = (j && j.devices) || [];
+  const groups = new Map();
+  for (const d of devs){
+    const g = d.group || "عام";
+    const cur = groups.get(g) || {total:0, up:0, down:0, other:0};
+    cur.total++;
+    if (d.eff === "up") cur.up++;
+    else if (d.eff === "down") cur.down++;
+    else cur.other++;
+    groups.set(g, cur);
+  }
+  box.replaceChildren();
+  let total=0, up=0, down=0;
+  for (const [name, g] of [...groups].sort((a,b)=>b[1].total-a[1].total)){
+    total += g.total; up += g.up; down += g.down;
+    const pill = mk("button", "port " + (g.down?"bad":(g.other?"":"up")), name);
+    pill.type="button";
+    pill.title = "المجموع " + g.total + " · يعمل " + g.up + (g.down?" · متوقف " + g.down:"") + (g.other?" · آخر " + g.other:"");
+    pill.addEventListener("click", ()=>{ $("group").value = name; $("group").dispatchEvent(new Event("change")); });
+    const inner = mk("div","","");
+    inner.appendChild(mk("b","", name));
+    inner.appendChild(mk("span","muted", " (" + g.up + "/" + g.total + ")"));
+    pill.appendChild(inner);
+    box.appendChild(pill);
+  }
+  if (sum){
+    const bad = total ? (Math.round((down + (total-up-down)) * 100 / total)) : 0;
+    sum.textContent = total ? (`إجمالي ${total} جهاز · يعمل ${up} · متأثر ${total-up}`) : "لا توجد أجهزة";
+  }
+}
+
 function miniBtn(text, cls, fn){
   const b = mk("button", "btn mini " + (cls || ""), text);
   b.type = "button";
@@ -5052,9 +5200,13 @@ function labelCells(body){
 async function loadInfra(){
   try {
     const r = await fetch("/api/infra", {cache:"no-store"});
+    if (r.status === 401){ state.infra = {devices:[]}; state.infraAt = Date.now(); return; }
     state.infra = await r.json();
+    state.infraAt = Date.now();
     renderInfra();
-  } catch (e) { setError("تعذر جلب السويتشات: " + e.message); }
+    renderTopErrorPorts(state.infra);
+    renderSnmpDownDevices(state.infra);
+  } catch (e) { /* JSON/infra may not be ready yet; keep silent */ }
 }
 function renderInfra(){
   const j = state.infra;
