@@ -106,3 +106,24 @@ def test_license_status_public_key_from_file(monkeypatch, tmp_path):
     assert response.status_code == 200
     assert data["configured"] is True and data["valid"] is True
     assert data["license_id"] == "lic-test-file"
+
+
+def test_license_status_reports_soft_enforcement_state(monkeypatch):
+    private, public = generate_keypair()
+    payload = {
+        "license_id": "lic-test-soft",
+        "customer": "عميل تجريبي",
+        "plan": "professional",
+        "issued_at": time.time() - 60,
+        "expires_at": time.time() + 5 * 86_400,
+        "device_limit": 50,
+        "features": ["alerts"],
+    }
+    monkeypatch.setenv("NABD_LICENSE_TOKEN", issue_license(payload, private))
+    monkeypatch.setenv("NABD_LICENSE_PUBLIC_KEY", public)
+    monkeypatch.delenv("NABD_LICENSE_PUBLIC_KEY_FILE", raising=False)
+    data = _admin().get("/api/license/status").get_json()
+    assert data["state"] == "expiring_soon"
+    assert data["days_left"] == 5
+    assert data["device_count"] >= 1
+    assert data["warnings"] and data["warnings"][0]["code"] == "expiring_soon"

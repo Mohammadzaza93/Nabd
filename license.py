@@ -107,3 +107,140 @@ def verify_license(token: str, public_pem: str, *, now: float | None = None) -> 
 def iso_timestamp(value: float) -> str:
     """Format Unix seconds for support tickets and customer-facing status."""
     return datetime.fromtimestamp(float(value), tz=timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+# --- Soft enforcement: warnings and grace only, never blocking. ---
+EXPIRY_WARN_DAYS = 30
+EXPIRY_URGENT_DAYS = 7
+GRACE_DAYS = 14
+SECONDS_PER_DAY = 86400
+
+
+def public_key_from_env() -> str:
+    """Public key from NABD_LICENSE_PUBLIC_KEY or the file it points to."""
+    import os
+
+    key = os.environ.get("NABD_LICENSE_PUBLIC_KEY", "").strip()
+    if key:
+        return key
+    path = os.environ.get("NABD_LICENSE_PUBLIC_KEY_FILE", "").strip()
+    if path:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return fh.read().strip()
+        except OSError:
+            return ""
+    return ""
+
+
+def assess_license(result: LicenseStatus, device_count: int,
+                   now: float | None = None) -> dict[str, Any]:
+    """Classify a verified license for soft-enforcement warnings.
+
+    Returns state/days_left/over_by/warnings. Nothing here blocks usage:
+    monitoring, alerts and adding devices keep working in every state.
+    """
+    current = time.time() if now is None else float(now)
+    payload = result.payload or {}
+    warnings: list[dict[str, str]] = []
+
+    limit = payload.get("device_limit")
+    try:
+        limit = int(limit) if limit is not None else None
+    except (TypeError, ValueError):
+        limit = None
+    if limit is not None and limit <= 0:
+        limit = None
+    count = max(0, int(device_count or 0))
+    over_by = max(0, count - limit) if limit is not None else 0
+    if over_by:
+        warnings.append({
+            "code": "over_limit", "level": "warn",
+            "message": f"تستخدم {count} جهازاً بينما حد الترخيص {limit} "
+                       f"(تجاوز بمقدار {over_by}). المراقبة مستمرة، "
+                       "ويُفضّل ترقية الخطة.",
+        })
+
+    expires = payload.get("expires_at")
+    try:
+        expires = float(expires) if expires is not None else None
+    except (TypeError, ValueError):
+        expires = None
+    days_left = None
+    if expires is not None and math.isfinite(expires):
+        days_left = math.ceil((expires - current) / SECONDS_PER_DAY)
+
+    if result.reason not in ("ok", "license_expired"):
+        state = "invalid"
+        warnings.insert(0, {
+            "code": "invalid", "level": "error",
+            "message": "تعذر التحقق من الترخيص. المراقبة مستمرة، "
+                       "ويُرجى مراجعة إعدادات الترخيص.",
+        })
+    elif days_left is not None and days_left <= -GRACE_DAYS:
+        state = "expired"
+        warnings.insert(0, {
+            "code": "expired", "level": "error",
+            "message": f"انتهى الترخيص منذ {abs(days_left)} يوماً وتجاوز "
+                       "فترة السماح. المراقبة مستمرة، ويُرجى التجديد.",
+        })
+    elif days_left is not None and days_left <= 0:
+        state = "grace"
+        warnings.insert(0, {
+            "code": "grace", "level": "warn",
+            "message": "انتهى الترخيص وأنت في فترة السماح "
+                       f"({GRACE_DAYS + days_left} يوماً متبقية منها). "
+                       "المراقبة مستمرة، ويُرجى التجديد قريباً.",
+        })
+    elif over_by:
+        state = "over_limit"
+    elif days_left is not None and days_left <= EXPIRY_WARN_DAYS:
+        state = "expiring_soon"
+        level = "error" if days_left <= EXPIRY_URGENT_DAYS else "warn"
+        warnings.insert(0, {
+            "code": "expiring_soon", "level": level,
+            "message": f"ينتهي الترخيص خلال {days_left} يوماً. "
+                       "يُفضّل التجديد قبل الانتهاء.",
+        })
+    else:
+        state = "ok"
+
+    return {
+        "state": state,
+        "device_count": count,
+        "device_limit": limit,
+        "over_by": over_by,
+        "days_left": days_left,
+        "grace_days": GRACE_DAYS,
+        "warnings": warnings,
+    }
+
+
+def current_license_assessment(device_count: int,
+                               now: float | None = None) -> dict[str, Any]:
+    """Assess the license configured via environment, for status surfaces."""
+    import os
+
+    token = os.environ.get("NABD_LICENSE_TOKEN", "").strip()
+    public_key = public_key_from_env()
+    if not token or not public_key:
+        return {
+            "configured": False, "valid": False,
+            "reason": "license_not_configured", "state": "unconfigured",
+            "device_count": max(0, int(device_count or 0)),
+            "device_limit": None, "over_by": 0, "days_left": None,
+            "grace_days": GRACE_DAYS, "warnings": [],
+            "license_id": None, "customer": None, "plan": None,
+            "expires_at": None, "features": [],
+        }
+    result = verify_license(token, public_key, now=now)
+    payload = result.payload or {}
+    assessed = assess_license(result, device_count, now=now)
+    return {
+        "configured": True, "valid": result.valid, "reason": result.reason,
+        "license_id": payload.get("license_id"),
+        "customer": payload.get("customer"), "plan": payload.get("plan"),
+        "expires_at": payload.get("expires_at"),
+        "features": payload.get("features") or [],
+        **assessed,
+    }

@@ -4,7 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from license import generate_keypair, issue_license, verify_license  # noqa: E402
+from license import (  # noqa: E402
+    assess_license, generate_keypair, issue_license, verify_license)
 
 
 def _payload(now=1_700_000_000):
@@ -73,3 +74,42 @@ def test_non_positive_lifetime_is_rejected():
     result = verify_license(token, public, now=1_700_000_100)
     assert result.valid is False
     assert result.reason == "invalid_lifetime"
+
+
+def _assess(now, *, expires_in_days=365, device_limit=10, device_count=3):
+    private, public = generate_keypair()
+    payload = _payload(now)
+    payload["expires_at"] = now + expires_in_days * 86_400
+    payload["device_limit"] = device_limit
+    token = issue_license(payload, private)
+    result = verify_license(token, public, now=now)
+    return assess_license(result, device_count, now=now)
+
+
+def test_soft_enforcement_ok_state():
+    assessed = _assess(1_700_000_000)
+    assert assessed["state"] == "ok"
+    assert assessed["warnings"] == []
+    assert assessed["over_by"] == 0
+
+
+def test_soft_enforcement_expiring_soon_warns_only():
+    assessed = _assess(1_700_000_000, expires_in_days=10)
+    assert assessed["state"] == "expiring_soon"
+    assert assessed["days_left"] == 10
+    assert [w["code"] for w in assessed["warnings"]] == ["expiring_soon"]
+
+
+def test_soft_enforcement_grace_then_expired():
+    grace = _assess(1_700_000_000, expires_in_days=-3)
+    assert grace["state"] == "grace"
+    expired = _assess(1_700_000_000, expires_in_days=-30)
+    assert expired["state"] == "expired"
+    assert expired["warnings"][0]["level"] == "error"
+
+
+def test_soft_enforcement_over_limit_counts_devices():
+    assessed = _assess(1_700_000_000, device_limit=10, device_count=13)
+    assert assessed["state"] == "over_limit"
+    assert assessed["over_by"] == 3
+    assert assessed["device_count"] == 13

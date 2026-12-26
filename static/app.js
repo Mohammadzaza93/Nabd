@@ -1803,6 +1803,9 @@ async function loadLicenseStatus(){
       ok: "صالح — الترخيص مفعل.",
     };
     box.textContent = labels[j.reason] || (j.valid ? "صالح — الترخيص مفعل." : "غير صالح — تعذر التحقق من الترخيص.");
+    if (Array.isArray(j.warnings) && j.warnings.length) {
+      box.textContent += " " + j.warnings.map(w => w.message).join(" ");
+    }
     box.classList.add(j.valid ? "ok" : (j.configured ? "error" : "warn"));
     if (j.configured) {
       $("license-customer").textContent = j.customer || "—";
@@ -1815,6 +1818,27 @@ async function loadLicenseStatus(){
     box.textContent = "تعذر تحميل حالة الترخيص مؤقتًا.";
     box.classList.add("error");
   }
+}
+
+async function checkLicenseBanner(){
+  try {
+    const r = await fetch("/api/license/status", {cache: "no-store"});
+    if (!r.ok) return;  // غير المدير لا يرى حالة الترخيص
+    const j = await r.json();
+    const warnings = Array.isArray(j.warnings) ? j.warnings : [];
+    let banner = document.getElementById("license-banner");
+    if (!warnings.length) { if (banner) banner.remove(); return; }
+    if (!banner) {
+      banner = document.createElement("div");
+      banner.id = "license-banner";
+      banner.setAttribute("role", "alert");
+      const main = document.querySelector("main.main") || document.body;
+      main.prepend(banner);
+    }
+    const urgent = warnings.some(w => w.level === "error");
+    banner.className = "msg " + (urgent ? "error" : "warn");
+    banner.textContent = "🔑 " + warnings.map(w => w.message).join(" ");
+  } catch (e) { /* تحذير الترخيص لا يعطّل اللوحة أبداً */ }
 }
 
 async function openSettings(){
@@ -6255,6 +6279,7 @@ function _bindUiPause(){
 }
 _bindUiPause();
 load();
+checkLicenseBanner();
 
 const NOCKEY="nabd.noc.v1";
 function setNoc(on){
