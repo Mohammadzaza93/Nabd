@@ -33,10 +33,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 
@@ -58,11 +58,27 @@ jobs:
 
       - name: Syntax check
         run: |
-          python -m py_compile nabd.py snmp.py snmpv3.py db.py discover.py docker_entrypoint.py nabd_agent.py
+          python -m py_compile nabd.py snmp.py snmpv3.py db.py discover.py docker_entrypoint.py nabd_agent.py license.py
           python -m py_compile collector/*.py collector/probes/*.py backend/*.py backend/*/*.py frontend/*.py frontend/*/*.py web/*.py
 
-      - name: Docker build (smoke)
-        run: docker build -t nabd-ci:smoke .
+      - name: Docker build and run (smoke)
+        run: |
+          docker build -t nabd-ci:smoke .
+          docker run -d --name nabd-ci-smoke \
+            -e NABD_DASH_PASSWORD=ci-test \
+            -e NABD_SEED_DB_DRIVER=sqlite \
+            -p 127.0.0.1:18080:8080 nabd-ci:smoke
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/healthz; then
+              echo
+              docker rm -f nabd-ci-smoke
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs nabd-ci-smoke
+          docker rm -f nabd-ci-smoke
+          exit 1
 
       - name: SNMP client test
         run: python tests/test_snmp.py
@@ -203,6 +219,19 @@ jobs:
 
       - name: Security hardening tests (XSS names, MFA counter, agents role)
         run: python -m pytest tests/test_security_hardening.py -q
+
+      - name: Remaining unit tests (license, config, runtime, tools)
+        run: |
+          python -m pytest -q \
+            tests/test_alerts_service.py tests/test_app_factory.py \
+            tests/test_application_use_cases.py tests/test_backup_encryption.py \
+            tests/test_bootstrap.py tests/test_config.py tests/test_domain.py \
+            tests/test_infrastructure.py tests/test_insights_api.py \
+            tests/test_license.py tests/test_license_api.py \
+            tests/test_notifications_service.py tests/test_pwa.py \
+            tests/test_routeros_wifi.py tests/test_runtime.py \
+            tests/test_runtime_aliases.py tests/test_security_fixes.py \
+            tests/test_tools.py
 
       - name: SAST (bandit — high severity)
         run: |
