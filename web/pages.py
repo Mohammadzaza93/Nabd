@@ -221,6 +221,24 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     </div>
   </section>
 
+  <section id="onboarding" class="onboarding widget-block" hidden aria-labelledby="onboarding-title">
+    <div class="onboarding-copy">
+      <span class="onboarding-kicker">ابدأ خلال دقائق</span>
+      <h2 id="onboarding-title">حوّل Nabd إلى مركز مراقبة شبكتك</h2>
+      <p>أضف أول جهاز، ثم اترك Nabd يراقب التوفر والأداء ويرسل التنبيهات عند حدوث المشكلة.</p>
+    </div>
+    <div class="onboarding-steps" aria-label="خطوات الإعداد">
+      <div class="onboarding-step"><b>01</b><span><strong>أضف جهازًا</strong><small>راوتر، سويتش، سيرفر أو كاميرا</small></span></div>
+      <div class="onboarding-step"><b>02</b><span><strong>اضبط العلاقة</strong><small>المجموعات والتبعية وSNMP اختياريًا</small></span></div>
+      <div class="onboarding-step"><b>03</b><span><strong>راقب بثقة</strong><small>تنبيهات وتقارير وخريطة حيّة</small></span></div>
+    </div>
+    <div class="onboarding-actions">
+      <button id="onboard-add" class="btn primary admin-only" type="button"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>إضافة أول جهاز</button>
+      <button id="onboard-scan" class="btn ghost admin-only" type="button"><svg class="i" aria-hidden="true"><use href="#i-net"/></svg>اكتشاف الشبكة</button>
+      <span class="onboarding-note">لا توجد بيانات تجريبية — تبقى بياناتك تحت سيطرتك.</span>
+    </div>
+  </section>
+
   <section class="cards widget-block" id="summary-cards" data-widget="cards">
     <div class="card neutral clickable" data-filter="all" role="button" tabindex="0" title="عرض كل الأجهزة"><span class="k">إجمالي الأجهزة</span><b id="c-total">0</b></div>
     <div class="card ok clickable" data-filter="up" role="button" tabindex="0" title="عرض الأجهزة التي تعمل"><span class="k">تعمل</span><b id="c-up">0</b></div>

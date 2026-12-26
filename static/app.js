@@ -265,6 +265,17 @@ function renderHero(j){
   $("hero-sub").textContent = c.total ? "يعمل " + (c.up || 0) + " من " + c.total +
     (bad ? " · متأثر " + bad : "") : "";
 }
+function renderOnboarding(j){
+  const box = $("onboarding");
+  if (!box) return;
+  const empty = !((j.counts || {}).total || (j.devices || []).length);
+  box.hidden = !empty;
+  if (!empty || box.dataset.bound) return;
+  box.dataset.bound = "1";
+  const add = $("onboard-add"), scan = $("onboard-scan");
+  if (add) add.addEventListener("click", () => openForm(null));
+  if (scan) scan.addEventListener("click", openNetwork);
+}
 
 function _topHostAlertCount(name){
   const items = (state.alerts && Array.isArray(state.alerts.items)) ? state.alerts.items : [];
@@ -671,6 +682,7 @@ function render(){
   $("logoutbtn").hidden = !j.auth;
   if (j.role === "viewer" && state.view === "db") setView("devices");
   renderHero(j);
+  renderOnboarding(j);
   renderGroupSummary(j);
   loadSummary();
   renderNet(j);
