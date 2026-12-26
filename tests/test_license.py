@@ -79,6 +79,7 @@ def test_non_positive_lifetime_is_rejected():
 def _assess(now, *, expires_in_days=365, device_limit=10, device_count=3):
     private, public = generate_keypair()
     payload = _payload(now)
+    payload["issued_at"] = now - 400 * 86_400
     payload["expires_at"] = now + expires_in_days * 86_400
     payload["device_limit"] = device_limit
     token = issue_license(payload, private)

@@ -48,10 +48,11 @@ def test_license_status_unconfigured(monkeypatch):
     monkeypatch.delenv("NABD_LICENSE_PUBLIC_KEY_FILE", raising=False)
     response = _admin().get("/api/license/status")
     assert response.status_code == 200
-    assert response.get_json() == {
-        "ok": True, "configured": False, "valid": False,
-        "reason": "license_not_configured",
-    }
+    data = response.get_json()
+    assert data["ok"] is True and data["configured"] is False
+    assert data["valid"] is False
+    assert data["reason"] == "license_not_configured"
+    assert data["state"] == "unconfigured" and data["warnings"] == []
 
 
 def test_license_status_valid_without_secrets(monkeypatch):
