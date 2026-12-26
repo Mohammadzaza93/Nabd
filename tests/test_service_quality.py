@@ -37,3 +37,32 @@ def test_service_quality_collects_ping_and_http():
     assert ping["loss_pct"] == 0.0
     http = [i for i in items if i["kind"]=="http"][0]
     assert http["status_code"] == 200
+
+def test_http_fetch_text_uses_configured_method():
+    nabd = _load()
+    seen = {}
+
+    class Resp:
+        status_code = 201
+        encoding = "utf-8"
+
+        def iter_content(self, chunk_size=8192):
+            yield b'{"ok": true}'
+
+        def close(self):
+            pass
+
+    def fake_request(verb, url, **kwargs):
+        seen["verb"] = verb
+        seen["url"] = url
+        return Resp()
+
+    original = nabd.requests.request
+    nabd.requests.request = fake_request
+    try:
+        status, body, _ms, err = nabd._http_fetch_text(
+            "https://example.test/api", timeout=2, method="post")
+    finally:
+        nabd.requests.request = original
+    assert seen == {"verb": "POST", "url": "https://example.test/api"}
+    assert status == 201 and "ok" in body and err == ""

@@ -16,6 +16,12 @@ services:
       NABD_DASH_PASSWORD: ${NABD_DASH_PASSWORD:?Set NABD_DASH_PASSWORD in .env}
       NABD_ALLOWED_HOSTS: ${NABD_ALLOWED_HOSTS:-}
       NABD_SMTP_PASSWORD: ${NABD_SMTP_PASSWORD:-}
+      NABD_BACKUP_ENCRYPTION_KEY: ${NABD_BACKUP_ENCRYPTION_KEY:-}
+      NABD_BACKUP_KEY_FILE: ${NABD_BACKUP_KEY_FILE:-}
+      # ترخيص موقّع اختياري: الرمز والمفتاح العام فقط (أو مسار ملف المفتاح العام)
+      NABD_LICENSE_TOKEN: ${NABD_LICENSE_TOKEN:-}
+      NABD_LICENSE_PUBLIC_KEY: ${NABD_LICENSE_PUBLIC_KEY:-}
+      NABD_LICENSE_PUBLIC_KEY_FILE: ${NABD_LICENSE_PUBLIC_KEY_FILE:-}
     volumes:
       - nabdsqlite:/data
 

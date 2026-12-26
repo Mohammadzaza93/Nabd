@@ -488,7 +488,7 @@ def _read_optical(client, vendor):
     return sfp
 
 
-ARP_PHYS = "1.3.6.1.2.1.4.22.1.2"   # ipNetToMediaPhysAddress: ‏MAC لكل IP
+ARP_PHYS = "1.3.6.1.2.1.4.22.1.2"   # ipNetToMediaPhysAddress: MAC لكل IP
 
 
 def norm_mac(value):

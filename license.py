@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -81,16 +82,20 @@ def verify_license(token: str, public_pem: str, *, now: float | None = None) -> 
         payload = json.loads(_unb64(body).decode("utf-8"))
         if not isinstance(payload, dict):
             return LicenseStatus(False, "invalid_payload")
-        public = serialization.load_pem_public_key(public_pem.encode("ascii"))
+        # PEM يصل غالباً من متغير بيئة بسطر واحد فيه \n حرفية بدل فواصل الأسطر.
+        pem_text = str(public_pem or "").replace("\\n", "\n").strip()
+        public = serialization.load_pem_public_key(pem_text.encode("ascii"))
         if not isinstance(public, Ed25519PublicKey):
             return LicenseStatus(False, "invalid_public_key")
         public.verify(_unb64(signature), body.encode("ascii"))
         issued = float(payload["issued_at"])
         expires = float(payload["expires_at"])
-    except (ValueError, KeyError, TypeError, json.JSONDecodeError, InvalidSignature,
-            ValueError) as exc:
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError,
+            InvalidSignature) as exc:
         reason = "invalid_signature" if isinstance(exc, InvalidSignature) else "malformed_license"
         return LicenseStatus(False, reason)
+    if not (math.isfinite(issued) and math.isfinite(expires)) or expires <= issued:
+        return LicenseStatus(False, "invalid_lifetime", payload)
     current = time.time() if now is None else float(now)
     if issued > current + MAX_FUTURE_SKEW_SECONDS:
         return LicenseStatus(False, "issued_in_future", payload)

@@ -110,7 +110,7 @@ SIGNAL_RE = re.compile(r"-?\d+(?:\.\d+)?")
 
 
 def _num_text(value):
-    """أول رقم داخل نص مثل ‎-62dBm@6Mbps‎ أو ‎54Mbps‎."""
+    """أول رقم داخل نص مثل -62dBm@6Mbps أو 54Mbps."""
     match = SIGNAL_RE.search(str(value or ""))
     return float(match.group(0)) if match else None
 
