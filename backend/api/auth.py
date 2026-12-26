@@ -7,17 +7,19 @@ VIEWER_PW، OPERATOR_PW، MFA_SECRET) تُمرر كدوال GET تُقرأ عن�
 from __future__ import annotations
 
 import base64
+import os
 import secrets
 import threading
 import time
 from collections import deque
 from urllib.parse import quote
 
-from flask import Blueprint, Response, jsonify, redirect, request
+from flask import Blueprint, Response, g, jsonify, redirect, request
 
 from backend.config import _normalize_config
 from backend.core import auth
 from web.pages import LOGIN_PAGE, MARKETING_PAGE
+from license import verify_license
 
 
 def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
@@ -74,6 +76,27 @@ def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
     def welcome_page():
         """صفحة تعريف عامة يمكن مشاركتها مع العملاء قبل تسجيل الدخول."""
         return Response(MARKETING_PAGE, mimetype="text/html")
+
+    @bp.route("/api/license/status")
+    def license_status():
+        """Return non-sensitive license metadata for the authenticated settings UI."""
+        if getattr(g, "role", None) != auth.ADMIN:
+            return jsonify({"ok": False, "error": "تتطلب حالة الترخيص صلاحية المدير"}), 403
+        token = os.environ.get("NABD_LICENSE_TOKEN", "").strip()
+        public_key = os.environ.get("NABD_LICENSE_PUBLIC_KEY", "").strip()
+        if not token or not public_key:
+            return jsonify({"ok": True, "configured": False, "valid": False,
+                            "reason": "license_not_configured"})
+        result = verify_license(token, public_key)
+        payload = result.payload or {}
+        return jsonify({
+            "ok": True, "configured": True, "valid": result.valid,
+            "reason": result.reason, "license_id": payload.get("license_id"),
+            "customer": payload.get("customer"), "plan": payload.get("plan"),
+            "expires_at": payload.get("expires_at"),
+            "device_limit": payload.get("device_limit"),
+            "features": payload.get("features") or [],
+        })
 
 
     @bp.route("/api/login", methods=["POST"])

@@ -1769,9 +1769,45 @@ document.addEventListener("click", (e) => {
   }
 });
 
+async function loadLicenseStatus(){
+  const box = $("license-status");
+  const details = $("license-details");
+  if (!box) return;
+  box.className = "msg";
+  box.textContent = "جارٍ التحقق من حالة الترخيص…";
+  details.hidden = true;
+  try {
+    const r = await fetch("/api/license/status", {cache: "no-store"});
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json();
+    const labels = {
+      license_not_configured: "غير مهيأ — لم يتم إعداد ترخيص لهذا التثبيت.",
+      license_expired: "منتهٍ — يرجى تجديد الترخيص.",
+      invalid_signature: "غير صالح — توقيع الترخيص غير صحيح.",
+      malformed_license: "غير صالح — صيغة الترخيص غير صحيحة.",
+      issued_in_future: "غير صالح — تاريخ إصدار الترخيص غير صحيح.",
+      unsupported_license_format: "غير صالح — إصدار الترخيص غير مدعوم.",
+      ok: "صالح — الترخيص مفعل.",
+    };
+    box.textContent = labels[j.reason] || (j.valid ? "صالح — الترخيص مفعل." : "غير صالح — تعذر التحقق من الترخيص.");
+    box.classList.add(j.valid ? "ok" : (j.configured ? "error" : "warn"));
+    if (j.configured) {
+      $("license-customer").textContent = j.customer || "—";
+      $("license-plan").textContent = j.plan || "—";
+      $("license-expires").textContent = j.expires_at ? new Date(Number(j.expires_at) * 1000).toLocaleDateString("ar") : "—";
+      $("license-limit").textContent = j.device_limit == null ? "غير محدد" : String(j.device_limit);
+      details.hidden = false;
+    }
+  } catch (err) {
+    box.textContent = "تعذر تحميل حالة الترخيص مؤقتًا.";
+    box.classList.add("error");
+  }
+}
+
 async function openSettings(){
   msg("s-msg", "");
   msg("tg-msg", "");
+  loadLicenseStatus();
   try {
     const r = await fetch("/api/settings", {cache: "no-store"});
     if (!r.ok) throw new Error("HTTP " + r.status);

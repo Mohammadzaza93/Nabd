@@ -919,6 +919,18 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <h3 id="stitle">الإعدادات والإشعارات</h3>
     <div id="s-msg" class="msg" hidden></div>
 
+    <div class="sect license-box">
+      <h4>ترخيص Nabd</h4>
+      <div id="license-status" class="msg">جارٍ التحقق من حالة الترخيص…</div>
+      <div id="license-details" class="detail-grid" hidden>
+        <dt>العميل</dt><dd id="license-customer">—</dd>
+        <dt>الخطة</dt><dd id="license-plan">—</dd>
+        <dt>ينتهي في</dt><dd id="license-expires">—</dd>
+        <dt>حد الأجهزة</dt><dd id="license-limit">—</dd>
+      </div>
+      <div class="hint">يعمل الترخيص محليًا دون اتصال دائم. يضبطه مسؤول النظام عبر متغيرات البيئة الآمنة.</div>
+    </div>
+
     <div class="sect">
       <h4>المراقبة</h4>
       <div class="grid2">
