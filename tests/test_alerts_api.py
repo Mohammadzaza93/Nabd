@@ -84,7 +84,8 @@ def check_stream():
     chunks = []
     for chunk in r.response:
         chunks.append(chunk.decode() if isinstance(chunk, bytes) else chunk)
-        if len(chunks) >= 2:
+        # الخادم يرسل retry ثم id ثم event كقطع منفصلة؛ اقرأ حتى يصل الحدث
+        if "event: status" in "".join(chunks) or len(chunks) >= 5:
             break
     r.close()
     text = "".join(chunks)
