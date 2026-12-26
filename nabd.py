@@ -3048,14 +3048,17 @@ def _probe_host_loss_jitter(host, count=4, timeout=1.0, port=53):
     return (len(rtts) > 0), avg, loss_pct, jitter
 
 
-def _http_fetch_text(url, timeout=5, max_bytes=65536):
+def _http_fetch_text(url, timeout=5, max_bytes=65536, method="GET"):
     t0 = time.time()
     status = None
     body = ""
     err = ""
     try:
-        r = requests.get(url, timeout=timeout, allow_redirects=True,
-                         headers={"User-Agent": "Nabd-Monitor/2.7"}, stream=True)
+        verb = str(method or "GET").strip().upper()
+        if verb not in ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"):
+            verb = "GET"
+        r = requests.request(verb, url, timeout=timeout, allow_redirects=True,
+                             headers={"User-Agent": "Nabd-Monitor/2.7"}, stream=True)
         status = int(getattr(r, "status_code", 0) or 0)
         raw = b""
         try:
@@ -3423,7 +3426,7 @@ def check_service_quality(force=False):
         json_key = str(t.get("json_key") or "").strip()
         if not url:
             continue
-        status, body, ms, err = _http_fetch_text(url, timeout=http_timeout)
+        status, body, ms, err = _http_fetch_text(url, timeout=http_timeout, method=method)
         ok = status is not None and int(status) == int(expect_status)
         detail_parts = []
         if status is not None:
