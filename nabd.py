@@ -1846,6 +1846,32 @@ def run_config_backups(name=None, force=False):
 
 
 EXPIRY_STATE = {"last": 0.0, "items": [], "notified": {}}
+LICENSE_STATE = {"state": None}
+
+
+def check_license_state(now=None):
+    """إنفاذ ناعم للترخيص: إشعار عند تغيّر الحالة فقط، بلا أي منع."""
+    from license import current_license_assessment
+
+    now = time.time() if now is None else float(now)
+    assessed = current_license_assessment(len(DEVS), now=now)
+    state = assessed.get("state")
+    previous = LICENSE_STATE.get("state")
+    LICENSE_STATE["state"] = state
+    if not assessed.get("configured") or state == previous:
+        return assessed
+    warnings = assessed.get("warnings") or []
+    if warnings:
+        text = "\n".join(w.get("message", "") for w in warnings)
+        try:
+            notify(f"🔑 تنبيه ترخيص نبض\n{text}", "license")
+        except Exception:
+            pass
+        try:
+            log_event(now, "license", "-", f"license_{state}")
+        except Exception:
+            pass
+    return assessed
 
 
 def _parse_expiry_date(text):
@@ -3909,6 +3935,10 @@ def monitor_loop():
         except Exception as e:
             log(f"خطأ في فحص انتهاء الشهادات/النطاقات: {e}")
         try:
+            check_license_state()
+        except Exception as e:
+            log(f"خطأ في فحص حالة الترخيص: {e}")
+        try:
             check_anomaly_detection(force=False)
         except Exception as e:
             log(f"خطأ في كشف الشذوذ: {e}")
@@ -4528,7 +4558,7 @@ def _register_nabd_blueprints(app, runtime=None):
         migrate_password=_migrate_password_hash,
         get_dash_pw=lambda: RUNTIME.get_dash_pw(), get_viewer_pw=lambda: RUNTIME.get_viewer_pw(),
         get_operator_pw=lambda: RUNTIME.get_operator_pw(), get_mfa_secret=lambda: RUNTIME.get_mfa_secret(),
-        log=log)
+        device_count=lambda: len(DEVS), log=log)
 
     register_events(app, db_exec=db_exec, log=log, _write_guard=_write_guard,
                     SAMPLE_RANGES=SAMPLE_RANGES)
