@@ -53,3 +53,23 @@ def test_wrong_public_key_is_rejected():
     result = verify_license(token, other_public, now=1_700_000_100)
     assert result.valid is False
     assert result.reason == "invalid_signature"
+
+
+def test_public_key_with_escaped_newlines_is_accepted():
+    # PEM في متغير بيئة بسطر واحد: \n حرفية بدل فواصل الأسطر.
+    private, public = generate_keypair()
+    token = issue_license(_payload(), private)
+    escaped = public.replace("\n", "\\n")
+    result = verify_license(token, escaped, now=1_700_000_100)
+    assert result.valid is True
+    assert result.reason == "ok"
+
+
+def test_non_positive_lifetime_is_rejected():
+    private, public = generate_keypair()
+    payload = _payload()
+    payload["expires_at"] = payload["issued_at"]
+    token = issue_license(payload, private)
+    result = verify_license(token, public, now=1_700_000_100)
+    assert result.valid is False
+    assert result.reason == "invalid_lifetime"

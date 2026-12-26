@@ -22,6 +22,21 @@ from web.pages import LOGIN_PAGE, MARKETING_PAGE
 from license import verify_license
 
 
+def _license_public_key():
+    """المفتاح العام للترخيص من متغير بيئة أو من ملف (أسهل مع PEM متعدد الأسطر)."""
+    inline = os.environ.get("NABD_LICENSE_PUBLIC_KEY", "").strip()
+    if inline:
+        return inline
+    path = os.environ.get("NABD_LICENSE_PUBLIC_KEY_FILE", "").strip()
+    if path:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return fh.read().strip()
+        except OSError:
+            return ""
+    return ""
+
+
 def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
              CFG, CFG_LOCK, _audit_login, _blocked_reply, _record_failure,
              _session_cookie, _csrf_cookie, _write_guard, totp_verify,
@@ -83,7 +98,7 @@ def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
         if getattr(g, "role", None) != auth.ADMIN:
             return jsonify({"ok": False, "error": "تتطلب حالة الترخيص صلاحية المدير"}), 403
         token = os.environ.get("NABD_LICENSE_TOKEN", "").strip()
-        public_key = os.environ.get("NABD_LICENSE_PUBLIC_KEY", "").strip()
+        public_key = _license_public_key()
         if not token or not public_key:
             return jsonify({"ok": True, "configured": False, "valid": False,
                             "reason": "license_not_configured"})

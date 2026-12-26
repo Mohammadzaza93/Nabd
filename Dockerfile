@@ -14,7 +14,7 @@ WORKDIR /app
 COPY requirements.lock ./
 RUN python -m pip install --no-cache-dir --require-hashes -r requirements.lock
 
-COPY nabd.py db.py snmp.py snmpv3.py discover.py docker_entrypoint.py ./
+COPY nabd.py db.py snmp.py snmpv3.py discover.py docker_entrypoint.py license.py ./
 COPY collector ./collector
 COPY backend ./backend
 COPY frontend ./frontend

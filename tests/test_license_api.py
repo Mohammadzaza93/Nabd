@@ -45,6 +45,7 @@ def test_license_status_restricted_to_admin(monkeypatch):
 def test_license_status_unconfigured(monkeypatch):
     monkeypatch.delenv("NABD_LICENSE_TOKEN", raising=False)
     monkeypatch.delenv("NABD_LICENSE_PUBLIC_KEY", raising=False)
+    monkeypatch.delenv("NABD_LICENSE_PUBLIC_KEY_FILE", raising=False)
     response = _admin().get("/api/license/status")
     assert response.status_code == 200
     assert response.get_json() == {
@@ -82,3 +83,26 @@ def test_license_status_invalid_signature(monkeypatch):
     assert data["configured"] is True
     assert data["valid"] is False
     assert data["reason"] in {"invalid_signature", "malformed_license"}
+
+
+def test_license_status_public_key_from_file(monkeypatch, tmp_path):
+    private, public = generate_keypair()
+    payload = {
+        "license_id": "lic-test-file",
+        "customer": "عميل تجريبي",
+        "plan": "professional",
+        "issued_at": time.time() - 60,
+        "expires_at": time.time() + 3600,
+        "device_limit": 50,
+        "features": ["alerts"],
+    }
+    key_file = tmp_path / "license-public.pem"
+    key_file.write_text(public, encoding="utf-8")
+    monkeypatch.setenv("NABD_LICENSE_TOKEN", issue_license(payload, private))
+    monkeypatch.delenv("NABD_LICENSE_PUBLIC_KEY", raising=False)
+    monkeypatch.setenv("NABD_LICENSE_PUBLIC_KEY_FILE", str(key_file))
+    response = _admin().get("/api/license/status")
+    data = response.get_json()
+    assert response.status_code == 200
+    assert data["configured"] is True and data["valid"] is True
+    assert data["license_id"] == "lic-test-file"
