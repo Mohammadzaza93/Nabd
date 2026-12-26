@@ -236,7 +236,7 @@ jobs:
       - name: SAST (bandit — high severity)
         run: |
           python -m pip install bandit
-          bandit -q -ll -r backend snmp.py snmpv3.py nabd.py
+          bandit -q -lll -r backend collector web discover.py license.py snmp.py snmpv3.py nabd.py
 
       - name: Dependency audit (pip-audit)
         run: |
