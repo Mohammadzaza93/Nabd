@@ -1029,3 +1029,91 @@ dialog.modal form{display:grid;gap:12px;padding:20px;max-height:calc(100dvh - 3r
   dialog.modal,dialog.modal.wide{width:calc(100vw - 1rem);max-width:calc(100vw - 1rem)}
   dialog.modal form{padding:14px}
 }
+
+
+/* Nabd Product UI — commercial polish layer */
+:root{
+  --brand-900:#08111f; --brand-800:#0d1b2d; --brand-700:#123a62;
+  --accent:#29b6f6; --accent-strong:#147de5; --accent2:#7c5cff;
+  --focus:rgba(41,182,246,.24); --shadow-soft:0 10px 30px rgba(2,12,28,.16);
+  --shadow-card:0 2px 8px rgba(2,12,28,.06),0 18px 44px rgba(2,12,28,.07);
+}
+:root[data-theme="light"]{
+  --brand-900:#eef7ff; --brand-800:#e6f2ff; --brand-700:#c9e3ff;
+  --accent:#0878d1; --accent-strong:#075db8; --accent2:#6246d9;
+  --focus:rgba(8,120,209,.18); --shadow-soft:0 10px 30px rgba(14,46,80,.10);
+  --shadow-card:0 2px 8px rgba(14,46,80,.05),0 16px 40px rgba(14,46,80,.07);
+}
+body{background:
+  radial-gradient(ellipse 80% 45% at 0% 0%,rgba(41,182,246,.10),transparent 62%),
+  radial-gradient(ellipse 50% 40% at 100% 0%,rgba(124,92,255,.09),transparent 65%),
+  linear-gradient(180deg,var(--bg),var(--bg2));}
+header{min-height:76px;padding-inline:28px;box-shadow:0 1px 0 rgba(255,255,255,.02),0 8px 26px rgba(0,0,0,.07)}
+.logo{background:linear-gradient(135deg,var(--accent-strong),var(--accent2));box-shadow:0 9px 24px rgba(20,125,229,.25)}
+.brand h1{letter-spacing:-.035em;font-weight:800}
+.brand p{letter-spacing:.01em}
+.wrap{max-width:1720px;padding:26px 28px 56px}
+.shell{grid-template-columns:248px minmax(0,1fr);gap:28px}
+.views{top:98px;padding:10px;border-radius:20px;box-shadow:var(--shadow-card);background:color-mix(in srgb,var(--surface) 94%,transparent)}
+.views button{min-height:44px;padding:10px 13px}
+.views button.active{background:linear-gradient(100deg,rgba(41,182,246,.17),rgba(124,92,255,.12));box-shadow:inset 3px 0 0 var(--accent)}
+.nav-cap{padding-inline:13px;margin-top:5px;color:var(--dim);font-size:10px;letter-spacing:.09em;text-transform:uppercase}
+.nav-foot{padding:14px 12px 8px}
+.hero{padding:24px 26px;border-radius:22px;background:linear-gradient(120deg,color-mix(in srgb,var(--surface) 96%,var(--accent) 4%),var(--surface2));box-shadow:var(--shadow-card)}
+.hero-dot{width:58px;height:58px;border-radius:18px}
+.hero h2{font-size:24px;letter-spacing:-.02em}
+.hero p{font-size:13.5px}
+.cards{gap:14px}
+.card{padding:18px;border-radius:18px;box-shadow:var(--shadow-card);transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+.card:hover{box-shadow:0 12px 32px rgba(2,12,28,.11)}
+.card .k{font-size:12px;letter-spacing:.01em}
+.card b{font-size:32px;font-weight:800}
+.problems-panel,.panel,.scroll,.ap-block,.inc,.ifc,.modal{box-shadow:var(--shadow-card)}
+.problems-head{padding:16px 20px}
+.viewhead{min-height:42px}
+.viewhead h2{font-size:22px;letter-spacing:-.025em}
+.bar{padding:12px 14px;background:color-mix(in srgb,var(--surface) 92%,transparent);border:1px solid var(--line);border-radius:16px;box-shadow:0 5px 18px rgba(2,12,28,.045)}
+.bar input[type=search]{min-height:42px}
+input:not([type=checkbox]):not([type=radio]),select,textarea{min-height:42px}
+.btn{min-height:42px;border-radius:11px;font-weight:700;transition:transform .12s ease,background .15s,border-color .15s,box-shadow .15s}
+.btn:hover{box-shadow:0 5px 14px rgba(2,12,28,.10)}
+.btn.primary{background:linear-gradient(135deg,var(--accent-strong),var(--accent2));box-shadow:0 8px 22px rgba(20,125,229,.22)}
+.btn.primary:hover{transform:translateY(-1px);box-shadow:0 11px 26px rgba(20,125,229,.28)}
+.head-search{height:44px;border-radius:13px}
+.conn{height:42px;font-weight:700}
+.scroll{border-radius:18px}
+table{font-size:13.5px}
+th{letter-spacing:.01em}
+th,td{padding:14px 16px}
+tbody tr{transition:background .12s ease}
+tbody tr:hover{background:color-mix(in srgb,var(--hover) 78%,var(--accent) 22%)}
+.pill{padding:4px 10px;font-weight:700}
+.quick-filters{margin:10px 2px 12px}
+.quick-filters .qf{min-height:34px;padding:6px 14px;font-weight:700}
+.alert{border-radius:14px;padding:14px 16px;box-shadow:0 5px 16px rgba(2,12,28,.045)}
+.toast{border-radius:14px;box-shadow:0 14px 34px rgba(2,12,28,.18)}
+.modal{border-radius:20px}
+.modal form{padding:24px}
+.modal h3{font-size:19px}
+.empty-state{padding:42px 22px}
+.mapwrap{border-radius:20px;box-shadow:inset 0 1px 0 rgba(255,255,255,.05),var(--shadow-card)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px;box-shadow:0 0 0 5px var(--focus)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{box-shadow:0 0 0 4px var(--focus)}
+@media(prefers-reduced-motion:reduce){.card,.btn,tbody tr{transition:none!important}}
+@media(max-width:1100px){
+  header{padding-inline:18px}.wrap{padding-inline:18px}
+  .shell{grid-template-columns:216px minmax(0,1fr);gap:18px}
+}
+@media(max-width:860px){
+  header{padding-inline:14px}.wrap{padding:14px 14px 92px}
+  .shell{display:block}.main{padding-bottom:14px}.hero{padding:20px}
+  .views{box-shadow:0 -8px 28px rgba(2,12,28,.13)}
+}
+@media(max-width:560px){
+  .hero{align-items:flex-start;padding:18px}.hero-dot{width:46px;height:46px;border-radius:14px}
+  .hero h2{font-size:20px}.hero p{font-size:12.5px}.card{padding:13px 12px}
+  .card b{font-size:23px}.viewhead h2{font-size:19px}.bar{padding:10px;gap:8px}
+  .bar input[type=search],.bar select{flex:1 1 100%}
+  .quick-filters{overflow-x:auto;flex-wrap:nowrap;padding-bottom:2px}
+  .quick-filters .qf{flex:0 0 auto}
+}
