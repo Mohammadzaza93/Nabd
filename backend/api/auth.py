@@ -17,7 +17,7 @@ from flask import Blueprint, Response, jsonify, redirect, request
 
 from backend.config import _normalize_config
 from backend.core import auth
-from web.pages import LOGIN_PAGE
+from web.pages import LOGIN_PAGE, MARKETING_PAGE
 
 
 def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
@@ -69,6 +69,11 @@ def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
         if not get_dash_pw():
             return redirect("/")
         return Response(LOGIN_PAGE)
+
+    @bp.route("/welcome")
+    def welcome_page():
+        """صفحة تعريف عامة يمكن مشاركتها مع العملاء قبل تسجيل الدخول."""
+        return Response(MARKETING_PAGE, mimetype="text/html")
 
 
     @bp.route("/api/login", methods=["POST"])

@@ -4224,7 +4224,7 @@ def _auth():
     g.role = auth.ADMIN
     if request.path.startswith("/static/"):
         return None
-    if request.endpoint in ("observability.healthz", "observability.favicon",
+    if request.endpoint in ("auth.welcome_page", "observability.healthz", "observability.favicon",
                             "observability.public_status_page", "observability.api_public_status",
                             "observability.api_widget_summary",
                             "pwa.manifest", "pwa.service_worker",
@@ -4291,7 +4291,7 @@ def _headers(resp):
     if request.path.startswith("/static/"):
         # الملفات الثابتة تحمل رقم إصدار في رابطها: كاش طويل آمن
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-    elif request.path in ("/", "/login") or request.path.startswith("/api/"):
+    elif request.path in ("/", "/login", "/welcome") or request.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store, max-age=0"
     return resp
 
