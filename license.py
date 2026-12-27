@@ -7,6 +7,7 @@ stays with the seller and is never shipped in the customer deployment.
 from __future__ import annotations
 
 import base64
+import binascii
 import json
 import math
 import time
@@ -23,6 +24,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 
 PREFIX = "NABD-LIC1"
 MAX_FUTURE_SKEW_SECONDS = 300
+MAX_TOKEN_LENGTH = 64 * 1024
+REQUIRED_PAYLOAD_FIELDS = {"license_id", "customer", "plan", "issued_at", "expires_at"}
 
 
 def _b64(data: bytes) -> str:
@@ -76,11 +79,16 @@ class LicenseStatus:
 def verify_license(token: str, public_pem: str, *, now: float | None = None) -> LicenseStatus:
     """Verify format, signature and lifetime without contacting a remote service."""
     try:
-        prefix, body, signature = str(token or "").split(".", 2)
+        raw_token = str(token or "")
+        if not raw_token or len(raw_token) > MAX_TOKEN_LENGTH:
+            return LicenseStatus(False, "malformed_license")
+        prefix, body, signature = raw_token.split(".", 2)
         if prefix != PREFIX:
             return LicenseStatus(False, "unsupported_license_format")
         payload = json.loads(_unb64(body).decode("utf-8"))
         if not isinstance(payload, dict):
+            return LicenseStatus(False, "invalid_payload")
+        if not REQUIRED_PAYLOAD_FIELDS.issubset(payload):
             return LicenseStatus(False, "invalid_payload")
         # PEM يصل غالباً من متغير بيئة بسطر واحد فيه \n حرفية بدل فواصل الأسطر.
         pem_text = str(public_pem or "").replace("\\n", "\n").strip()
@@ -91,7 +99,8 @@ def verify_license(token: str, public_pem: str, *, now: float | None = None) -> 
         issued = float(payload["issued_at"])
         expires = float(payload["expires_at"])
     except (ValueError, KeyError, TypeError, json.JSONDecodeError,
-            InvalidSignature) as exc:
+            InvalidSignature, binascii.Error, UnicodeDecodeError,
+            OverflowError, AttributeError) as exc:
         reason = "invalid_signature" if isinstance(exc, InvalidSignature) else "malformed_license"
         return LicenseStatus(False, reason)
     if not (math.isfinite(issued) and math.isfinite(expires)) or expires <= issued:

@@ -114,3 +114,33 @@ def test_soft_enforcement_over_limit_counts_devices():
     assert assessed["state"] == "over_limit"
     assert assessed["over_by"] == 3
     assert assessed["device_count"] == 13
+
+
+def test_malformed_token_never_raises():
+    _, public = generate_keypair()
+    for token in ("NABD-LIC1.!!!!.!!!!", "NABD-LIC1." + ("A" * 70_000)):
+        result = verify_license(token, public)
+        assert result.valid is False
+        assert result.reason == "malformed_license"
+
+
+def test_non_finite_lifetime_is_rejected():
+    private, public = generate_keypair()
+    payload = _payload()
+    payload["expires_at"] = "nan"
+    token = issue_license(payload, private)
+    result = verify_license(token, public)
+    assert result.valid is False
+    assert result.reason == "invalid_lifetime"
+
+
+def test_issue_rejects_missing_required_claim():
+    private, _ = generate_keypair()
+    payload = _payload()
+    del payload["customer"]
+    try:
+        issue_license(payload, private)
+    except ValueError as exc:
+        assert "customer" in str(exc)
+    else:
+        raise AssertionError("issue_license accepted a missing required claim")
