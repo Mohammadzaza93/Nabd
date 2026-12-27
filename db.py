@@ -364,6 +364,8 @@ class Database:
             stmts = [
                 "CREATE TABLE IF NOT EXISTS events(ts REAL, name TEXT, ip TEXT, etype TEXT)",
                 "CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)",
+                "CREATE INDEX IF NOT EXISTS idx_events_etype_ts ON events(etype, ts DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_events_name_ts ON events(name, ts DESC)",
                 """CREATE TABLE IF NOT EXISTS incidents(
                     uid TEXT PRIMARY KEY, name TEXT, ip TEXT, kind TEXT, item TEXT,
                     started REAL, ended REAL, cause TEXT, details TEXT,
@@ -379,19 +381,23 @@ class Database:
                     ts REAL NOT NULL, name TEXT NOT NULL, rtt REAL, cpu REAL, mem REAL,
                     in_bps REAL, out_bps REAL, ports_up INTEGER, ports_total INTEGER)""",
                 "CREATE INDEX IF NOT EXISTS idx_samples_name_ts ON samples(name, ts)",
+                "CREATE INDEX IF NOT EXISTS idx_samples_ts ON samples(ts)",
                 """CREATE TABLE IF NOT EXISTS sample_hourly(
                     ts REAL NOT NULL, name TEXT NOT NULL, rtt REAL, cpu REAL, mem REAL,
                     in_bps REAL, out_bps REAL, ports_up INTEGER, ports_total INTEGER,
                     samples INTEGER)""",
                 "CREATE INDEX IF NOT EXISTS idx_sample_hourly_name_ts ON sample_hourly(name, ts)",
+                "CREATE INDEX IF NOT EXISTS idx_sample_hourly_ts ON sample_hourly(ts)",
                 """CREATE TABLE IF NOT EXISTS sensor_samples(
                     ts REAL NOT NULL, name TEXT NOT NULL, sensor TEXT NOT NULL,
                     value REAL, state TEXT)""",
                 "CREATE INDEX IF NOT EXISTS idx_sensor_name_ts ON sensor_samples(name, sensor, ts)",
+                "CREATE INDEX IF NOT EXISTS idx_sensor_samples_ts ON sensor_samples(ts)",
                 """CREATE TABLE IF NOT EXISTS sensor_samples_hourly(
                     ts REAL NOT NULL, name TEXT NOT NULL, sensor TEXT NOT NULL,
                     value REAL, state TEXT, samples INTEGER)""",
                 "CREATE INDEX IF NOT EXISTS idx_sensor_hourly_name_ts ON sensor_samples_hourly(name, sensor, ts)",
+                "CREATE INDEX IF NOT EXISTS idx_sensor_hourly_ts ON sensor_samples_hourly(ts)",
                 """CREATE TABLE IF NOT EXISTS service_quality(
                     ts REAL NOT NULL, target TEXT NOT NULL, kind TEXT NOT NULL,
                     ok INTEGER, latency_ms REAL, loss_pct REAL, jitter_ms REAL,
@@ -469,6 +475,8 @@ class Database:
             """CREATE TABLE IF NOT EXISTS events(
                 ts DOUBLE PRECISION, name TEXT, ip TEXT, etype TEXT)""",
             "CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)",
+            "CREATE INDEX IF NOT EXISTS idx_events_etype_ts ON events(etype, ts DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_events_name_ts ON events(name, ts DESC)",
             """CREATE TABLE IF NOT EXISTS incidents(
                 uid TEXT PRIMARY KEY, name TEXT, ip TEXT, kind TEXT, item TEXT,
                 started DOUBLE PRECISION, ended DOUBLE PRECISION, cause TEXT, details TEXT,
@@ -485,20 +493,24 @@ class Database:
                 cpu DOUBLE PRECISION, mem DOUBLE PRECISION, in_bps DOUBLE PRECISION,
                 out_bps DOUBLE PRECISION, ports_up INTEGER, ports_total INTEGER)""",
             "CREATE INDEX IF NOT EXISTS idx_samples_name_ts ON samples(name, ts)",
+            "CREATE INDEX IF NOT EXISTS idx_samples_ts ON samples(ts)",
             """CREATE TABLE IF NOT EXISTS sample_hourly(
                 ts DOUBLE PRECISION NOT NULL, name TEXT NOT NULL, rtt DOUBLE PRECISION,
                 cpu DOUBLE PRECISION, mem DOUBLE PRECISION, in_bps DOUBLE PRECISION,
                 out_bps DOUBLE PRECISION, ports_up INTEGER, ports_total INTEGER,
                 samples INTEGER)""",
             "CREATE INDEX IF NOT EXISTS idx_sample_hourly_name_ts ON sample_hourly(name, ts)",
+            "CREATE INDEX IF NOT EXISTS idx_sample_hourly_ts ON sample_hourly(ts)",
             """CREATE TABLE IF NOT EXISTS sensor_samples(
                 ts DOUBLE PRECISION NOT NULL, name TEXT NOT NULL, sensor TEXT NOT NULL,
                 value DOUBLE PRECISION, state TEXT)""",
             "CREATE INDEX IF NOT EXISTS idx_sensor_name_ts ON sensor_samples(name, sensor, ts)",
+            "CREATE INDEX IF NOT EXISTS idx_sensor_samples_ts ON sensor_samples(ts)",
             """CREATE TABLE IF NOT EXISTS sensor_samples_hourly(
                 ts DOUBLE PRECISION NOT NULL, name TEXT NOT NULL, sensor TEXT NOT NULL,
                 value DOUBLE PRECISION, state TEXT, samples INTEGER)""",
             "CREATE INDEX IF NOT EXISTS idx_sensor_hourly_name_ts ON sensor_samples_hourly(name, sensor, ts)",
+            "CREATE INDEX IF NOT EXISTS idx_sensor_hourly_ts ON sensor_samples_hourly(ts)",
             """CREATE TABLE IF NOT EXISTS service_quality(
                 ts DOUBLE PRECISION NOT NULL, target TEXT NOT NULL, kind TEXT NOT NULL,
                 ok INTEGER, latency_ms DOUBLE PRECISION, loss_pct DOUBLE PRECISION,
