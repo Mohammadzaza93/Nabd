@@ -62,6 +62,7 @@ try:
     from backend.runtime import AppRuntime
     from backend.services.notifications import NotificationService
     from backend.services.alerts import AlertService
+    from backend.services.device_store import DeviceStore, normalize_device as _normalize_device
     from backend.storage.retention import RetentionPolicy
     from backend.storage.time_series import SampleStore
     from collector.publisher import ResultPublisher
@@ -88,11 +89,18 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     from backend.runtime import AppRuntime
     from backend.services.notifications import NotificationService
     from backend.services.alerts import AlertService
+    from backend.services.device_store import DeviceStore, normalize_device as _normalize_device
     from backend.storage.retention import RetentionPolicy
     from backend.storage.time_series import SampleStore
     from collector.publisher import ResultPublisher
     from collector.probes.ping import PingProbe
     from collector.scheduler import ProbeScheduler, as_targets
+
+from backend.domain.device_config import (
+    dev_settings as _device_settings,
+    make_dev as _make_device,
+    parse_sensors as _parse_device_sensors,
+)
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -314,6 +322,12 @@ def _init_state():
                             net=NET, maint_sched_done=MAINT_SCHED_DONE,
                             mfa_pending=MFA_PENDING, token_roles=TOKEN_ROLES,
                             last_ros_wifi=LAST_ROS_WIFI)
+    DEVICE_STORE.bind_state(
+        lock=LOCK, csv_lock=CSV_LOCK, devs=DEVS, make_dev=make_dev,
+        normalize=normalize_device, dev_settings=dev_settings,
+        close_incidents=close_incidents, db_exec=db_exec, runtime=RUNTIME,
+        ping_tracker_get=lambda: PING_TRACKER,
+    )
 
     # Backward-compatible aliases for existing tests/plugins; state is owned by RUNTIME.
     SNMP_LOCK = RUNTIME.snmp_lock
@@ -666,6 +680,9 @@ def now_str():
 
 def log(msg):
     print(f"[{now_str()}] {msg}", flush=True)
+
+
+DEVICE_STORE = DeviceStore(DEVICES_PATH, log=log)
 
 
 def fmt_dur(sec):
@@ -1189,195 +1206,60 @@ def ack_alert(key, ack=True, status="acknowledged", note="", name=""):
 
 
 # ---------------------------------------------------------------- الأجهزة
-def _dev_num(row, key, default=0.0):
-    try:
-        value = float(str(row.get(key) or "").strip())
-        return value if value == value and abs(value) != float("inf") else default
-    except (TypeError, ValueError):
-        return default
-
-
-# أسماء المستشعرات تُعرض في الواجهة؛ نمنع رموز HTML هنا أيضًا (دفاع إضافي
-# أمام أي خطأ مستقبلي في الواجهة، وليس بديلًا عن textContent في المتصفح).
-_SENSOR_NAME_BAD = frozenset("<>\"'&`=")
-
 
 def parse_sensors(value, strict=False):
-    """يقرأ مستشعرات SNMP المخصصة من JSON ويتجاهل الإدخالات غير الصالحة.
-
-    في وضع strict يُبلّغ عن الخطأ بدل تجاهله، حتى تظهر رسالة واضحة في اللوحة
-    عندما يُدخل المستخدم OID أو اسماً غير صالحاً.
-    """
-    def bad(message):
-        if strict:
-            raise ValueError(message)
-        log("تنبيه: " + message + " — تم تجاهل المستشعرات غير الصالحة")
-        return []
-
-    def skip(message):
-        if strict:
-            raise ValueError(message)
-        log("تنبيه: " + message + " — تم تجاهل هذا المستشعر")
-
-    if isinstance(value, list):
-        raw = value
-    else:
-        text = str(value or "").strip()
-        if not text:
-            return []
-        try:
-            raw = json.loads(text)
-        except (TypeError, ValueError):
-            return bad("تعذّر قراءة مستشعرات SNMP (JSON غير صالح)")
-    if not isinstance(raw, list):
-        return bad("مستشعرات SNMP يجب أن تكون قائمة")
-    if len(raw) > 16:
-        skip("عدد المستشعرات يتجاوز 16 — سيُحتفظ بالستة عشر الأولى")
-
-    def number(item, key, default=0.0):
-        value = item.get(key, default)
-        if value is None or str(value).strip() == "":
-            return default
-        try:
-            v = float(value)
-        except (TypeError, ValueError):
-            skip(f"قيمة غير صالحة في «{key}» للمستشعر: {value}")
-            return default
-        return v if v == v and abs(v) != float("inf") else default
-
-    out, seen = [], set()
-    for index, item in enumerate(raw[:16], 1):
-        if not isinstance(item, dict):
-            skip(f"المستشعر رقم {index} غير صالح")
-            continue
-        oid = str(item.get("oid") or "").strip().strip(".")
-        if not re.fullmatch(r"\d+(?:\.\d+){2,}", oid):
-            skip(f"OID غير صالح في المستشعر رقم {index}: {oid or 'فارغ'}")
-            continue
-        name = str(item.get("name") or "").strip()[:40]
-        if not name:
-            skip(f"اسم المستشعر رقم {index} فارغ")
-            continue
-        if any(ch in _SENSOR_NAME_BAD for ch in name) or any(ord(ch) < 32 for ch in name):
-            skip(f"اسم المستشعر رقم {index} يحتوي رموز HTML أو تحكم غير مسموحة")
-            continue
-        if name.lower() in seen:
-            skip(f"اسم المستشعر «{name}» مكرر")
-            continue
-        seen.add(name.lower())
-        out.append({"oid": oid, "name": name,
-                    "unit": str(item.get("unit") or "").strip()[:12],
-                    "warn": number(item, "warn"), "crit": number(item, "crit"),
-                    "scale": number(item, "scale", 1.0) or 1.0,
-                    "low": bool(item.get("low", False))})
-    return out
+    """واجهة توافق قديمة لتحليل مستشعرات الجهاز."""
+    return _parse_device_sensors(value, strict=strict, log=log)
 
 
 def dev_settings(row):
-    """العتبات الخاصة بالجهاز؛ القيمة الفارغة تعني استخدام الإعداد العام."""
-    def integer(key):
-        value = _dev_num(row, key, None)
-        return None if value is None else int(value)
-
-    return {
-        "cpu_warn": integer("cpu_warn"),
-        "mem_warn": integer("mem_warn"),
-        "rtt_warn": _dev_num(row, "rtt_warn", None),
-        "sfp_rx_min": _dev_num(row, "sfp_rx_min", None),
-        "sensors": parse_sensors(row.get("sensors")),
-    }
+    """واجهة توافق قديمة لإعدادات الجهاز."""
+    return _device_settings(row, parse_sensors_fn=parse_sensors)
 
 
 def make_dev(row):
-    return {
-        "name": row["name"],
-        "ip": row["ip"],
-        "kind": (row.get("kind") or "device").strip() or "device",
-        "parent": (row.get("parent") or "").strip(),
-        "parent_port": (row.get("parent_port") or "").strip(),
-        "agent": (row.get("agent") or "").strip(),
-        "mac": (row.get("mac") or "").strip().lower(),
-        "site": (row.get("site") or "").strip(),
-        "location": (row.get("location") or "").strip(),
-        "gps": (row.get("gps") or "").strip(),
-        "provider": (row.get("provider") or "").strip(),
-        "model": (row.get("model") or "").strip(),
-        "peer": (row.get("peer") or "").strip(),
-        "band": (row.get("band") or "").strip(),
-        "group": (row.get("group") or "عام").strip() or "عام",
-        "fails": 0,
-        "raw": "unknown",
-        "eff": "unknown",
-        "since": time.time(),
-        "down_at": None,
-        "alerted": False,
-        "rtt": None,
-        "last_ok": None,
-        "ports": [],
-        "ports_at": None,
-        "snmp": (row.get("snmp") or "").strip().lower(),
-        "snmp_community": (row.get("snmp_community") or "").strip(),
-        "profile": (row.get("profile") or "auto").strip().lower() or "auto",
-        "limits": dev_settings(row),
-    }
+    """واجهة توافق قديمة لبناء حالة الجهاز داخل الذاكرة."""
+    return _make_device(row, parse_sensors_fn=parse_sensors)
 
 
 def load_devices():
-    from backend.services.device_store import load_devices as _load
-    return _load(DEVICES_PATH, log=log, valid_ip=valid_ip, make_dev=make_dev)
+    return DEVICE_STORE.load(valid_ip=valid_ip)
 
 
 # ---------------------------------------------------------------- تحميل/حفظ الأجهزة
-CSV_FIELDS = ("name", "ip", "kind", "parent", "group", "snmp",
-              "snmp_community", "profile", "cpu_warn", "mem_warn",
-              "rtt_warn", "sfp_rx_min", "sensors", "parent_port", "agent", "mac",
-              "site", "location", "gps", "provider", "model", "peer", "band")
-CSV_LOCK = threading.RLock()
+CSV_FIELDS = DEVICE_STORE.csv_fields
+CSV_LOCK = DEVICE_STORE.csv_lock
 
 
 def _read_csv_rows():
-    """يقرأ devices.csv ويعيد قائمة الأجهزة مع قيم افتراضية آمنة."""
-    from backend.services.device_store import read_csv_rows as _read
-    return _read(DEVICES_PATH, csv_fields=CSV_FIELDS, log=log)
+    """واجهة توافق قديمة لقراءة الأجهزة."""
+    return DEVICE_STORE.read_rows()
 
 
 def _write_csv_rows(rows, fields=None):
-    """ترحيل قديم: إن وُجد CSV قديم ولم توجد قاعدة بيانات ينقله مرة واحدة."""
-    from backend.services.device_store import write_csv_rows as _write
-    return _write(DEVICES_PATH, rows, csv_fields=CSV_FIELDS, fields=fields)
+    """واجهة توافق قديمة لكتابة الأجهزة."""
+    return DEVICE_STORE.write_rows(rows, fields)
 
 
 def _backup(path):
-    from backend.services.device_store import backup_file as _backup_file
-    return _backup_file(path, log=log)
+    return DEVICE_STORE.backup(path)
 
 
 def normalize_device(data):
     """يحفظ الأجهزة إلى CSV. يُستدعى عند التعديل من الواجهة."""
-    from backend.services.device_store import normalize_device as _normalize
-    return _normalize(data, valid_ip=valid_ip, parse_sensors=parse_sensors)
+    return _normalize_device(data, valid_ip=valid_ip, parse_sensors=parse_sensors)
 
 
 def add_device(data):
-    from backend.services.device_store import add_device as _add
-    return _add(data, normalize=normalize_device, lock=LOCK, devs=DEVS, csv_lock=CSV_LOCK,
-                read_rows=_read_csv_rows, write_rows=_write_csv_rows, make_dev=make_dev)
+    return DEVICE_STORE.add(data)
 
 
 def update_device(old_name, data):
-    from backend.services.device_store import update_device as _update
-    return _update(old_name, data, normalize=normalize_device, lock=LOCK, devs=DEVS,
-                   csv_lock=CSV_LOCK, read_rows=_read_csv_rows, write_rows=_write_csv_rows,
-                   make_dev=make_dev, dev_settings=dev_settings, close_incidents=close_incidents,
-                   db_exec=db_exec, log=log, runtime=RUNTIME)
+    return DEVICE_STORE.update(old_name, data)
 
 
 def delete_device(name):
-    from backend.services.device_store import delete_device as _delete
-    return _delete(name, lock=LOCK, devs=DEVS, csv_lock=CSV_LOCK,
-                   read_rows=_read_csv_rows, write_rows=_write_csv_rows,
-                   ping_tracker_get=lambda: PING_TRACKER,
-                   close_incidents=close_incidents, db_exec=db_exec, log=log)
+    return DEVICE_STORE.delete(name)
 
 
 def ping(ip, timeout=None, samples=None, interval=None):

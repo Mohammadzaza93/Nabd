@@ -7,8 +7,90 @@ import csv
 import json
 import os
 import shutil
+import threading
 import time
 from datetime import datetime
+
+
+DEFAULT_CSV_FIELDS = ("name", "ip", "kind", "parent", "group", "snmp",
+                      "snmp_community", "profile", "cpu_warn", "mem_warn",
+                      "rtt_warn", "sfp_rx_min", "sensors", "parent_port", "agent", "mac",
+                      "site", "location", "gps", "provider", "model", "peer", "band")
+
+
+class DeviceStore:
+    """مدير تخزين الأجهزة وحالتها المشتركة.
+
+    يملك تفاصيل ملف devices.csv وأقفال القراءة/الكتابة، بينما تُحقن له
+    حالة التطبيق والـ callbacks حتى يبقى التخزين مستقلاً عن Flask وnabd.py.
+    """
+
+    def __init__(self, path, *, log, csv_fields=DEFAULT_CSV_FIELDS):
+        self.path = os.fspath(path)
+        self.log = log
+        self.csv_fields = tuple(csv_fields)
+        self.lock = threading.RLock()
+        self.csv_lock = threading.RLock()
+        self.devs = {}
+        self.make_dev = None
+        self.normalize_fn = None
+        self.dev_settings = None
+        self.close_incidents = None
+        self.db_exec = None
+        self.runtime = None
+        self.ping_tracker_get = None
+
+    def bind_state(self, *, lock, csv_lock, devs, make_dev, normalize,
+                   dev_settings, close_incidents, db_exec, runtime,
+                   ping_tracker_get):
+        """يربط الحالة الحية للتطبيق دون نقلها أو نسخها إلى الخدمة."""
+        self.lock = lock
+        self.csv_lock = csv_lock
+        self.devs = devs
+        self.make_dev = make_dev
+        self.normalize_fn = normalize
+        self.dev_settings = dev_settings
+        self.close_incidents = close_incidents
+        self.db_exec = db_exec
+        self.runtime = runtime
+        self.ping_tracker_get = ping_tracker_get
+
+    def read_rows(self):
+        return read_csv_rows(self.path, csv_fields=self.csv_fields, log=self.log)
+
+    def write_rows(self, rows, fields=None):
+        return write_csv_rows(self.path, rows, csv_fields=self.csv_fields, fields=fields)
+
+    def backup(self, path):
+        return backup_file(path, log=self.log)
+
+    def load(self, *, valid_ip):
+        return load_devices(self.path, log=self.log, valid_ip=valid_ip, make_dev=self.make_dev)
+
+    def normalize(self, data):
+        return self.normalize_fn(data)
+
+    def add(self, data):
+        return add_device(data, normalize=self.normalize, lock=self.lock, devs=self.devs,
+                          csv_lock=self.csv_lock, read_rows=self.read_rows,
+                          write_rows=self.write_rows, make_dev=self.make_dev)
+
+    def update(self, old_name, data):
+        return update_device(
+            old_name, data, normalize=self.normalize, lock=self.lock, devs=self.devs,
+            csv_lock=self.csv_lock, read_rows=self.read_rows, write_rows=self.write_rows,
+            make_dev=self.make_dev, dev_settings=self.dev_settings,
+            close_incidents=self.close_incidents, db_exec=self.db_exec, log=self.log,
+            runtime=self.runtime,
+        )
+
+    def delete(self, name):
+        return delete_device(
+            name, lock=self.lock, devs=self.devs, csv_lock=self.csv_lock,
+            read_rows=self.read_rows, write_rows=self.write_rows,
+            ping_tracker_get=self.ping_tracker_get, close_incidents=self.close_incidents,
+            db_exec=self.db_exec, log=self.log,
+        )
 
 
 def read_csv_rows(path, *, csv_fields, log):

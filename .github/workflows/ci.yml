@@ -227,6 +227,7 @@ jobs:
             tests/test_application_use_cases.py tests/test_backup_encryption.py \
             tests/test_bootstrap.py tests/test_config.py tests/test_domain.py \
             tests/test_infrastructure.py tests/test_insights_api.py \
+            tests/test_db_indexes.py \
             tests/test_license.py tests/test_license_api.py \
             tests/test_notifications_service.py tests/test_pwa.py \
             tests/test_routeros_wifi.py tests/test_runtime.py \
