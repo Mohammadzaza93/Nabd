@@ -138,6 +138,17 @@ discover:
   new_group: "مكتشف"                  # مجموعة الأجهزة المكتشفة
   max_new_per_run: 400
 
+# مصدر UniFi اختياري لعملاء الواي فاي (قراءة فقط — لا يُفعّل تلقائياً)
+unifi:
+  enabled: false
+  url: ""                    # عنوان UniFi Network Application
+  site: "default"
+  api_key: ""                # يفضّل API Key بصلاحيات قراءة فقط
+  user: ""                   # بديل قديم عند عدم استخدام api_key
+  password: ""               # لا تضعها في مستودع عام؛ استخدم مدير أسرار
+  verify_tls: true           # لا تعطل التحقق إلا في بيئة اختبار معزولة
+  timeout: 10
+
 # الفحص الذاتي من السيرفر (بدون إعداد على الراوتر): python nabd.py --scan
 scan:
   subnets: []   # فارغ = يكتشف شبكات هذا الجهاز تلقائياً (يدعم CIDR مثل 172.25.10.0/24)

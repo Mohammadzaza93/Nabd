@@ -157,6 +157,92 @@ def fetch_wifi_clients(cfg):
             pass
 
 
+def fetch_unifi_clients(cfg):
+    """يجلب عملاء UniFi عبر واجهة Network Application بصيغة موحّدة.
+
+    الإعداد اختياري تحت ``cfg['unifi']``. يدعم API Key عبر ``api_key`` أو
+    تسجيل الدخول المحلي عبر ``user``/``password``. لا يُعطّل التحقق من TLS
+    افتراضياً، ولا يسجل بيانات الاعتماد، ويعيد قائمة فارغة عند فشل المصدر
+    حتى لا يوقف دورة المراقبة الأساسية.
+    """
+    import requests
+
+    unifi = cfg.get("unifi") or {}
+    if not _bool(unifi.get("enabled"), default=False):
+        return []
+    base_url = str(unifi.get("url") or "").strip().rstrip("/")
+    site = str(unifi.get("site") or "default").strip() or "default"
+    if not base_url or not site or any(ch in site for ch in "/?#"):
+        return []
+    try:
+        timeout = min(30.0, max(1.0, float(unifi.get("timeout", 10))))
+    except (TypeError, ValueError):
+        timeout = 10.0
+    verify_tls = bool(unifi.get("verify_tls", True))
+    api_key = str(unifi.get("api_key") or "").strip()
+    user = str(unifi.get("user") or "").strip()
+    password = str(unifi.get("password") or "")
+    session = requests.Session()
+    session.verify = verify_tls
+    try:
+        if api_key:
+            session.headers.update({"X-API-KEY": api_key})
+        else:
+            if not user or not password:
+                return []
+            login = session.post(
+                f"{base_url}/api/auth/login",
+                json={"username": user, "password": password},
+                timeout=timeout,
+            )
+            if login.status_code < 200 or login.status_code >= 300:
+                return []
+        paths = (
+            f"{base_url}/proxy/network/api/s/{site}/stat/sta",
+            f"{base_url}/api/s/{site}/stat/sta",
+        )
+        response = None
+        for url in paths:
+            candidate = session.get(url, timeout=timeout)
+            response = candidate
+            if candidate.status_code != 404:
+                break
+        if response is None or response.status_code < 200 or response.status_code >= 300:
+            return []
+        payload = response.json()
+        rows = payload.get("data", []) if isinstance(payload, dict) else payload
+        if not isinstance(rows, list):
+            return []
+        out = []
+        seen = set()
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            mac = _mac(row.get("mac") or row.get("mac_address")).lower()
+            if not mac or mac in seen:
+                continue
+            seen.add(mac)
+            out.append({
+                "mac": mac,
+                "ip": str(row.get("ip") or row.get("last_ip") or "").strip(),
+                "name": str(row.get("hostname") or row.get("name") or "").strip(),
+                "ap": str(row.get("ap_name") or row.get("ap_mac") or "").strip(),
+                "ssid": str(row.get("essid") or row.get("ssid") or "").strip(),
+                "signal": _num_text(row.get("signal") or row.get("rssi")),
+                "tx_rate": _num_text(row.get("tx_bytes-r") or row.get("tx_rate")),
+                "rx_rate": _num_text(row.get("rx_bytes-r") or row.get("rx_rate")),
+                "uptime": row.get("uptime", ""),
+            })
+        return out
+    except (OSError, ValueError, TypeError, requests.RequestException):
+        return []
+    finally:
+        try:
+            session.close()
+        except Exception:
+            pass
+
+
 def _resolve(name, vlan_parent):
     """يتتبع واجهة VLAN حتى المنفذ الفيزيائي تحتها."""
     seen = set()

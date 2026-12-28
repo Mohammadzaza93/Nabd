@@ -231,7 +231,7 @@ jobs:
             tests/test_device_config.py tests/test_device_store.py \
             tests/test_license.py tests/test_license_api.py \
             tests/test_notifications_service.py tests/test_pwa.py \
-            tests/test_routeros_wifi.py tests/test_runtime.py \
+            tests/test_routeros_wifi.py tests/test_unifi.py tests/test_runtime.py \
             tests/test_runtime_aliases.py tests/test_security_fixes.py \
             tests/test_tools.py
 
