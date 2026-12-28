@@ -150,6 +150,7 @@ unifi:
   ca_bundle: ""              # أو NABD_UNIFI_CA_BUNDLE لشهادة CA داخلية
   timeout: 10
   max_clients: 5000           # حد حماية من استجابة ضخمة أو Controller معطوب
+  sync_minutes: 10            # تكرار مزامنة العملاء؛ الحد الأدنى دقيقة واحدة
 
 # الفحص الذاتي من السيرفر (بدون إعداد على الراوتر): python nabd.py --scan
 scan:

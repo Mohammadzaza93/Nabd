@@ -5028,6 +5028,7 @@ def run_discovery(live=True):
 
 
 LAST_ROS_WIFI = {"at": 0.0}
+LAST_UNIFI_WIFI = {"at": 0.0}
 
 
 def routeros_wifi_sync():
@@ -5058,6 +5059,45 @@ def routeros_wifi_sync():
     arp = {mac: (info or {}).get("ip") for mac, info in (names or {}).items()}
     track_wifi(ap, wifi, arp, time.time())
     return len(wifi)
+
+
+def unifi_wifi_sync():
+    """يجلب عملاء UniFi ويحدّثهم في جدول العملاء عبر مسار التتبع الموحد."""
+    unifi = CFG.get("unifi") if isinstance(CFG, dict) else None
+    if not isinstance(unifi, dict) or not unifi.get("enabled"):
+        return 0
+    import discover
+
+    items = discover.fetch_unifi_clients(CFG)
+    if not items:
+        return 0
+    with LOCK:
+        by_name = {str(d.get("name") or "").strip().lower(): name
+                   for name, d in DEVS.items() if d.get("name")}
+        by_mac = {_mac_norm(d.get("mac")): name for name, d in DEVS.items()
+                  if _mac_norm(d.get("mac"))}
+    grouped = {}
+    for item in items:
+        hint = str(item.get("ap") or "").strip()
+        ap = by_name.get(hint.lower()) or by_mac.get(_mac_norm(hint))
+        if not ap:
+            continue
+        grouped.setdefault(ap, []).append(item)
+    total = 0
+    now = time.time()
+    for ap, clients in grouped.items():
+        wifi = [{
+            "kind": "client", "mac": x["mac"], "name": x.get("name") or "",
+            "ip": x.get("ip") or "", "ssid": x.get("ssid") or "",
+            "signal": x.get("signal"), "noise": None, "snr": None,
+            "tx_rate": x.get("tx_rate"), "rx_rate": x.get("rx_rate"),
+            "ccq": None, "freq": None, "band": "", "uptime": x.get("uptime"),
+            "tx_bytes": None, "rx_bytes": None, "source": "unifi",
+        } for x in clients]
+        arp = {x["mac"]: x.get("ip") or "" for x in clients}
+        track_wifi(ap, wifi, arp, now)
+        total += len(wifi)
+    return total
 
 
 def _mac_norm(value):
@@ -5273,6 +5313,17 @@ def discover_loop():
                     log(f"RouterOS: حُدّث {n} عميل واي فاي")
         except Exception as e:
             log(f"تعذر جلب عملاء RouterOS: {e}")
+        try:
+            unifi = CFG.get("unifi") if isinstance(CFG, dict) else None
+            sync_minutes = _as_float((unifi or {}).get("sync_minutes", 10), 10, 1)
+            if (isinstance(unifi, dict) and unifi.get("enabled")
+                    and time.time() - LAST_UNIFI_WIFI["at"] >= sync_minutes * 60):
+                LAST_UNIFI_WIFI["at"] = time.time()
+                n = unifi_wifi_sync()
+                if n:
+                    log(f"UniFi: حُدّث {n} عميل واي فاي")
+        except Exception as e:
+            log(f"تعذر جلب عملاء UniFi: {e}")
         time.sleep(10)
 
 
