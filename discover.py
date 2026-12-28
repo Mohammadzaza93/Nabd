@@ -13,6 +13,7 @@
 ("true"/"false"/"yes"/"no")، ولذلك نستخدم _bool للتعامل مع الحالتين.
 """
 import ipaddress
+import os
 import re
 
 IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
@@ -178,12 +179,21 @@ def fetch_unifi_clients(cfg):
         timeout = min(30.0, max(1.0, float(unifi.get("timeout", 10))))
     except (TypeError, ValueError):
         timeout = 10.0
-    verify_tls = bool(unifi.get("verify_tls", True))
-    api_key = str(unifi.get("api_key") or "").strip()
+    verify_value = unifi.get("verify_tls", True)
+    verify_tls = (_bool(verify_value, default=True)
+                  if isinstance(verify_value, (bool, int, float, str)) else True)
+    ca_bundle = (str(unifi.get("ca_bundle") or "").strip()
+                 or os.environ.get("NABD_UNIFI_CA_BUNDLE", "").strip())
+    api_key = (str(unifi.get("api_key") or "").strip()
+               or os.environ.get("NABD_UNIFI_API_KEY", "").strip())
     user = str(unifi.get("user") or "").strip()
-    password = str(unifi.get("password") or "")
+    password = str(unifi.get("password") or os.environ.get("NABD_UNIFI_PASSWORD", ""))
+    try:
+        max_clients = min(10000, max(1, int(unifi.get("max_clients", 5000))))
+    except (TypeError, ValueError):
+        max_clients = 5000
     session = requests.Session()
-    session.verify = verify_tls
+    session.verify = ca_bundle or verify_tls
     try:
         if api_key:
             session.headers.update({"X-API-KEY": api_key})
@@ -215,7 +225,7 @@ def fetch_unifi_clients(cfg):
             return []
         out = []
         seen = set()
-        for row in rows:
+        for row in rows[:max_clients]:
             if not isinstance(row, dict):
                 continue
             mac = _mac(row.get("mac") or row.get("mac_address")).lower()

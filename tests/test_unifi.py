@@ -88,3 +88,25 @@ def test_unifi_disabled_or_invalid_site_is_noop():
     assert discover.fetch_unifi_clients({"unifi": {"enabled": True,
                                                     "url": "https://u",
                                                     "site": "bad/site"}}) == []
+
+
+def test_unifi_environment_secrets_tls_text_and_client_cap(monkeypatch):
+    session = Session([Response(200, {"data": [
+        {"mac": "00:00:00:00:00:01"},
+        {"mac": "00:00:00:00:00:02"},
+    ]})])
+    fake_requests = types.SimpleNamespace(
+        Session=lambda: session,
+        RequestException=RuntimeError,
+    )
+    monkeypatch.setitem(sys.modules, "requests", fake_requests)
+    monkeypatch.setenv("NABD_UNIFI_API_KEY", "environment-token")
+    monkeypatch.setenv("NABD_UNIFI_CA_BUNDLE", "/etc/ssl/internal-ca.pem")
+
+    items = discover.fetch_unifi_clients({"unifi": {
+        "enabled": True, "url": "https://unifi.example", "verify_tls": "false",
+        "max_clients": 1,
+    }})
+    assert len(items) == 1
+    assert session.headers == {"X-API-KEY": "environment-token"}
+    assert session.verify == "/etc/ssl/internal-ca.pem"

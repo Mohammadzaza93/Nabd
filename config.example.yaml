@@ -143,11 +143,13 @@ unifi:
   enabled: false
   url: ""                    # عنوان UniFi Network Application
   site: "default"
-  api_key: ""                # يفضّل API Key بصلاحيات قراءة فقط
+  api_key: ""                # أو NABD_UNIFI_API_KEY؛ بصلاحيات قراءة فقط
   user: ""                   # بديل قديم عند عدم استخدام api_key
-  password: ""               # لا تضعها في مستودع عام؛ استخدم مدير أسرار
+  password: ""               # أو NABD_UNIFI_PASSWORD؛ لا تضعها في مستودع عام
   verify_tls: true           # لا تعطل التحقق إلا في بيئة اختبار معزولة
+  ca_bundle: ""              # أو NABD_UNIFI_CA_BUNDLE لشهادة CA داخلية
   timeout: 10
+  max_clients: 5000           # حد حماية من استجابة ضخمة أو Controller معطوب
 
 # الفحص الذاتي من السيرفر (بدون إعداد على الراوتر): python nabd.py --scan
 scan:
