@@ -49,7 +49,9 @@
   Webhook/Slack/Teams/تصعيد) بحقن صريح (PR #27)
 - [x] `backend/services/alerts.py` — حساب التنبيهات النشطة بلقطة أجهزة/SNMP
   محقونة (PR #28)
-- [ ] بقية الخدمات في `backend/services/` (تشخيص، أجهزة)
+- [x] `backend/services/diagnosis.py` — تشخيص الانقطاعات والاستعلام بعد التعافي
+- [x] `backend/services/device_store.py` — مخزن الأجهزة وCRUD و`devices.csv`
+- [ ] مراجعة الخدمات المتبقية وتخفيف الاعتماد على globals في `nabd.py`
 
 ## المرحلة 3: مصادر البيانات (قيد التنفيذ)
 
