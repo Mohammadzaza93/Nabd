@@ -20,6 +20,7 @@ import hmac
 import ipaddress
 import json
 import os
+import random
 from pathlib import Path
 import platform
 import queue
@@ -4351,6 +4352,7 @@ def _problems_snapshot():
     return build_problems(
         active_alerts(), _devices_snapshot(), diagnoses=diagnoses,
         net=dict(NET), snmp_states=_states_snapshot(), weak_clients=weak,
+        source_health=source_health_snapshot(),
         last_check=LAST_CYCLE.get("at") or None)
 
 
@@ -5118,60 +5120,134 @@ def run_discovery(live=True):
     return new
 
 
+SOURCE_HEALTH = {}
+
+
+def _source_health_update(source, result, *, interval=600, matched=0,
+                          unmatched=0, aps=None):
+    """يحدّث صحة مصدر عملاء ويضبط موعد المحاولة التالية مع تراجع عند الفشل."""
+    now = time.time()
+    entry = SOURCE_HEALTH.setdefault(source, {
+        "source": source, "ok": True, "enabled": True, "last_attempt": None,
+        "last_success": None, "since": None, "error": "", "error_code": "",
+        "partial": False, "consecutive_failures": 0, "clients_seen": 0,
+        "clients_matched": 0, "clients_unmatched": 0, "next_attempt_at": 0.0,
+        "aps": []})
+    entry["last_attempt"] = now
+    entry["enabled"] = not result.get("disabled")
+    entry["partial"] = bool(result.get("partial"))
+    entry["clients_seen"] = len(result.get("clients") or [])
+    entry["clients_matched"] = matched
+    entry["clients_unmatched"] = unmatched
+    if aps is not None:
+        known = [a for a in entry.get("aps") or [] if a in DEVS]
+        entry["aps"] = sorted(set(known) | set(aps))
+    if result.get("ok"):
+        entry.update({"ok": True, "last_success": now, "since": None,
+                      "error": result.get("error") or "",
+                      "error_code": result.get("error_code") or "",
+                      "consecutive_failures": 0,
+                      "next_attempt_at": now + max(60, interval)})
+    else:
+        failures = int(entry.get("consecutive_failures") or 0) + 1
+        entry["consecutive_failures"] = failures
+        entry["ok"] = False
+        entry["error"] = str(result.get("error") or "فشل المصدر")[:300]
+        entry["error_code"] = str(result.get("error_code") or "source_error")
+        if not entry.get("since"):
+            entry["since"] = now
+        # تراجع أسّي بسقف ساعة مع jitter حتى لا نضرب مصدراً مريضاً.
+        delay = min(3600, max(60, interval) * (2 ** min(failures - 1, 4)))
+        entry["next_attempt_at"] = now + delay * random.uniform(0.85, 1.15)
+    try:
+        RUNTIME.source_health = SOURCE_HEALTH
+    except Exception:
+        pass
+    return entry
+
+
+def source_health_snapshot():
+    return {k: dict(v) for k, v in SOURCE_HEALTH.items()}
+
+
 LAST_ROS_WIFI = {"at": 0.0}
 LAST_UNIFI_WIFI = {"at": 0.0}
 
 
 def routeros_wifi_sync():
-    """يجلب عملاء الواي فاي من راوتر MikroTik عبر RouterOS API ويحفظهم كمتصلين."""
+    """يجلب عملاء الواي فاي من راوتر MikroTik ويحفظهم، مع صحة مصدر صريحة."""
     disc_on = RUNTIME.get_disc_on() if RUNTIME is not None else DISC_ON
     if not disc_on:
+        _source_health_update("routeros", {"ok": True, "disabled": True,
+                                           "clients": []}, interval=600)
         return 0
     host = str((DISC.get("router") or {}).get("host") or "")
     with LOCK:
         ap = next((d["name"] for d in DEVS.values() if d["ip"] == host), None)
     if not ap:
+        _source_health_update("routeros", {
+            "ok": False, "clients": [], "error_code": "routeros_no_ap",
+            "error": "لا جهاز مراقَب بعنوان راوتر الاكتشاف لربط عملاء RouterOS به"},
+            interval=600)
         return 0
     import discover
-    items = discover.fetch_wifi_clients(DISC)
-    if not items:
+    result = discover.fetch_wifi_clients_result(DISC)
+    if not result.get("ok"):
+        _source_health_update("routeros", result, interval=600, aps=[ap])
         return 0
+    items = result.get("clients") or []
     names = {}
+    names_error = ""
     try:
         names = discover.fetch_names(DISC)
-    except Exception:
-        pass
+    except Exception as exc:
+        names_error = f"تعذر جلب أسماء/عناوين DHCP ({type(exc).__name__})"
     wifi = [{"kind": "client", "mac": x["mac"], "name": "",
              "ssid": x.get("ssid") or x.get("interface") or "",
              "signal": x.get("signal"), "noise": None, "snr": None,
              "tx_rate": x.get("tx_rate"), "rx_rate": x.get("rx_rate"),
              "ccq": None, "freq": None, "band": "", "ip": "", "uptime": None,
-             "tx_bytes": None, "rx_bytes": None} for x in items]
+             "tx_bytes": None, "rx_bytes": None, "source": "routeros"}
+            for x in items]
     arp = {mac: (info or {}).get("ip") for mac, info in (names or {}).items()}
-    track_wifi(ap, wifi, arp, time.time())
+    # فراغ مشروع يحدّث الغائبين؛ بيانات جزئية تحدّث الحاضرين فقط.
+    track_wifi(ap, wifi, arp, time.time(),
+               mark_gone=not result.get("partial") and not names_error)
+    if names_error:
+        result = dict(result, partial=True,
+                      error=(result.get("error") or names_error))
+    _source_health_update("routeros", result, interval=600,
+                          matched=len(wifi), aps=[ap])
     return len(wifi)
 
 
 def unifi_wifi_sync():
-    """يجلب عملاء UniFi ويحدّثهم في جدول العملاء عبر مسار التتبع الموحد."""
+    """يجلب عملاء UniFi ويحدّثهم، مع تمييز الفشل عن الفراغ المشروع."""
     unifi = CFG.get("unifi") if isinstance(CFG, dict) else None
+    interval = _as_float((unifi or {}).get("sync_minutes", 10), 10, 1) * 60
     if not isinstance(unifi, dict) or not unifi.get("enabled"):
+        _source_health_update("unifi", {"ok": True, "disabled": True,
+                                        "clients": []}, interval=interval)
         return 0
     import discover
 
-    items = discover.fetch_unifi_clients(CFG)
-    if not items:
+    result = discover.fetch_unifi_clients_result(CFG)
+    if not result.get("ok"):
+        _source_health_update("unifi", result, interval=interval)
         return 0
+    items = result.get("clients") or []
     with LOCK:
         by_name = {str(d.get("name") or "").strip().lower(): name
                    for name, d in DEVS.items() if d.get("name")}
         by_mac = {_mac_norm(d.get("mac")): name for name, d in DEVS.items()
                   if _mac_norm(d.get("mac"))}
     grouped = {}
+    unmatched = 0
     for item in items:
         hint = str(item.get("ap") or "").strip()
         ap = by_name.get(hint.lower()) or by_mac.get(_mac_norm(hint))
         if not ap:
+            unmatched += 1
             continue
         grouped.setdefault(ap, []).append(item)
     total = 0
@@ -5188,6 +5264,14 @@ def unifi_wifi_sync():
         arp = {x["mac"]: x.get("ip") or "" for x in clients}
         track_wifi(ap, wifi, arp, now)
         total += len(wifi)
+    # نقطة فرغت تماماً: حدّث غائبيها بدل تجميدهم «متصلين» للأبد.
+    known_aps = (SOURCE_HEALTH.get("unifi") or {}).get("aps") or []
+    for ap in known_aps:
+        if ap not in grouped and ap in DEVS:
+            track_wifi(ap, [], {}, now)
+    _source_health_update("unifi", result, interval=interval,
+                          matched=total, unmatched=unmatched,
+                          aps=list(grouped))
     return total
 
 
@@ -5397,7 +5481,8 @@ def discover_loop():
         try:
             # عملاء الواي فاي من RouterOS API كل 10 دقائق (مجاني بالكامل)
             disc_on = RUNTIME.get_disc_on() if RUNTIME is not None else DISC_ON
-            if disc_on and time.time() - LAST_ROS_WIFI["at"] >= 600:
+            ros_next = (SOURCE_HEALTH.get("routeros") or {}).get("next_attempt_at") or 0
+            if disc_on and time.time() >= ros_next:
                 LAST_ROS_WIFI["at"] = time.time()
                 n = routeros_wifi_sync()
                 if n:
@@ -5406,9 +5491,9 @@ def discover_loop():
             log(f"تعذر جلب عملاء RouterOS: {e}")
         try:
             unifi = CFG.get("unifi") if isinstance(CFG, dict) else None
-            sync_minutes = _as_float((unifi or {}).get("sync_minutes", 10), 10, 1)
+            unifi_next = (SOURCE_HEALTH.get("unifi") or {}).get("next_attempt_at") or 0
             if (isinstance(unifi, dict) and unifi.get("enabled")
-                    and time.time() - LAST_UNIFI_WIFI["at"] >= sync_minutes * 60):
+                    and time.time() >= unifi_next):
                 LAST_UNIFI_WIFI["at"] = time.time()
                 n = unifi_wifi_sync()
                 if n:
@@ -5913,7 +5998,9 @@ _RENDERED_KEYS = {
                   "live_seconds", "auth_max_fails", "auth_block_seconds",
                   "tls_cert", "tls_key"},
     "snmp": {"enabled", "community", "port", "timeout", "retries",
-             "poll_seconds", "history_points", "cpu_warn", "mem_warn",
+             "poll_seconds", "workers", "device_deadline_seconds",
+             "failure_backoff_seconds", "failure_backoff_max_seconds",
+             "history_points", "cpu_warn", "mem_warn",
              "rtt_warn", "sfp_rx_min", "alert_cooldown_minutes"},
     "metrics": {"enabled", "sample_seconds", "keep_days", "rollup_enabled",
                 "rollup_keep_days"},
@@ -6045,6 +6132,10 @@ def render_config(cfg):
         f"  timeout: {cfg['snmp']['timeout']}",
         f"  retries: {cfg['snmp']['retries']}",
         f"  poll_seconds: {cfg['snmp']['poll_seconds']}   # كل كم ثانية يُستعلم عن الأجهزة",
+        f"  workers: {cfg['snmp']['workers']}   # استعلامات SNMP متوازية (1-64)",
+        f"  device_deadline_seconds: {cfg['snmp']['device_deadline_seconds']}   # مهلة إجمالية للجهاز الواحد (0 = تعطيل)",
+        f"  failure_backoff_seconds: {cfg['snmp']['failure_backoff_seconds']}   # تراجع أولي بعد فشل جهاز (يتضاعف مع jitter، 0 = تعطيل)",
+        f"  failure_backoff_max_seconds: {cfg['snmp']['failure_backoff_max_seconds']}   # سقف التراجع",
         f"  history_points: {cfg['snmp']['history_points']}   # عدد نقاط رسم الحركة في الذاكرة",
         f"  cpu_warn: {cfg['snmp']['cpu_warn']}   # نسبة CPU التي تُطلق تنبيهاً",
         f"  mem_warn: {cfg['snmp']['mem_warn']}   # نسبة الذاكرة التي تُطلق تنبيهاً",

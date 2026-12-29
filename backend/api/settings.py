@@ -85,6 +85,10 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
                     "timeout": cfg["snmp"]["timeout"],
                     "retries": cfg["snmp"]["retries"],
                     "poll_seconds": cfg["snmp"]["poll_seconds"],
+                    "workers": cfg["snmp"].get("workers", 8),
+                    "device_deadline_seconds": cfg["snmp"].get("device_deadline_seconds", 60),
+                    "failure_backoff_seconds": cfg["snmp"].get("failure_backoff_seconds", 60),
+                    "failure_backoff_max_seconds": cfg["snmp"].get("failure_backoff_max_seconds", 900),
                     "cpu_warn": cfg["snmp"]["cpu_warn"],
                     "mem_warn": cfg["snmp"]["mem_warn"],
                     "rtt_warn": cfg["snmp"]["rtt_warn"],
@@ -297,6 +301,17 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
             sn["retries"] = _as_int(snmp_in.get("retries", sn["retries"]), sn["retries"], 0)
         if "poll_seconds" in snmp_in:
             sn["poll_seconds"] = _as_int(snmp_in.get("poll_seconds", sn["poll_seconds"]), sn["poll_seconds"], 10)
+        if "workers" in snmp_in:
+            sn["workers"] = min(64, _as_int(snmp_in.get("workers", 8), 8, 1))
+        if "device_deadline_seconds" in snmp_in:
+            sn["device_deadline_seconds"] = _as_range(
+                snmp_in.get("device_deadline_seconds", 60), 60, 0, 3600)
+        if "failure_backoff_seconds" in snmp_in:
+            sn["failure_backoff_seconds"] = _as_range(
+                snmp_in.get("failure_backoff_seconds", 60), 60, 0, 3600)
+        if "failure_backoff_max_seconds" in snmp_in:
+            sn["failure_backoff_max_seconds"] = _as_range(
+                snmp_in.get("failure_backoff_max_seconds", 900), 900, 0, 86400)
         if "cpu_warn" in snmp_in:
             sn["cpu_warn"] = min(100, _as_int(snmp_in.get("cpu_warn", sn["cpu_warn"]), sn["cpu_warn"], 1))
         if "mem_warn" in snmp_in:

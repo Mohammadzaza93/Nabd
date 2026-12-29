@@ -184,6 +184,14 @@ def _normalize_config(cfg):
     snmp["timeout"] = _as_range(snmp.get("timeout", 1.5), 1.5, 0.2, 15)
     snmp["retries"] = _as_int(snmp.get("retries", 1), 1, 0)
     snmp["poll_seconds"] = _as_int(snmp.get("poll_seconds", 60), 60, 10)
+    snmp["workers"] = min(64, _as_int(snmp.get("workers", 8), 8, 1))
+    # مهلة إجمالية لاستعلام الجهاز الواحد (0 = تعطيل) وتراجع للأجهزة الفاشلة.
+    snmp["device_deadline_seconds"] = _as_range(
+        snmp.get("device_deadline_seconds", 60), 60, 0, 3600)
+    snmp["failure_backoff_seconds"] = _as_range(
+        snmp.get("failure_backoff_seconds", 60), 60, 0, 3600)
+    snmp["failure_backoff_max_seconds"] = _as_range(
+        snmp.get("failure_backoff_max_seconds", 900), 900, 0, 86400)
     snmp["cpu_warn"] = _as_int(snmp.get("cpu_warn", 85), 85, 1)
     snmp["mem_warn"] = _as_int(snmp.get("mem_warn", 85), 85, 1)
     snmp["rtt_warn"] = _as_range(snmp.get("rtt_warn", 200.0), 200.0, 1, 600000)

@@ -262,6 +262,22 @@ def _steps_for(kind: str, ctx: Dict[str, str]) -> List[dict]:
                   "مراقبة كاملة دون ثغرة معروفة.",
                   "إن بقي صامتاً صعّد للفني مع التقرير واسم الجهاز وطرازه."),
         ]
+    if kind == "source_down":
+        return [
+            _step(f"مصدر بيانات العملاء «{name}» لا يرد أو يرفض الدخول، فبيانات المتصلين "
+                  "قديمة لا تعني أنهم متصلون فعلاً. تأكد أن وحدة تحكم UniFi/الراوتر "
+                  "يعمل وأن عنوانه في إعدادات نبض صحيح ويُفتح من جهاز نبض.",
+                  "تفتح واجهة التحكم وتسجل الدخول بنجاح.",
+                  "إن لم تفتح، عالج الجهاز/الخدمة نفسها أولاً كبطاقة جهاز ساقط."),
+            _step("تأكد من بيانات الاعتماد: مفتاح API أو مستخدم/كلمة مرور صالحة وغير منتهية، "
+                  "وأن اسم الموقع (site) في UniFi صحيح، وشهادة TLS موثوقة أو CA مضبوطة.",
+                  "تنجح مزامنة العملاء ويتحدث وقت آخر نجاح في البطاقة.",
+                  "إن رفض الدخول باستمرار، أنشئ مفتاح API جديداً بصلاحية قراءة وحدّثه في نبض."),
+            _step("لا تحذف العملاء يدوياً أثناء تعطل المصدر؛ عند عودته ستتحدث حالاتهم "
+                  "تلقائياً ومن غادر سيظهر غير متصل بعد قراءتين.",
+                  "قائمة متصلين حديثة بوقت مزامنة جديد.",
+                  "صعّد للفني مع التقرير إن بقي المصدر رافضاً رغم صحة البيانات."),
+        ]
     if kind == "weak_client":
         return [
             _step(f"إشارة عميل/عملاء على نقطة الوصول «{name}» ضعيفة: قرّب الجهاز من النقطة "
@@ -312,6 +328,7 @@ _VERIFY = {
     "sfp_low": "ترتفع قراءة الاستقبال فوق الحد وتبقى مستقرة.",
     "snmp_down": "تعود قراءات SNMP (منافذ/معالج) للظهور في تفاصيل الجهاز.",
     "weak_client": "ترتفع إشارة العميل فوق ‎-75 dBm في صفحة المتصلين.",
+    "source_down": "يتحدث وقت آخر مزامنة ناجحة وتختفي البطاقة، وتعود قائمة المتصلين حديثة.",
     "custom_sensor": "تعود قيمة المستشعر داخل حدودها الطبيعية.",
 }
 
@@ -410,6 +427,7 @@ def build_problems(alerts_payload: Optional[dict], devices: Dict[str, dict], *,
                    net: Optional[dict] = None,
                    snmp_states: Optional[Dict[str, dict]] = None,
                    weak_clients: Optional[List[dict]] = None,
+                   source_health: Optional[Dict[str, dict]] = None,
                    now: Optional[float] = None,
                    last_check: Optional[float] = None) -> Dict[str, Any]:
     """يبني بطاقات مركز حل المشاكل من اللقطات الحالية.
@@ -419,6 +437,7 @@ def build_problems(alerts_payload: Optional[dict], devices: Dict[str, dict], *,
     net: حالة الإنترنت {state, down_at, since, probes, probes_up}.
     snmp_states: حالة SNMP لكل جهاز {name: {ok, at, error}}.
     weak_clients: [{name, mac, ip, ap, signal, since}] إشارتهم أضعف من ‎-75.
+    source_health: صحة مصادر العملاء {unifi|routeros: {ok, error, ...}}.
     """
     now = now or time.time()
     diagnoses = diagnoses or {}
@@ -499,6 +518,23 @@ def build_problems(alerts_payload: Optional[dict], devices: Dict[str, dict], *,
         problem["where"]["affected"] = names
         problem["report_text"] = _report_text(problem)
         problems.append(problem)
+
+    # مصدر عملاء متعطل: البيانات المعروضة قديمة، فبطاقة صريحة لا صمت.
+    for source, health in sorted((source_health or {}).items()):
+        if not isinstance(health, dict) or health.get("ok", True):
+            continue
+        label = {"unifi": "UniFi", "routeros": "RouterOS"}.get(source, source)
+        failures = health.get("consecutive_failures") or 0
+        evidence = [str(health.get("error") or "فشل المصدر")]
+        if failures:
+            evidence.append(f"فشلات متتالية: {failures}")
+        if health.get("last_success"):
+            evidence.append("آخر مزامنة ناجحة قبل التعطل محفوظة في حالة المصدر")
+        problems.append(_problem(
+            "source_down", "warning",
+            f"مصدر بيانات العملاء «{label}» متعطل — قائمة المتصلين قديمة",
+            label, devices, since=health.get("since") or health.get("last_attempt"),
+            now=now, evidence_extra=evidence))
 
     problems.sort(key=lambda p: (SEVERITY_ORDER.get(p["severity"], 9),
                                  -p["duration"], p["where"]["name"]))

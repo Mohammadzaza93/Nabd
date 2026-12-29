@@ -69,10 +69,15 @@ def cycle(*, lock, devs, as_targets, ProbeScheduler, PingProbe, probe_timeout, w
         for name, ok, rtt in results:
             d = DEVS[name]
             transition = transitions.get(name)
-            if ok:
+            if ok and not (transition and transition.state == "down"):
                 d["fails"] = 0
                 d["rtt"] = rtt
                 d["raw"] = "up"
+                d["last_ok"] = now
+            elif ok:
+                # نجاح أول بعد سقوط: عودة معلّقة، لا نقلب الحالة بعد.
+                d["fails"] = transition.consecutive_failures
+                d["rtt"] = rtt
                 d["last_ok"] = now
             else:
                 d["fails"] = (transition.consecutive_failures if transition
@@ -81,7 +86,9 @@ def cycle(*, lock, devs, as_targets, ProbeScheduler, PingProbe, probe_timeout, w
                                else d["fails"] >= THRESH)
                 if should_down and d["raw"] != "down":
                     d["raw"] = "down"
-                    d["down_at"] = now
+                    # وقت أول فشل في السلسلة، لا وقت إعلان السقوط.
+                    d["down_at"] = (transition.down_at if transition
+                                    and transition.down_at else now)
                     d["rtt"] = None
 
         for d in DEVS.values():
@@ -97,21 +104,54 @@ def cycle(*, lock, devs, as_targets, ProbeScheduler, PingProbe, probe_timeout, w
             silent_maint = d["name"] in maint
             d["eff"] = new
             d["since"] = now
+            transition = transitions.get(d["name"])
+            restored_down = (new == "down" and old == "unknown" and transition
+                             and transition.state == "down"
+                             and not transition.just_failed)
             if new == "down":
                 if d["kind"] != "internet":
-                    d["alerted"] = True
-                    if not silent_maint:
+                    if restored_down:
+                        # سقوط مستمر من قبل إعادة التشغيل: لا تنبيه مكرر.
+                        d["alerted"] = True
+                        d["since"] = d.get("down_at") or now
+                    elif silent_maint:
+                        # كتم الزوج: لا alerted حتى لا تولد عودة يتيمة.
+                        d["down_suppressed"] = True
+                    elif not d["alerted"]:
+                        d["alerted"] = True
+                        d["down_suppressed"] = False
                         downs.append(d)
-                log_event(now, d["name"], d["ip"], "down")
+                if not restored_down:
+                    log_event(now, d["name"], d["ip"], "down")
             elif new == "unreachable":
                 log_event(now, d["name"], d["ip"], "unreachable")
             elif new == "up":
+                d["down_suppressed"] = False
                 if d["alerted"]:
-                    d["alerted"] = False
-                    if not silent_maint:
+                    if silent_maint:
+                        d["up_pending"] = True  # تُرسل بعد انتهاء الصيانة
+                    else:
+                        d["alerted"] = False
+                        d["up_pending"] = False
                         ups.append(d)
                 if old != "unknown":
                     log_event(now, d["name"], d["ip"], "up")
+
+        # تعويض الصيانة: سقوط استمر بعد انتهائها يُعلن، وعودة مكتمة تُرسل.
+        for d in DEVS.values():
+            if d["name"] in maint or d["kind"] == "internet":
+                continue
+            transition = transitions.get(d["name"])
+            recovering = bool(transition and transition.consecutive_successes)
+            if (d["eff"] == "down" and d.get("down_suppressed")
+                    and not d["alerted"] and not recovering):
+                d["alerted"] = True
+                d["down_suppressed"] = False
+                downs.append(d)
+            elif d["eff"] == "up" and d.get("up_pending") and d["alerted"]:
+                d["alerted"] = False
+                d["up_pending"] = False
+                ups.append(d)
 
         # الانقطاعات: تُفتح عند السقوط وتُغلق عند العودة (حتى بعد إعادة تشغيل نبض)
         to_diagnose, recovered = [], []

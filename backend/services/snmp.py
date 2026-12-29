@@ -4,10 +4,11 @@
 from __future__ import annotations
 
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import copy
 import json
+import random
 import re
 import threading
 import time
@@ -133,6 +134,99 @@ UB_WL_STA_COLUMNS = {1: "mac", 2: "name", 3: "signal", 4: "noise", 5: "distance"
                      13: "tx_bytes", 14: "rx_bytes", 15: "uptime"}
 MT_HEALTH_TEMP = "1.3.6.1.4.1.14988.1.1.3.10.0"
 MT_HEALTH_CPU_TEMP = "1.3.6.1.4.1.14988.1.1.3.11.0"
+
+
+def _cfg_range(key, default, low, high):
+    try:
+        value = float((SNMP or {}).get(key, default))
+    except (TypeError, ValueError):
+        return default
+    return min(high, max(low, value))
+
+
+def _backoff_map():
+    """حالة تراجع لكل جهاز على RUNTIME (تُنشأ كسولاً لتوافق الاختبارات)."""
+    state = getattr(RUNTIME, "snmp_backoff", None)
+    if state is None:
+        state = {}
+        try:
+            RUNTIME.snmp_backoff = state
+        except Exception:
+            pass
+    return state
+
+
+def _record_poll_result(name, ok, now=None):
+    """يحدّث تراجع الجهاز: نجاح يصفّر، وفشل يضاعف الانتظار مع jitter."""
+    now = time.time() if now is None else now
+    base = _cfg_range("failure_backoff_seconds", 60, 0, 3600)
+    cap = _cfg_range("failure_backoff_max_seconds", 900, 0, 86400)
+    with RUNTIME.snmp_lock:
+        state = _backoff_map()
+        if ok or base <= 0 or cap <= 0:
+            state.pop(name, None)
+            return None
+        failures = int((state.get(name) or {}).get("failures") or 0) + 1
+        delay = min(cap, base * (2 ** min(failures - 1, 10)))
+        delay *= random.uniform(0.8, 1.2)  # jitter يمنع تزامن العودة
+        delay = min(cap, delay)
+        state[name] = {"failures": failures, "next_at": now + delay,
+                       "delay": round(delay, 1), "last_failure": now}
+        return state[name]
+
+
+def _backoff_remaining(name, now=None):
+    now = time.time() if now is None else now
+    with RUNTIME.snmp_lock:
+        entry = _backoff_map().get(name) or {}
+    return max(0.0, float(entry.get("next_at") or 0) - now)
+
+
+class _DeadlineExceeded(Exception):
+    """انتهاء مهلة الجهاز؛ لا تبتلعه مسارات walk المتسامحة مع أخطاء SNMP."""
+
+
+class _DeadlineClient:
+    """يفرض مهلة إجمالية على استعلام جهاز: فحص قبل كل طلب وقصّ مهلته."""
+
+    def __init__(self, client, deadline_seconds):
+        self._client = client
+        self._deadline = (time.monotonic() + deadline_seconds
+                          if deadline_seconds and deadline_seconds > 0 else None)
+
+    def _check(self):
+        if self._deadline is None:
+            return
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            raise _DeadlineExceeded("تجاوز استعلام SNMP المهلة الإجمالية للجهاز")
+        timeout = getattr(self._client, "timeout", None)
+        if isinstance(timeout, (int, float)) and timeout > remaining:
+            try:
+                self._client.timeout = max(0.05, remaining)
+            except Exception:
+                pass
+
+    def get(self, *args, **kwargs):
+        self._check()
+        return self._client.get(*args, **kwargs)
+
+    def walk(self, *args, **kwargs):
+        self._check()
+        return self._client.walk(*args, **kwargs)
+
+    def get_one(self, *args, **kwargs):
+        self._check()
+        return self._client.get_one(*args, **kwargs)
+
+    def close(self):
+        try:
+            self._client.close()
+        except Exception:
+            pass
+
+    def __getattr__(self, item):
+        return getattr(self._client, item)
 
 
 def _num(value, default=None):
@@ -723,7 +817,7 @@ ARP_KINDS = {"router", "mikrotik", "routeros", "wifi", "ap", "ubiquiti", "ubnt",
 WIFI_LOCK = threading.Lock()
 ROUTER_NAMES = {"at": 0.0, "map": {}}   # من ARP و DHCP في راوتر مايكروتك
 CLIENT_FIELDS = ("ssid", "signal", "noise", "snr", "tx_rate", "rx_rate", "ccq", "distance",
-                 "freq", "band", "tx_bytes", "rx_bytes", "uptime")
+                 "freq", "band", "tx_bytes", "rx_bytes", "uptime", "source")
 LEFT_AFTER = 2   # عدد القراءات الناجحة المتتالية التي يغيب فيها العميل ليُعد غادر
 
 
@@ -783,7 +877,7 @@ def mac_labels():
             for r in db_exec("SELECT mac,label,known FROM known_macs")}
 
 
-def track_wifi(ap, wifi, arp, now):
+def track_wifi(ap, wifi, arp, now, mark_gone=True):
     """يحفظ من اتصل بالنقطة ومن غادرها. يُستدعى بعد كل قراءة SNMP ناجحة فقط."""
     directory = mac_directory()
     with LOCK:
@@ -809,7 +903,9 @@ def track_wifi(ap, wifi, arp, now):
                 updates.append((ip, label, since, now, 0, details, ap, mac))
             else:
                 inserts.append((ap, mac, ip, label, now, now, now, 0, details))
-        gone = [(row[6] + 1, ap, mac) for mac, row in old.items() if mac not in current]
+        # بيانات جزئية: حدّث الحاضرين فقط، لا تعلن غياب من لم يُقرأ جدولهم.
+        gone = ([(row[6] + 1, ap, mac) for mac, row in old.items()
+                 if mac not in current] if mark_gone else [])
         if inserts:
             db_execmany("INSERT INTO wifi_clients(ap,mac,ip,name,first_seen,since,last_seen,"
                         "missed,details) VALUES (?,?,?,?,?,?,?,?,?)", inserts)
@@ -830,8 +926,11 @@ def poll_device(name, force=False):
     silent = suppressed(name)
     now = time.time()
     state_prev = RUNTIME.snmp_state.get(name) or {}
+    client = None
     try:
-        client = _make_snmp_client(dev)
+        client = _DeadlineClient(
+            _make_snmp_client(dev),
+            _cfg_range("device_deadline_seconds", 60, 0, 3600))
         sysvals = client.get(list(SYS_OIDS.values()))
         sysmap = {key: sysvals.get(oid) for key, oid in SYS_OIDS.items()}
         descr = sysmap.get("descr")
@@ -857,7 +956,10 @@ def poll_device(name, force=False):
         sysmap["contact"] = str(sysmap.get("contact") or "")
         sysmap["objectid"] = str(sysmap.get("objectid") or "")
         client.close()
-    except (SNMPError, OSError, ValueError) as e:
+        client = None
+    except (SNMPError, OSError, ValueError, _DeadlineExceeded) as e:
+        if client is not None:
+            client.close()
         err = str(e) or "تعذر الاستعلام"
         with RUNTIME.snmp_lock:
             prev = RUNTIME.snmp_state.get(name)
@@ -867,6 +969,7 @@ def poll_device(name, force=False):
             else:
                 prev = {"at": now, "ok": False, "error": err, "summary": {}}
             RUNTIME.snmp_state[name] = prev
+        _record_poll_result(name, False, now)
         return {"ok": False, "error": err, "at": now}
 
     # نقارن بآخر قراءة ناجحة حتى لو تخللها استعلام فاشل
@@ -1008,6 +1111,7 @@ def poll_device(name, force=False):
     with RUNTIME.snmp_lock:
         RUNTIME.snmp_state[name] = result
         RUNTIME.snmp_prev[name] = new_prev
+    _record_poll_result(name, True, now)
     return result
 
 
@@ -1032,30 +1136,47 @@ def poll_all(force=False):
         return {"ok": False, "error": "SNMP متوقف من الإعدادات"}
     if not RUNTIME.snmp_poll_lock.acquire(False):
         return {"ok": False, "error": "استعلام SNMP قيد التنفيذ"}
+    ok = 0
+    queued = []
+    skipped = 0
     try:
         devs = snmp_candidates()
+        now = time.time()
+        # التراجع يفرض هنا فقط: اليدوي/التشخيصي (force) يتجاوزه فوراً.
+        queued = [(d["name"], d["ip"]) for d in devs
+                  if force or _backoff_remaining(d["name"], now) <= 0]
+        skipped = len(devs) - len(queued)
         with RUNTIME.snmp_lock:
-            queued = [(d["name"], d["ip"]) for d in devs]
-            RUNTIME.snmp_poll_state.update({"running": True, "started": time.time(),
+            RUNTIME.snmp_poll_state.update({"running": True, "started": now,
                                     "finished": 0.0, "done": 0, "total": len(queued),
-                                    "ok": 0, "error": ""})
-        ok = 0
+                                    "ok": 0, "error": "", "skipped_backoff": skipped})
         if queued:
+            workers = int(_cfg_range("workers", 8, 1, 64))
+
             def one(item):
-                return poll_device(item[0], force=force)
-            with ThreadPoolExecutor(max_workers=min(8, len(queued))) as ex:
-                for result in ex.map(one, queued):
+                try:
+                    return poll_device(item[0], force=force)
+                except Exception as exc:  # عزل استثناء جهاز عن بقية الدورة
+                    log(f"خطأ غير متوقع في استعلام SNMP للجهاز {item[0]}: {exc}")
+                    _record_poll_result(item[0], False)
+                    return {"ok": False, "error": str(exc)[:300]}
+
+            with ThreadPoolExecutor(max_workers=min(workers, len(queued))) as ex:
+                futures = [ex.submit(one, item) for item in queued]
+                for future in as_completed(futures):
+                    result = future.result()
                     if result.get("ok"):
                         ok += 1
                     with RUNTIME.snmp_lock:
                         RUNTIME.snmp_poll_state["done"] += 1
                         RUNTIME.snmp_poll_state["ok"] = ok
-        with RUNTIME.snmp_lock:
-            RUNTIME.snmp_poll_state.update({"running": False, "finished": time.time(),
-                                    "ok": ok})
         bump_status()
-        return {"ok": True, "total": len(queued), "responded": ok}
+        return {"ok": True, "total": len(queued), "responded": ok,
+                "skipped_backoff": skipped}
     finally:
+        with RUNTIME.snmp_lock:
+            RUNTIME.snmp_poll_state.update({"running": False,
+                                            "finished": time.time(), "ok": ok})
         RUNTIME.snmp_poll_lock.release()
 
 

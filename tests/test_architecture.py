@@ -117,6 +117,8 @@ def test_failure_tracker_prevents_flapping():
     down = tracker.record("router", False)
     assert down.just_failed and down.state == "down"
     tracker.record("router", False)
+    # نجاح واحد لا يكفي للعودة (منع التذبذب)؛ الثاني يؤكدها
+    assert tracker.record("router", True).state == "down"
     recovered = tracker.record("router", True)
     assert recovered.just_recovered and recovered.consecutive_failures == 0
     print("OK: three consecutive failures required before down alert")

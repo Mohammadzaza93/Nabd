@@ -136,7 +136,7 @@ def make_dev(
         "eff": "unknown",
         "since": time.time() if now is None else now,
         "down_at": None,
-        "alerted": False,
+        "alerted": False, "down_suppressed": False, "up_pending": False,
         "rtt": None,
         "last_ok": None,
         "ports": [],

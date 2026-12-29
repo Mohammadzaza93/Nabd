@@ -19,6 +19,15 @@ import re
 IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
 
+class SourceError(Exception):
+    """فشل مصدر بيانات (لا فراغ مشروع) مع رمز معقّم بلا أسرار."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
 def _bool(value, default=False):
     if isinstance(value, bool):
         return value
@@ -57,13 +66,16 @@ def fetch(cfg):
         timeout=15,
     )
     try:
+        errors = []
+
         def query(*path):
             try:
                 return [dict(x) for x in api.path(*path)]
             except Exception:
+                errors.append("/".join(path))
                 return []
 
-        return {
+        data = {
             "arp": query("ip", "arp"),
             "hosts": query("interface", "bridge", "host"),
             "leases": query("ip", "dhcp-server", "lease"),
@@ -71,6 +83,10 @@ def fetch(cfg):
             "vlan": query("interface", "vlan"),
             "neigh": query("ip", "neighbor"),
         }
+        # بيانات جزئية لا تُعامل كاملة بصمت: أسماء الجداول الفاشلة ظاهرة.
+        data["_errors"] = errors
+        data["_partial"] = bool(errors)
+        return data
     finally:
         try:
             api.close()
@@ -116,7 +132,7 @@ def _num_text(value):
     return float(match.group(0)) if match else None
 
 
-def fetch_wifi_clients(cfg):
+def _fetch_wifi_clients_inner(cfg):
     """عملاء الواي فاي المسجلون على راوتر MikroTik عبر RouterOS API.
 
     يدعم RouterOS 6 (حزمة wireless) وRouterOS 7 (حزمة wifi) ويعيد
@@ -130,11 +146,13 @@ def fetch_wifi_clients(cfg):
     try:
         out = []
         seen = set()
+        errors = []
         for path in (("interface", "wireless", "registration-table"),
                      ("interface", "wifi", "registration-table")):
             try:
                 rows = [dict(x) for x in api.path(*path)]
             except Exception:
+                errors.append("/".join(path))
                 continue   # الحزمة غير موجودة في هذا الإصدار
             for row in rows:
                 mac = _mac(row.get("mac-address"))
@@ -150,7 +168,7 @@ def fetch_wifi_clients(cfg):
                     "rx_rate": _num_text(row.get("rx-rate")),
                     "uptime": str(row.get("uptime") or ""),
                 })
-        return out
+        return out, errors
     finally:
         try:
             api.close()
@@ -158,7 +176,29 @@ def fetch_wifi_clients(cfg):
             pass
 
 
-def fetch_unifi_clients(cfg):
+def fetch_wifi_clients_result(cfg):
+    """نتيجة مهيكلة: فشل اتصال ≠ فراغ، وفشل جدول = بيانات جزئية ظاهرة."""
+    try:
+        clients, errors = _fetch_wifi_clients_inner(cfg)
+    except Exception as exc:
+        return {"ok": False, "clients": [], "partial": False,
+                "error_code": "routeros_connect",
+                "error": f"تعذر الاتصال بـ RouterOS API ({type(exc).__name__})"}
+    if len(errors) >= 2:
+        return {"ok": False, "clients": [], "partial": True,
+                "error_code": "routeros_tables",
+                "error": "تعذرت قراءة جدولي عملاء الواي فاي في RouterOS"}
+    return {"ok": True, "clients": clients, "partial": bool(errors),
+            "error_code": "routeros_partial" if errors else "",
+            "error": ("جدول واي فاي واحد غير متاح (حزمة الإصدار الآخر غالباً)"
+                      if errors else "")}
+
+
+def fetch_wifi_clients(cfg):
+    return fetch_wifi_clients_result(cfg)["clients"]
+
+
+def _fetch_unifi_clients_inner(cfg):
     """يجلب عملاء UniFi عبر واجهة Network Application بصيغة موحّدة.
 
     الإعداد اختياري تحت ``cfg['unifi']``. يدعم API Key عبر ``api_key`` أو
@@ -169,12 +209,12 @@ def fetch_unifi_clients(cfg):
     import requests
 
     unifi = cfg.get("unifi") or {}
-    if not _bool(unifi.get("enabled"), default=False):
-        return []
+    if not isinstance(unifi, dict) or not _bool(unifi.get("enabled"), default=False):
+        raise SourceError("disabled", "مصدر UniFi معطّل")
     base_url = str(unifi.get("url") or "").strip().rstrip("/")
     site = str(unifi.get("site") or "default").strip() or "default"
     if not base_url or not site or any(ch in site for ch in "/?#"):
-        return []
+        raise SourceError("unifi_config", "إعداد UniFi ناقص: الرابط أو الموقع غير صالح")
     try:
         timeout = min(30.0, max(1.0, float(unifi.get("timeout", 10))))
     except (TypeError, ValueError):
@@ -199,14 +239,16 @@ def fetch_unifi_clients(cfg):
             session.headers.update({"X-API-KEY": api_key})
         else:
             if not user or not password:
-                return []
+                raise SourceError("unifi_config",
+                                  "إعداد UniFi ناقص: لا مفتاح API ولا مستخدم/كلمة مرور")
             login = session.post(
                 f"{base_url}/api/auth/login",
                 json={"username": user, "password": password},
                 timeout=timeout,
             )
             if login.status_code < 200 or login.status_code >= 300:
-                return []
+                raise SourceError("unifi_login",
+                                  f"فشل تسجيل دخول UniFi (HTTP {login.status_code})")
         paths = (
             f"{base_url}/proxy/network/api/s/{site}/stat/sta",
             f"{base_url}/api/s/{site}/stat/sta",
@@ -218,11 +260,13 @@ def fetch_unifi_clients(cfg):
             if candidate.status_code != 404:
                 break
         if response is None or response.status_code < 200 or response.status_code >= 300:
-            return []
+            code = response.status_code if response is not None else "?"
+            raise SourceError("unifi_http",
+                              f"فشل جلب عملاء UniFi (HTTP {code})")
         payload = response.json()
         rows = payload.get("data", []) if isinstance(payload, dict) else payload
         if not isinstance(rows, list):
-            return []
+            raise SourceError("unifi_payload", "رد UniFi بصيغة غير متوقعة")
         out = []
         seen = set()
         for row in rows[:max_clients]:
@@ -244,13 +288,35 @@ def fetch_unifi_clients(cfg):
                 "uptime": row.get("uptime", ""),
             })
         return out
-    except (OSError, ValueError, TypeError, requests.RequestException):
-        return []
+    except SourceError:
+        raise
+    except (OSError, ValueError, TypeError, requests.RequestException) as exc:
+        raise SourceError("unifi_network",
+                          f"تعذر الوصول إلى UniFi ({type(exc).__name__})") from exc
     finally:
         try:
             session.close()
         except Exception:
             pass
+
+
+def fetch_unifi_clients_result(cfg):
+    """نتيجة مهيكلة: معطّل/فراغ مشروع/فشل مصدر — لا خلط بينها."""
+    try:
+        clients = _fetch_unifi_clients_inner(cfg)
+    except SourceError as exc:
+        if exc.code == "disabled":
+            return {"ok": True, "disabled": True, "clients": [],
+                    "partial": False, "error_code": "", "error": ""}
+        return {"ok": False, "disabled": False, "clients": [],
+                "partial": False, "error_code": exc.code, "error": exc.message}
+    return {"ok": True, "disabled": False, "clients": clients,
+            "partial": False, "error_code": "", "error": ""}
+
+
+def fetch_unifi_clients(cfg):
+    """توافق خلفي: قائمة فقط (الفشل يبدو فارغاً هنا؛ استخدم _result للصحة)."""
+    return fetch_unifi_clients_result(cfg)["clients"]
 
 
 def _resolve(name, vlan_parent):
