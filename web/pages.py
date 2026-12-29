@@ -212,6 +212,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   <nav class="views sidebar" id="views" aria-label="أقسام اللوحة">
     <div class="nav-cap">المراقبة</div>
     <button type="button" data-view="devices" class="active"><svg class="i" aria-hidden="true"><use href="#i-devices"/></svg><span>الأجهزة</span></button>
+    <button type="button" data-view="problems" class=""><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><span>حل المشاكل</span> <span id="problems-badge" class="badge zero">0</span></button>
     <button type="button" data-view="incidents" class=""><svg class="i" aria-hidden="true"><use href="#i-incidents"/></svg><span>الانقطاعات</span><b id="incnav-n" class="nav-badge" hidden>0</b></button>
     <button type="button" data-view="infra" class=""><svg class="i" aria-hidden="true"><use href="#i-infra"/></svg><span>السويتشات</span></button>
     <button type="button" data-view="clients" class=""><svg class="i" aria-hidden="true"><use href="#i-clients"/></svg><span>المتصلون</span></button>
@@ -441,6 +442,17 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <tbody id="ev"></tbody>
   </table></div>
   </div>
+  </section>
+
+  <section id="view-problems" class="view" hidden>
+    <div class="viewhead">
+      <h2>حل المشاكل</h2>
+      <span class="hint" id="problems-summary">جارٍ فحص الشبكة…</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost mini" id="problems-refresh">إعادة الفحص</button>
+    </div>
+    <p class="hint">كل بطاقة تجيب: وين المشكلة بالضبط، شو هي وسببها المرجّح، وكيف تنحل خطوة بخطوة — ومتى تصعّد للفني.</p>
+    <div id="problems-list" class="fix-list" aria-live="polite"></div>
   </section>
 
   <section id="view-clients" class="view" hidden>
