@@ -96,9 +96,36 @@ def _norm_hour(value):
 
 
 
+def _present_config_paths(cfg, prefix=(), depth=0):
+    """مسارات المفاتيح الموجودة أصلاً في الإدخال قبل إكمال الافتراضيات.
+
+    يستخدمها render_config حتى لا يمسح قسماً ضبطه المستخدم صراحةً ولو
+    بقيم افتراضية، دون أن يخترع أقساماً لم تكن في الملف.
+    """
+    paths = set()
+    if not isinstance(cfg, dict) or depth > 4:
+        return paths
+    for key, value in cfg.items():
+        if str(key).startswith("_"):
+            continue
+        path = prefix + (str(key),)
+        paths.add(".".join(path))
+        paths |= _present_config_paths(value, path, depth + 1)
+    return paths
+
+
 def _normalize_config(cfg):
     """يكمل المفاتيح الناقصة حتى تعمل الإعدادات القادمة من الواجهة بأمان."""
+    present = None
+    if isinstance(cfg, dict):
+        existing = cfg.get("_present_paths")
+        # إعادة تطبيع إعدادات مطبّعة أصلاً: احتفظ بمسارات الملف الأصلي،
+        # لأن الإدخال الحالي صار يحمل كل الأقسام الافتراضية مجسّدة.
+        present = (sorted(str(x) for x in existing) if isinstance(existing, (list, tuple, set))
+                   else sorted(_present_config_paths(cfg)))
     cfg = copy.deepcopy(cfg) if isinstance(cfg, dict) else {}
+    if present is not None:
+        cfg["_present_paths"] = present
     tg = cfg.get("telegram") or {}
     cfg["telegram"] = tg
     tg["token"] = str(tg.get("token") or "")

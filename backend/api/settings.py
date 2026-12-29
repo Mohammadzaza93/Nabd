@@ -467,6 +467,9 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
 
         try:
             save_config_file(cfg)
+        except RuntimeError as e:
+            # رفض تحقق (مثل ربط خارجي بلا كلمة مرور) قبل الكتابة: خطأ إدخال لا عطل خادم.
+            return jsonify({"ok": False, "error": str(e)}), 400
         except Exception as e:
             log(f"تعذر حفظ الإعدادات: {e}")
             return jsonify({"ok": False, "error": "تعذر حفظ الإعدادات"}), 500
