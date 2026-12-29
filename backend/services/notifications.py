@@ -8,7 +8,9 @@
   التشغيل عبر ``apply_runtime_config``.
 - الطوابير والجلسات: كائنات مشتركة يملكها ``nabd.py`` حتى تبقى قابلة للفحص.
 
-السلوك مطابق تماماً للنسخة السابقة داخل ``nabd.py``؛ النقل تنظيمي فقط.
+عند حقن ``outbox`` تصبح التسليمات دائمة في قاعدة البيانات وتنجو من
+إعادة التشغيل، وتبقى الطوابير إشارة إيقاظ للعمال. بدونه (``outbox=None``)
+يبقى السلوك القديم بطوابير الذاكرة كما هو.
 """
 from __future__ import annotations
 
@@ -23,9 +25,13 @@ import smtplib
 import socket
 import ssl
 import time
+import uuid
 from collections import deque
+from email.utils import parsedate_to_datetime
 from email.message import EmailMessage
 from urllib.parse import urlsplit
+
+from backend.services.outbox import new_delivery
 
 
 class NotificationService:
@@ -61,6 +67,7 @@ class NotificationService:
         tg_max_pending,
         tg_session,
         hook_session,
+        outbox=None,
     ):
         self._log = log
         self._now_str = now_str
@@ -90,6 +97,9 @@ class NotificationService:
         self.tg_max_pending = tg_max_pending
         self.tg_session = tg_session
         self.hook_session = hook_session
+        self._outbox = outbox
+        self._outbox_buffer = []  # تسليمات تعذّر إدخالها (DB متوقفة) حتى تعود
+        self._counters = {}
 
     # ------------------------------------------------------------ الأهلية
     def email_ready(self):
@@ -117,6 +127,153 @@ class NotificationService:
         """هل يُرسل هذا النوع إلى Slack/Teams؟ يتبع نفس قائمة الأنواع."""
         kinds = (self._get_webhook() or {}).get("kinds") or []
         return not kinds or not kind or kind in kinds
+
+    # ------------------------------------------------------------ Outbox
+    def _count(self, channel, name):
+        self._counters.setdefault(channel, {})[name] = \
+            self._counters.setdefault(channel, {}).get(name, 0) + 1
+
+    def outbox_stats(self):
+        stats = {ch: dict(c) for ch, c in self._counters.items()}
+        if self._outbox is not None:
+            try:
+                for channel, by_status in self._outbox.stats().items():
+                    stats.setdefault(channel, {}).update(by_status)
+            except Exception:
+                pass
+        if self._outbox_buffer:
+            stats["buffered_no_db"] = len(self._outbox_buffer)
+        return stats
+
+    def _enqueue_outbox(self, deliveries):
+        if self._outbox is None or not deliveries:
+            return
+        try:
+            self._outbox.enqueue(deliveries)
+            for d in deliveries:
+                self._count(d["channel"], "enqueued")
+        except Exception as e:
+            # قاعدة البيانات متوقفة/الجدول غير جاهز: احتفظ بالتسليمات في
+            # الذاكرة وحاول لاحقاً بدل إسقاطها أو كسر حلقة المراقبة.
+            self._outbox_buffer.extend(deliveries)
+            del self._outbox_buffer[:-1000]
+            for d in deliveries:
+                self._count(d["channel"], "fallback_no_db")
+            self._log(f"تعذر إدخال إشعارات في outbox (ستُحفظ مؤقتاً): {e}")
+
+    def _flush_outbox_buffer(self):
+        if self._outbox is None or not self._outbox_buffer:
+            return
+        buffered, self._outbox_buffer = self._outbox_buffer, []
+        try:
+            self._outbox.enqueue(buffered)
+        except Exception:
+            self._outbox_buffer = buffered + self._outbox_buffer
+
+    @staticmethod
+    def _retry_after_seconds(response):
+        """Retry-After من الترويسة (ثوانٍ أو تاريخ) أو جسم تيليجرام."""
+        try:
+            raw = (response.headers or {}).get("Retry-After")
+            if raw:
+                raw = str(raw).strip()
+                if raw.isdigit():
+                    return int(raw)
+                when = parsedate_to_datetime(raw)
+                if when is not None:
+                    return max(0, int(when.timestamp() - time.time()))
+        except Exception:
+            pass
+        try:
+            params = (response.json() or {}).get("parameters") or {}
+            if params.get("retry_after"):
+                return int(params["retry_after"])
+        except Exception:
+            pass
+        return None
+
+    def _deliver_outbox(self, delivery):
+        """يرسل تسليمة واحدة ويسجل نتيجتها في الـOutbox."""
+        channel = delivery["channel"]
+        text, kind = delivery["text"], delivery.get("kind") or "info"
+        if channel == "telegram":
+            if not self._get_token():
+                self._outbox.mark_dropped(delivery["id"], "config_missing: telegram token")
+                self._count(channel, "dropped_config")
+                return
+            outcome, status, retry_after, error = self._tg_send_result(
+                delivery["destination"], text)
+        elif channel == "email":
+            if not self.email_ready():
+                self._outbox.mark_dropped(delivery["id"], "config_missing: email")
+                self._count(channel, "dropped_config")
+                return
+            first = next((ln for ln in str(text).splitlines() if ln.strip()), "تنبيه نبض")
+            outcome, status, retry_after, error = self._email_send_result(
+                "نبض — " + first[:120], text, message_id=delivery["id"])
+        elif channel == "webhook":
+            if not self.webhook_ready():
+                self._outbox.mark_dropped(delivery["id"], "config_missing: webhook")
+                self._count(channel, "dropped_config")
+                return
+            outcome, status, retry_after, error = self._webhook_send_result(
+                text, kind, event_id=delivery["event_id"],
+                delivery_id=delivery["id"])
+        elif channel in ("slack", "teams"):
+            if not (self._get_webhook() or {}).get(channel + "_url"):
+                self._outbox.mark_dropped(delivery["id"], f"config_missing: {channel}")
+                self._count(channel, "dropped_config")
+                return
+            outcome, status, retry_after, error = self._chat_send_result(text, channel)
+        elif channel == "sms":
+            if not self.sms_ready():
+                self._outbox.mark_dropped(delivery["id"], "config_missing: sms")
+                self._count(channel, "dropped_config")
+                return
+            outcome, status, retry_after, error = self._sms_send_result(
+                text, kind, event_id=delivery["event_id"],
+                delivery_id=delivery["id"])
+        else:
+            self._outbox.mark_dropped(delivery["id"], f"unknown channel: {channel}")
+            return
+        if outcome == "ok":
+            self._outbox.mark_sent(delivery["id"])
+            self._count(channel, "sent")
+        elif outcome == "drop":
+            self._outbox.mark_failed(delivery, error, http_status=status,
+                                     permanent=True)
+            self._count(channel, "dead")
+        else:
+            state = self._outbox.mark_failed(
+                delivery, error, http_status=status, retry_after=retry_after)
+            self._count(channel, "dead" if state == "dead" else "retried")
+
+    def _outbox_worker(self, channels, wakeup_queue):
+        """عامل دائم: يصرّف المستحق من DB؛ حمولة الطابور إشارة إيقاظ فقط."""
+        while True:
+            try:
+                while True:
+                    wakeup_queue.get_nowait()
+            except Exception:
+                pass
+            try:
+                self._flush_outbox_buffer()
+                due = self._outbox.claim_due(channels)
+            except Exception as e:
+                self._log(f"تعذر قراءة outbox الإشعارات: {e}")
+                time.sleep(5)
+                continue
+            if not due:
+                time.sleep(1)
+                continue
+            for delivery in due:
+                try:
+                    self._deliver_outbox(delivery)
+                except Exception as e:
+                    try:
+                        self._outbox.mark_failed(delivery, str(e))
+                    except Exception:
+                        pass
 
     # ------------------------------------------------------------ القوالب
     def fill_template(self, tpl, values):
@@ -198,8 +355,12 @@ class NotificationService:
             return set(media), prefix
         return None
 
-    def notify(self, text, kind=None, escalate=True):
-        """Send notification via channels; supports Actions/Steps/Media when configured."""
+    def notify(self, text, kind=None, escalate=True, event_id=None):
+        """Send notification via channels; supports Actions/Steps/Media when configured.
+
+        ``event_id`` اختياري: تمريره يجعل إعادة نفس الإشعار آمنة (لا
+        تسليمات مكررة في الـOutbox بفضل قيد التفرد).
+        """
         text = str(text)
         self._log("إشعار: " + text.replace("\n", " | "))
         if kind and not self._notif_on(kind):
@@ -218,6 +379,14 @@ class NotificationService:
         def _media_allowed(name):
             return media is None or name in media
 
+        deliveries = []
+        event_id = str(event_id or uuid.uuid4().hex)
+
+        def _deliver(channel, destination=""):
+            if self._outbox is not None:
+                deliveries.append(new_delivery(
+                    event_id, channel, final_text, send_kind, destination))
+
         if _media_allowed("email") and self.email_ready():
             try:
                 while self.emailq.qsize() >= self.email_max_queue:
@@ -225,6 +394,7 @@ class NotificationService:
             except Exception:
                 pass
             self.emailq.put(final_text)
+            _deliver("email")
         if _media_allowed("webhook") and self.webhook_on(send_kind):
             try:
                 while self.hookq.qsize() >= self.hook_max_queue:
@@ -232,6 +402,7 @@ class NotificationService:
             except Exception:
                 pass
             self.hookq.put((final_text, send_kind or "info", "webhook"))
+            _deliver("webhook")
         if self.chat_kinds_on(send_kind):
             for channel in ("slack", "teams"):
                 if not _media_allowed(channel):
@@ -244,6 +415,7 @@ class NotificationService:
                 except Exception:
                     pass
                 self.hookq.put((final_text, send_kind or "info", channel))
+                _deliver(channel)
         if _media_allowed("sms") and self.sms_ready() and self.smsq is not None:
             try:
                 while self.smsq.qsize() >= self.sms_max_queue:
@@ -251,18 +423,21 @@ class NotificationService:
             except Exception:
                 pass
             self.smsq.put((final_text, send_kind or "info"))
-        if (not _media_allowed("telegram")) or (not self._get_tg_on()):
-            return
-        try:
-            while self.outq.qsize() >= self.tg_max_queue:
-                self.outq.get_nowait()
-        except Exception:
-            pass
-        self.outq.put(final_text)
+            _deliver("sms")
+        if _media_allowed("telegram") and self._get_tg_on():
+            try:
+                while self.outq.qsize() >= self.tg_max_queue:
+                    self.outq.get_nowait()
+            except Exception:
+                pass
+            self.outq.put(final_text)
+            for chat in self._get_chats():
+                _deliver("telegram", str(chat))
+        self._enqueue_outbox(deliveries)
 
     # ------------------------------------------------------------ تيليجرام
-    def tg_send(self, chat, text):
-        """ترجع "ok" عند النجاح، "drop" عند خطأ دائم، و"retry" عند خطأ مؤقت."""
+    def _tg_send_result(self, chat, text):
+        """(outcome, http_status, retry_after, error) — outcome: ok/drop/retry."""
         try:
             r = self.tg_session.post(
                 f"https://api.telegram.org/bot{self._get_token()}/sendMessage",
@@ -273,17 +448,25 @@ class NotificationService:
                 },
                 timeout=15,
             )
-        except Exception:
-            return "retry"  # غالباً الإنترنت مقطوع: تبقى الرسالة بالانتظار
+        except Exception as e:
+            return "retry", None, None, str(e) or "network error"
         if r.ok:
-            return "ok"
-        if r.status_code in (400, 403):
+            return "ok", r.status_code, None, None
+        error = f"telegram {r.status_code}: {r.text[:120]}"
+        if r.status_code in (400, 401, 403, 404):
+            # 401 توكن باطل: خطأ دائم، لا إعادة لا نهائية تجمّد الطابور.
             self._log(f"تيليجرام رفض المحادثة {chat}: {r.status_code} {r.text[:120]}")
-            return "drop"  # خطأ دائم: لا فائدة من إعادة المحاولة
+            return "drop", r.status_code, None, error
         self._log(f"تيليجرام: {r.status_code} {r.text[:120]}")
-        return "retry"
+        return "retry", r.status_code, self._retry_after_seconds(r), error
+
+    def tg_send(self, chat, text):
+        """ترجع "ok" عند النجاح، "drop" عند خطأ دائم، و"retry" عند خطأ مؤقت."""
+        return self._tg_send_result(chat, text)[0]
 
     def tg_worker(self):
+        if self._outbox is not None:
+            return self._outbox_worker(("telegram",), self.outq)
         pending = deque()  # عناصرها [نص, مجموعة المحادثات المتبقية]
         backoff = 5
         while True:
@@ -309,7 +492,18 @@ class NotificationService:
                 backoff = min(300, backoff * 2)
 
     # ------------------------------------------------------------ البريد
-    def email_send(self, subject, text):
+    def _email_send_result(self, subject, text, message_id=None):
+        """(outcome, http_status, retry_after, error) — outcome: ok/drop/retry."""
+        err = self.email_send(subject, text, message_id=message_id)
+        if err is None:
+            return "ok", None, None, None
+        # أخطاء ضبط/مصادقة دائمة، وبقية أخطاء SMTP/الشبكة مؤقتة غالباً.
+        permanent = any(marker in err for marker in (
+            "لم يُضبط", "لم يُحدد", "Authentication", "authentication",
+            "535", "550", "553"))
+        return ("drop" if permanent else "retry"), None, None, err
+
+    def email_send(self, subject, text, message_id=None):
         """يرسل رسالة بريد واحدة. يعيد None عند النجاح أو نص الخطأ."""
         em = dict(self._get_email() or {})
         host = str(em.get("host") or "").strip()
@@ -324,6 +518,8 @@ class NotificationService:
         msg["Subject"] = str(subject)[:180]
         msg["From"] = sender
         msg["To"] = ", ".join(to)
+        if message_id:
+            msg["Message-ID"] = f"<{message_id}@nabd>"
         msg.set_content(str(text))
         port = self._to_int(em.get("port"), 587) or 587
         context = ssl.create_default_context()
@@ -345,6 +541,8 @@ class NotificationService:
             return str(e)
 
     def email_worker(self):
+        if self._outbox is not None:
+            return self._outbox_worker(("email",), self.emailq)
         pending = deque()  # [نص, محاولات]
         while True:
             try:
@@ -394,15 +592,23 @@ class NotificationService:
         return None
 
     # ------------------------------------------------------------ Webhook
-    def webhook_send(self, text, kind="info", url=None, secret=None):
+    def webhook_send(self, text, kind="info", url=None, secret=None,
+                     event_id=None, delivery_id=None):
         """يرسل حدثاً JSON إلى Webhook. يعيد ok/drop/retry أو نص الخطأ للاختبار."""
+        return self._webhook_send_result(
+            text, kind, url=url, secret=secret,
+            event_id=event_id, delivery_id=delivery_id)[3]
+
+    def _webhook_send_result(self, text, kind="info", url=None, secret=None,
+                             event_id=None, delivery_id=None):
         wh = self._get_webhook() or {}
         url = str(url if url is not None else wh.get("url") or "").strip()
         if not url.startswith(("http://", "https://")) or len(url) > 2000:
-            return "رابط Webhook غير صالح (يجب أن يبدأ بـ http:// أو https://)"
+            msg = "رابط Webhook غير صالح (يجب أن يبدأ بـ http:// أو https://)"
+            return "drop", None, None, msg
         unsafe = self._unsafe_webhook_url(url)
         if unsafe:
-            return unsafe
+            return "drop", None, None, unsafe
         secret = str(secret if secret is not None else wh.get("secret") or "")
         version = self._get_version()
         payload = {
@@ -413,6 +619,7 @@ class NotificationService:
             "text": str(text)[:8000],
             "timestamp": time.time(),
             "time": self._now_str(),
+            "event_id": str(event_id or ""),
         }
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         headers = {
@@ -421,23 +628,31 @@ class NotificationService:
             "X-Nabd-Source": "nabd",
             "X-Nabd-Event": payload["kind"],
         }
+        if delivery_id:
+            headers["Idempotency-Key"] = str(delivery_id)
+        if event_id:
+            headers["X-Nabd-Event-Id"] = str(event_id)
         if secret:
             headers["X-Nabd-Signature"] = "sha256=" + hmac.new(
                 secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
         try:
             r = self.hook_session.post(url, data=body, headers=headers, timeout=12, allow_redirects=False)
-        except Exception:
-            return "retry"  # انقطاع شبكة مؤقت: تبقى الرسالة في الانتظار
+        except Exception as e:
+            return "retry", None, None, str(e) or "network error"
         if 300 <= r.status_code < 400:
-            return "drop (redirect blocked)"
+            return "drop", r.status_code, None, "drop (redirect blocked)"
         if 200 <= r.status_code < 300:
-            return "ok"
+            return "ok", r.status_code, None, "ok"
         if r.status_code in (408, 429) or r.status_code >= 500:
-            return f"retry ({r.status_code})"
-        return f"drop ({r.status_code})"
+            return ("retry", r.status_code, self._retry_after_seconds(r),
+                    f"retry ({r.status_code})")
+        return "drop", r.status_code, None, f"drop ({r.status_code})"
 
     def chat_send(self, text, channel="slack", url=None):
         """يرسل نصاً إلى Slack أو Teams Incoming Webhook. يعيد ok/drop/retry."""
+        return self._chat_send_result(text, channel, url=url)[3]
+
+    def _chat_send_result(self, text, channel="slack", url=None):
         wh = self._get_webhook() or {}
         if channel == "slack":
             url = str(url if url is not None else wh.get("slack_url") or "").strip()
@@ -450,23 +665,26 @@ class NotificationService:
                        "summary": first, "themeColor": "D62222",
                        "text": str(text)[:3900].replace("\n", "\n\n")}
         if not url.startswith(("http://", "https://")) or len(url) > 2000:
-            return "drop (رابط غير مضبوط)"
+            return "drop", None, None, "drop (رابط غير مضبوط)"
         unsafe = self._unsafe_webhook_url(url)
         if unsafe:
-            return f"drop ({unsafe})"
+            return "drop", None, None, f"drop ({unsafe})"
         try:
             r = self.hook_session.post(url, json=payload, timeout=12, allow_redirects=False)
-        except Exception:
-            return "retry"
+        except Exception as e:
+            return "retry", None, None, str(e) or "network error"
         if 300 <= r.status_code < 400:
-            return "drop (redirect blocked)"
+            return "drop", r.status_code, None, "drop (redirect blocked)"
         if 200 <= r.status_code < 300:
-            return "ok"
+            return "ok", r.status_code, None, "ok"
         if r.status_code in (408, 429) or r.status_code >= 500:
-            return f"retry ({r.status_code})"
-        return f"drop ({r.status_code})"
+            return ("retry", r.status_code, self._retry_after_seconds(r),
+                    f"retry ({r.status_code})")
+        return "drop", r.status_code, None, f"drop ({r.status_code})"
 
     def webhook_worker(self):
+        if self._outbox is not None:
+            return self._outbox_worker(("webhook", "slack", "teams"), self.hookq)
         pending = deque()  # [نص, نوع, قناة, محاولات]
         while True:
             try:
@@ -499,17 +717,21 @@ class NotificationService:
                 time.sleep(min(60, 10 * tries))
 
     # ------------------------------------------------------------ SMS
-    def sms_send(self, text, kind="info"):
+    def sms_send(self, text, kind="info", event_id=None, delivery_id=None):
+        return self._sms_send_result(
+            text, kind, event_id=event_id, delivery_id=delivery_id)[3]
+
+    def _sms_send_result(self, text, kind="info", event_id=None, delivery_id=None):
         sms = self._get_sms() or {}
         url = str(sms.get("url") or "").strip()
         to = [str(x).strip() for x in (sms.get("to") or []) if str(x).strip()]
         if not url.startswith(("http://", "https://")) or len(url) > 2000:
-            return "drop (bad sms url)"
+            return "drop", None, None, "drop (bad sms url)"
         if not to:
-            return "drop (no sms recipients)"
+            return "drop", None, None, "drop (no sms recipients)"
         unsafe = self._unsafe_webhook_url(url)
         if unsafe:
-            return f"drop ({unsafe})"
+            return "drop", None, None, f"drop ({unsafe})"
         payload = {
             "source": "nabd",
             "kind": str(kind or "info")[:64],
@@ -518,6 +740,7 @@ class NotificationService:
             "message": str(text)[:1000],
             "timestamp": time.time(),
             "time": self._now_str(),
+            "event_id": str(event_id or ""),
         }
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         headers = {
@@ -526,25 +749,32 @@ class NotificationService:
             "X-Nabd-Source": "nabd",
             "X-Nabd-Event": payload["kind"],
         }
+        if delivery_id:
+            headers["Idempotency-Key"] = str(delivery_id)
+        if event_id:
+            headers["X-Nabd-Event-Id"] = str(event_id)
         token = str(sms.get("token") or "")
         if token:
             headers["Authorization"] = "Bearer " + token
         timeout = self._to_int(sms.get("timeout"), 10) or 10
         try:
             r = self.hook_session.post(url, data=body, headers=headers, timeout=timeout, allow_redirects=False)
-        except Exception:
-            return "retry"
+        except Exception as e:
+            return "retry", None, None, str(e) or "network error"
         if 300 <= r.status_code < 400:
-            return "drop (redirect blocked)"
+            return "drop", r.status_code, None, "drop (redirect blocked)"
         if 200 <= r.status_code < 300:
-            return "ok"
+            return "ok", r.status_code, None, "ok"
         if r.status_code in (408, 429) or r.status_code >= 500:
-            return f"retry ({r.status_code})"
-        return f"drop ({r.status_code})"
+            return ("retry", r.status_code, self._retry_after_seconds(r),
+                    f"retry ({r.status_code})")
+        return "drop", r.status_code, None, f"drop ({r.status_code})"
 
     def sms_worker(self):
         if self.smsq is None:
             return
+        if self._outbox is not None:
+            return self._outbox_worker(("sms",), self.smsq)
         pending = deque()  # [text, kind, tries]
         while True:
             try:

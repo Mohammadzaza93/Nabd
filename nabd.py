@@ -40,6 +40,7 @@ from datetime import datetime
 from urllib.parse import urlparse
 
 import requests
+import yaml
 from flask import Response, g, jsonify, redirect, request
 
 try:
@@ -61,6 +62,7 @@ try:
     from backend.core import auth, passwords
     from backend.runtime import AppRuntime
     from backend.services.notifications import NotificationService
+    from backend.services.outbox import NotificationOutbox
     from backend.services.alerts import AlertService
     from backend.services.device_store import DeviceStore, normalize_device as _normalize_device
     from backend.storage.retention import RetentionPolicy
@@ -88,6 +90,7 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     from backend.core import auth, passwords
     from backend.runtime import AppRuntime
     from backend.services.notifications import NotificationService
+    from backend.services.outbox import NotificationOutbox
     from backend.services.alerts import AlertService
     from backend.services.device_store import DeviceStore, normalize_device as _normalize_device
     from backend.storage.retention import RetentionPolicy
@@ -143,10 +146,26 @@ def _discover_missing():
     return missing
 
 
+def _is_loopback_host(host):
+    """هل عنوان الاستماع محلي فقط؟ أي اسم غير localhost يُعامل كخارجي."""
+    normalized = str(host or "").strip().lower().strip("[]")
+    if normalized in ("localhost",):
+        return True
+    try:
+        return ipaddress.ip_address(normalized).is_loopback
+    except ValueError:
+        return False
+
+
 def _validate_dashboard_binding(host, password):
-    """يرفض تعريض اللوحة للشبكة إذا لم تُضبط كلمة مرور المدير."""
-    normalized_host = str(host or "").strip().lower()
-    if normalized_host in ("0.0.0.0", "::") and not str(password or "").strip():
+    """يرفض تعريض اللوحة للشبكة إذا لم تُضبط كلمة مرور المدير.
+
+    أي ربط غير loopback (0.0.0.0 أو IP شبكة محددة أو اسم مضيف) بلا كلمة
+    مرور يعني أن أي من يصل إلى المنفذ يصبح مديراً، لذا يُرفض عند الإقلاع
+    وعند حفظ الإعدادات. الربط المحلي وحده يبقى مسموحاً بلا كلمة مرور
+    (مثلاً خلف وكيل عكسي يضيف مصادقته الخاصة على نفس الجهاز).
+    """
+    if not _is_loopback_host(host) and not str(password or "").strip():
         raise RuntimeError(
             "رفض تشغيل لوحة التحكم على عنوان خارجي دون dashboard.password"
         )
@@ -401,6 +420,11 @@ def _init_state():
         email_max_queue=EMAIL_MAX_QUEUE, hook_max_queue=HOOK_MAX_QUEUE, sms_max_queue=SMS_MAX_QUEUE,
         tg_max_queue=TG_MAX_QUEUE, tg_max_pending=TG_MAX_PENDING,
         tg_session=_tg_session, hook_session=_hook_session,
+        outbox=NotificationOutbox(
+            lambda: DBM, log=log,
+            caps={"telegram": TG_MAX_QUEUE, "email": EMAIL_MAX_QUEUE,
+                  "webhook": HOOK_MAX_QUEUE, "slack": HOOK_MAX_QUEUE,
+                  "teams": HOOK_MAX_QUEUE, "sms": SMS_MAX_QUEUE}),
     )
     notify = NOTIFICATIONS.notify
     tg_send = NOTIFICATIONS.tg_send
@@ -592,6 +616,13 @@ def config_for_save():
 
 
 def save_config_file(cfg):
+    # التحقق قبل أي كتابة حتى لا يُحفظ إعداد يمنع الإقلاع التالي أو يعرّض اللوحة.
+    normalized = _normalize_config(cfg)
+    dash = normalized.get("dashboard") or {}
+    effective_password = (os.environ.get("NABD_DASH_PASSWORD_HASH", "")
+                          or os.environ.get("NABD_DASH_PASSWORD", "")
+                          or str(dash.get("password") or ""))
+    _validate_dashboard_binding(dash.get("host") or "127.0.0.1", effective_password)
     _backup(CONFIG_PATH)
     tmp = CONFIG_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
@@ -739,6 +770,7 @@ def prune_events():
         db_exec("DELETE FROM incidents WHERE ended IS NOT NULL AND ended < ?", (cutoff,))
         db_exec("DELETE FROM wifi_clients WHERE last_seen < ?", (cutoff,))
         db_exec("DELETE FROM audit_log WHERE ts < ?", (cutoff,))
+        db_exec("DELETE FROM notification_outbox WHERE status IN ('sent','dead','dropped') AND updated_at < ?", (cutoff,))
         # ننسى غير المعروف الذي لم يعد له أثر، ونُبقي ما سمّاه المستخدم
         db_exec("DELETE FROM known_macs WHERE known=0 AND first_seen < ? "
                 "AND mac NOT IN (SELECT mac FROM wifi_clients)", (cutoff,))
@@ -924,6 +956,7 @@ th{{background:#f3f6fa}} tr:nth-child(even){{background:#fafbfd}}
   <div class=card>الانقطاعات<b>{outages}</b></div>
   <div class=card>زمن التوقف الكلي<b>{downtime}</b></div>
   <div class=card>MTTR<b>{mttr}</b></div>
+  <div class=card>تغطية القياس<b>{coverage}</b></div>
 </div>
 <h2 style="font-size:15px;margin:18px 0 6px">أكثر الأجهزة سقوطاً</h2>
 <table><thead><tr><th>الجهاز</th><th>المجموعة</th><th>انقطاعات</th><th>زمن التوقف</th><th>MTTR</th><th>التوفر</th></tr></thead>
@@ -938,6 +971,7 @@ th{{background:#f3f6fa}} tr:nth-child(even){{background:#fafbfd}}
         devices=esc(s.get('devices',0)), monitored=esc(s.get('monitored',0)),
         pct_sum=pct(s.get('pct')), outages=esc(s.get('outages',0)),
         downtime=sec(s.get('downtime')), mttr=sec(s.get('mttr')),
+        coverage=pct(s.get('coverage_pct')),
         top_rows="".join(top_tr) or '<tr><td colspan=6>لا توجد بيانات</td></tr>',
         rows="".join(tr) or '<tr><td colspan=10>لا توجد بيانات</td></tr>')
     return html
@@ -979,7 +1013,7 @@ def maybe_send_scheduled_report(now=None, force=False, range_key=None):
         if _REPORT_SCHED_LAST == slot:
             return {"ok": True, "skipped": "already"}
     msg = _build_scheduled_report_message(rng)
-    notify("daily_report", msg)
+    notify(msg, "daily_report")
     _REPORT_SCHED_LAST = slot
     return {"ok": True, "sent": True, "slot": slot, "range": rng, "message": msg}
 
@@ -4836,8 +4870,11 @@ def _handle_tg_command(chat_id, text):
             return
         target = ' '.join(args).strip()
         d = _find_device_by_name_or_ip(target)
-        ip = d.get('ip') if d else target
-        name = d.get('name') if d else target
+        if not d:
+            _tg_send_chat(chat_id, "لم أجد الجهاز في الجرد. /ping يقتصر على أجهزة نبض المراقبة.")
+            return
+        ip = d.get('ip')
+        name = d.get('name')
         try:
             up, rtt_ms, loss, _minr, _maxr, _avg, _jitter = ping(ip)
         except Exception:
@@ -4897,11 +4934,22 @@ def _handle_tg_command(chat_id, text):
         return
 
 
+def _tg_command_allowed(chat_id):
+    """قائمة chat_ids فارغة تعني إغلاق الأوامر كلها، لا السماح للجميع."""
+    return str(chat_id or "").strip() in _tg_allowed_chat_ids()
+
+
+def _tg_allowed_chat_ids():
+    return {str(c).strip() for c in (CFG.get('telegram') or {}).get('chat_ids') or []
+            if str(c).strip() and not str(c).strip().startswith("PUT_")}
+
+
 def tg_command_loop():
     global TG_CMD_OFFSET
-    if not (CFG.get('telegram') or {}).get('token'):
+    if not (CFG.get('telegram') or {}).get('token') and not os.environ.get("NABD_TELEGRAM_TOKEN", "").strip():
         return
-    allowed = {str(c).strip() for c in (CFG.get('telegram') or {}).get('chat_ids') or [] if str(c).strip()}
+    if not _tg_allowed_chat_ids():
+        log('أوامر تيليجرام معطلة: telegram.chat_ids فارغة')
     log('Telegram command loop جاهز')
     while True:
         try:
@@ -4919,7 +4967,7 @@ def tg_command_loop():
                 chat_id = str(chat.get('id') or '').strip()
                 if not text.startswith('/') or not chat_id:
                     continue
-                if allowed and chat_id not in allowed:
+                if not _tg_command_allowed(chat_id):
                     continue
                 _handle_tg_command(chat_id, text)
         except Exception:
@@ -5810,6 +5858,73 @@ def _yaml_str(value):
     return json.dumps(str(value), ensure_ascii=False)
 
 
+# مفاتيح تُكتب صراحةً في render_config مع تعليقاتها؛ كل ما عداها يجب أن
+# يبقى محفوظاً عند الحفظ بدل أن يختفي بصمت (أقسام معروفة غير مكتوبة هنا
+# مثل unifi/agents/auto_remediation، ومفاتيح فرعية مثل snmp.v3، وأي
+# مفاتيح مجهولة أضافها المستخدم يدوياً).
+_RENDERED_KEYS = {
+    "telegram": {"token", "chat_ids"},
+    "notifications": set(NOTIF_KEYS),
+    "dashboard": {"host", "port", "password", "viewer_password",
+                  "operator_password", "mfa_secret", "basic_auth_enabled",
+                  "live_seconds", "auth_max_fails", "auth_block_seconds",
+                  "tls_cert", "tls_key"},
+    "snmp": {"enabled", "community", "port", "timeout", "retries",
+             "poll_seconds", "history_points", "cpu_warn", "mem_warn",
+             "rtt_warn", "sfp_rx_min", "alert_cooldown_minutes"},
+    "metrics": {"enabled", "sample_seconds", "keep_days", "rollup_enabled",
+                "rollup_keep_days"},
+    "database": {"driver", "sqlite_path", "postgres", "backup"},
+    "webhook": {"enabled", "url", "slack_url", "teams_url", "secret", "kinds"},
+    "email": {"enabled", "host", "port", "user", "password", "from", "to",
+              "tls", "ssl"},
+    "discover": {"router", "auto_minutes", "exclude_interfaces",
+                 "only_interfaces", "port_map", "new_group", "max_new_per_run"},
+    "scan": {"subnets", "auto_minutes"},
+}
+_RENDERED_NESTED_KEYS = {
+    ("database", "postgres"): {"host", "port", "dbname", "user", "password",
+                               "sslmode", "bin_dir", "watchdog",
+                               "watchdog_seconds", "data_dir", "pool_size"},
+    ("database", "backup"): {"enabled", "dir", "interval_hours", "keep_daily",
+                             "keep_weekly", "keep_monthly", "external",
+                             "external_keep"},
+    ("discover", "router"): {"host", "user", "password", "port"},
+}
+_RENDERED_TOP_KEYS = set(_RENDERED_KEYS) | {
+    "check_interval", "fail_threshold", "workers", "check_timeout_seconds",
+    "events_retention_days", "heartbeat_hour",
+}
+
+
+def _extra_config_values(cfg, defaults, rendered, path=(), present=frozenset()):
+    """قيم غير مكتوبة صراحةً: موجودة أصلاً في الملف، أو مختلفة عن
+    الافتراضي، أو مجهولة. الافتراضي غير المضبوط لا يُجسَّد في الملف."""
+    extra = {}
+    if not isinstance(cfg, dict):
+        return extra
+    defaults = defaults if isinstance(defaults, dict) else {}
+    for key, value in cfg.items():
+        if key in rendered or str(key).startswith("_"):
+            continue
+        dotted = ".".join(path + (str(key),))
+        if dotted in present:
+            extra[key] = value
+        elif key not in defaults or defaults[key] != value:
+            extra[key] = value
+    return extra
+
+
+def _dump_extra_yaml(extra, indent):
+    if not extra:
+        return []
+    text = yaml.safe_dump(extra, allow_unicode=True, sort_keys=False,
+                          default_flow_style=False)
+    pad = " " * indent
+    return [pad + line if line.strip() else line
+            for line in text.rstrip("\n").split("\n")]
+
+
 def render_config(cfg):
     """يكتب config.yaml مع الشرح.
 
@@ -5838,6 +5953,7 @@ def render_config(cfg):
         "telegram:",
         f"  token: {_yaml_str(tg['token'])}        # {token_note}",
         f"  chat_ids: {chats}     # أرسل رسالة للبوت ثم: python nabd.py --chat-id",
+        "\x00extra:telegram",
         "",
         "# اختيار الإشعارات التي تُرسل إلى تيليجرام",
         "notifications:",
@@ -5853,6 +5969,7 @@ def render_config(cfg):
         f"  sfp_low: {str(nots['sfp_low']).lower()}",
         f"  custom_sensor: {str(nots['custom_sensor']).lower()}",
         f"  new_client: {str(nots['new_client']).lower()}",
+        "\x00extra:notifications",
         "",
         f"check_interval: {cfg['check_interval']}     # فحص كل كم ثانية",
         f"fail_threshold: {cfg['fail_threshold']}      # عدد الفشل المتتالي قبل اعتبار الجهاز متوقفاً",
@@ -5873,6 +5990,7 @@ def render_config(cfg):
         f"  auth_block_seconds: {d['auth_block_seconds']}   # مدة الحظر بالثواني",
         f"  tls_cert: {_yaml_str(d['tls_cert'])}   # مسار شهادة HTTPS (.pem)",
         f"  tls_key: {_yaml_str(d['tls_key'])}   # مسار المفتاح الخاص (.pem)",
+        "\x00extra:dashboard",
         "",
         f"heartbeat_hour: {hb}      # ساعة التقرير اليومي (0-23)، null لإلغائه",
         "",
@@ -5890,6 +6008,7 @@ def render_config(cfg):
         f"  rtt_warn: {cfg['snmp']['rtt_warn']}   # تأخير الاتصال (ms) الذي يُطلق تنبيهاً",
         f"  sfp_rx_min: {cfg['snmp']['sfp_rx_min']}   # حد إنذار ضعف استقبال SFP (dBm)",
         f"  alert_cooldown_minutes: {cfg['snmp']['alert_cooldown_minutes']}   # منع تكرار نفس التنبيه",
+        "\x00extra:snmp",
         "",
         "# السجل التاريخي والتقارير (SLA) — تُحفظ في قاعدة البيانات المضبوطة",
         "metrics:",
@@ -5898,6 +6017,7 @@ def render_config(cfg):
         f"  keep_days: {cfg['metrics']['keep_days']}   # مدة الاحتفاظ بالتفاصيل (أيام)",
         f"  rollup_enabled: {str(cfg['metrics']['rollup_enabled']).lower()}",
         f"  rollup_keep_days: {cfg['metrics']['rollup_keep_days']}   # مدة الاحتفاظ بالمتوسطات الساعية",
+        "\x00extra:metrics",
         "",
         "# قاعدة البيانات والنسخ الاحتياطي المحلي المجاني",
         "database:",
@@ -5915,6 +6035,7 @@ def render_config(cfg):
         f"    watchdog_seconds: {pg['watchdog_seconds']}   # فترة الفحص (5-600 ثانية)",
         f"    data_dir: {_yaml_str(pg['data_dir'])}   # مجلد بيانات PG (اختياري — يُكتشف تلقائياً)",
         f"    pool_size: {pg['pool_size']}   # عدد الاتصالات المُعاد استخدامها (1-64)",
+        "\x00extra:database.postgres",
         "  backup:",
         f"    enabled: {str(bk['enabled']).lower()}",
         f"    dir: {_yaml_str(bk['dir'])}   # نسبي لمجلد نبض أو مسار مطلق",
@@ -5924,6 +6045,8 @@ def render_config(cfg):
         f"    keep_monthly: {bk['keep_monthly']}   # نسخ شهرية إضافية",
         f"    external: {_yaml_str(bk.get('external') or '')}   # مجلد خارجي (شبكة/SMB) لمزامنة النسخ",
         f"    external_keep: {bk.get('external_keep', 30)}   # عدد النسخ المحفوظة خارجياً",
+        "\x00extra:database.backup",
+        "\x00extra:database",
         "",
         "# إشعارات Webhook (JSON) — تعمل إلى جانب تيليجرام والبريد",
         "webhook:",
@@ -5933,6 +6056,7 @@ def render_config(cfg):
         f"  teams_url: {_yaml_str(cfg['webhook'].get('teams_url') or '')}   # Microsoft Teams Incoming Webhook (اختياري)",
         f"  secret: {_yaml_str(cfg['webhook']['secret'])}   # يُوقّع به الطلب HMAC-SHA256 (اختياري)",
         f"  kinds: [{', '.join(cfg['webhook']['kinds'])}]   # فارغ = كل أنواع الإشعارات",
+        "\x00extra:webhook",
         "",
         "# إشعارات البريد (SMTP) — تعمل إلى جانب تيليجرام",
         "email:",
@@ -5945,6 +6069,7 @@ def render_config(cfg):
         f"  to: [{', '.join(_yaml_str(x) for x in cfg['email']['to'])}]",
         f"  tls: {str(cfg['email']['tls']).lower()}   # STARTTLS عادة على المنفذ 587",
         f"  ssl: {str(cfg['email']['ssl']).lower()}   # اتصال SSL مباشر عادة على المنفذ 465",
+        "\x00extra:email",
         "",
         "# الاكتشاف التلقائي للأجهزة من الراوتر المايكروتك (اختياري)",
         "discover:",
@@ -5953,20 +6078,45 @@ def render_config(cfg):
         f"    user: {_yaml_str(dr['user'])}",
         f"    password: {_yaml_str(dr['password'])}   # كلمة مرور مستخدم قراءة فقط",
         f"    port: {dr['port']}",
+        "\x00extra:discover.router",
         f"  auto_minutes: {disc['auto_minutes']}                    # إعادة الاكتشاف كل كم دقيقة (0 = إيقاف)",
         f"  exclude_interfaces: {excludes}",
         f"  only_interfaces: {only}                 # فارغ = كل الشبكات الداخلية",
         f"  port_map: {ports}",
         f"  new_group: {_yaml_str(disc['new_group'])}                  # مجموعة الأجهزة المكتشفة",
         f"  max_new_per_run: {disc['max_new_per_run']}",
+        "\x00extra:discover",
         "",
         "# الفحص الذاتي من السيرفر (بدون إعداد على الراوتر): python nabd.py --scan",
         "scan:",
         f"  subnets: {subnets}   # فارغ = يكتشف شبكات هذا الجهاز تلقائياً",
         f"  auto_minutes: {scan['auto_minutes']}        # 0 = يدوي فقط",
+        "\x00extra:scan",
         "",
     ]
-    return "\n".join(lines)
+    defaults = _normalize_config({})
+    present = frozenset(str(x) for x in cfg.get("_present_paths") or [])
+    rendered_lines = []
+    for line in lines:
+        if not line.startswith("\x00extra:"):
+            rendered_lines.append(line)
+            continue
+        path = tuple(line.split(":", 1)[1].split("."))
+        section, section_defaults = cfg, defaults
+        for part in path:
+            section = (section or {}).get(part) if isinstance(section, dict) else None
+            section_defaults = ((section_defaults or {}).get(part)
+                                if isinstance(section_defaults, dict) else None)
+        rendered = (_RENDERED_NESTED_KEYS.get(path) if len(path) > 1
+                    else _RENDERED_KEYS.get(path[0], set()))
+        extra = _extra_config_values(section, section_defaults, rendered or set(), path, present)
+        rendered_lines.extend(_dump_extra_yaml(extra, 2 * len(path)))
+    top_extra = _extra_config_values(cfg, defaults, _RENDERED_TOP_KEYS, (), present)
+    if top_extra:
+        rendered_lines.append("# أقسام إضافية محفوظة كما هي عند الحفظ من اللوحة")
+        rendered_lines.extend(_dump_extra_yaml(top_extra, 0))
+        rendered_lines.append("")
+    return "\n".join(rendered_lines)
 
 
 def cmd_setup():

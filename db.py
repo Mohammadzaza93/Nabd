@@ -57,6 +57,9 @@ TABLE_COLUMNS = {
     "known_macs": ["mac", "label", "known", "first_seen"],
     "samples": ["ts", "name", "rtt", "cpu", "mem", "in_bps",
                 "out_bps", "ports_up", "ports_total"],
+    "sample_hourly": ["ts", "name", "rtt", "cpu", "mem", "in_bps",
+                      "out_bps", "ports_up", "ports_total", "samples",
+                      "up_samples"],
     "sensor_samples": ["ts", "name", "sensor", "value", "state"],
     "alert_acks": ["key", "name", "at"],
     "alert_state": ["name", "state", "failures", "changed_at", "updated_at"],
@@ -68,6 +71,10 @@ TABLE_COLUMNS = {
                              "starts_at", "ends_at", "reason", "created_at", "created_by"],
     "service_quality": ["ts", "target", "kind", "ok", "latency_ms", "loss_pct", "jitter_ms", "status_code", "detail"],
     "diagnosis_feedback": ["uid", "name", "verdict", "at"],
+    "notification_outbox": ["id", "event_id", "channel", "destination", "kind",
+                            "text", "status", "attempts", "next_attempt_at",
+                            "lease_until", "created_at", "updated_at", "sent_at",
+                            "last_status", "last_error"],
     "agent_host_metrics": ["ts", "agent", "hostname", "ip", "cpu_pct", "mem_pct",
                            "mem_used_mb", "mem_total_mb", "disk_pct", "disk_used_gb",
                            "disk_total_gb", "uptime_sec", "load1", "details"],
@@ -171,6 +178,12 @@ class Database:
         self.pool_size = _to_int(pg.get("pool_size"), 8, 1)
         self._pool = []
         self._pool_lock = threading.Lock()
+        # بوابة استعادة: أثناء الاستعادة تنتظر العمليات الجديدة بدل الكتابة
+        # على ملف/مخطط يُستبدل تحتها، وتُستنزف العمليات الجارية أولاً.
+        self._gate = threading.Condition()
+        self._active_ops = 0
+        self._restore_owner = None
+        self._restore_lock = threading.Lock()
         self.pool_stats = {"created": 0, "reused": 0, "closed": 0, "retries": 0}
 
     # ------------------------------------------------------------- الاتصال
@@ -228,8 +241,27 @@ class Database:
         if self.driver == "postgres":
             self.pool_stats["closed"] += 1
 
+    def _gate_enter(self):
+        ident = threading.get_ident()
+        with self._gate:
+            while self._restore_owner is not None and self._restore_owner != ident:
+                self._gate.wait(timeout=30)
+            self._active_ops += 1
+
+    def _gate_exit(self):
+        with self._gate:
+            self._active_ops -= 1
+            self._gate.notify_all()
+
     def _run(self, fn):
         """ينفّذ عملية على اتصال من التجمع، مع إعادة محاولة واحدة عند فشل PostgreSQL."""
+        self._gate_enter()
+        try:
+            return self._run_gated(fn)
+        finally:
+            self._gate_exit()
+
+    def _run_gated(self, fn):
         attempts = 2 if self.driver == "postgres" else 1
         for attempt in range(attempts):
             c = None
@@ -385,7 +417,7 @@ class Database:
                 """CREATE TABLE IF NOT EXISTS sample_hourly(
                     ts REAL NOT NULL, name TEXT NOT NULL, rtt REAL, cpu REAL, mem REAL,
                     in_bps REAL, out_bps REAL, ports_up INTEGER, ports_total INTEGER,
-                    samples INTEGER)""",
+                    samples INTEGER, up_samples INTEGER)""",
                 "CREATE INDEX IF NOT EXISTS idx_sample_hourly_name_ts ON sample_hourly(name, ts)",
                 "CREATE INDEX IF NOT EXISTS idx_sample_hourly_ts ON sample_hourly(ts)",
                 """CREATE TABLE IF NOT EXISTS sensor_samples(
@@ -438,6 +470,16 @@ class Database:
                     uptime_sec REAL, load1 REAL, details TEXT)""",
                 "CREATE INDEX IF NOT EXISTS idx_agent_host_metrics_ts ON agent_host_metrics(agent, ts DESC)",
                 "CREATE INDEX IF NOT EXISTS idx_agent_host_metrics_host_ts ON agent_host_metrics(hostname, ts DESC)",
+                """CREATE TABLE IF NOT EXISTS notification_outbox(
+                    id TEXT PRIMARY KEY, event_id TEXT NOT NULL, channel TEXT NOT NULL,
+                    destination TEXT NOT NULL DEFAULT '', kind TEXT, text TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    next_attempt_at REAL NOT NULL, lease_until REAL,
+                    created_at REAL NOT NULL, updated_at REAL NOT NULL, sent_at REAL,
+                    last_status INTEGER, last_error TEXT,
+                    UNIQUE(event_id, channel, destination))""",
+                "CREATE INDEX IF NOT EXISTS idx_outbox_due ON notification_outbox(channel, status, next_attempt_at, created_at)",
                 "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
             ]
             for sql in stmts:
@@ -470,6 +512,11 @@ class Database:
                     self.query(ddl)
             if acols and "status" not in acols:
                 self.query("UPDATE alert_acks SET status='acknowledged', updated_at=at WHERE status IS NULL")
+            # up_samples: عدد العيّنات الناجحة داخل الصف الساعي (لوزن SLA).
+            # الصفوف القديمة تبقى NULL = غير معروفة، ولا تُخترع لها دقة.
+            hcols = {r[1] for r in self.query("PRAGMA table_info(sample_hourly)")}
+            if hcols and "up_samples" not in hcols:
+                self.query("ALTER TABLE sample_hourly ADD COLUMN up_samples INTEGER")
             return
         stmts = [
             """CREATE TABLE IF NOT EXISTS events(
@@ -498,7 +545,7 @@ class Database:
                 ts DOUBLE PRECISION NOT NULL, name TEXT NOT NULL, rtt DOUBLE PRECISION,
                 cpu DOUBLE PRECISION, mem DOUBLE PRECISION, in_bps DOUBLE PRECISION,
                 out_bps DOUBLE PRECISION, ports_up INTEGER, ports_total INTEGER,
-                samples INTEGER)""",
+                samples INTEGER, up_samples INTEGER)""",
             "CREATE INDEX IF NOT EXISTS idx_sample_hourly_name_ts ON sample_hourly(name, ts)",
             "CREATE INDEX IF NOT EXISTS idx_sample_hourly_ts ON sample_hourly(ts)",
             """CREATE TABLE IF NOT EXISTS sensor_samples(
@@ -553,6 +600,17 @@ class Database:
                 uptime_sec DOUBLE PRECISION, load1 DOUBLE PRECISION, details TEXT)""",
             "CREATE INDEX IF NOT EXISTS idx_agent_host_metrics_ts ON agent_host_metrics(agent, ts DESC)",
             "CREATE INDEX IF NOT EXISTS idx_agent_host_metrics_host_ts ON agent_host_metrics(hostname, ts DESC)",
+            """CREATE TABLE IF NOT EXISTS notification_outbox(
+                id TEXT PRIMARY KEY, event_id TEXT NOT NULL, channel TEXT NOT NULL,
+                destination TEXT NOT NULL DEFAULT '', kind TEXT, text TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                next_attempt_at DOUBLE PRECISION NOT NULL, lease_until DOUBLE PRECISION,
+                created_at DOUBLE PRECISION NOT NULL, updated_at DOUBLE PRECISION NOT NULL,
+                sent_at DOUBLE PRECISION,
+                last_status INTEGER, last_error TEXT,
+                UNIQUE(event_id, channel, destination))""",
+            "CREATE INDEX IF NOT EXISTS idx_outbox_due ON notification_outbox(channel, status, next_attempt_at, created_at)",
             "CREATE TABLE IF NOT EXISTS nabd_meta(key TEXT PRIMARY KEY, value TEXT)",
         ]
         for sql in stmts:
@@ -588,6 +646,10 @@ class Database:
                 pass
         try:
             self.query("UPDATE alert_acks SET status='acknowledged', updated_at=at WHERE status IS NULL AND at IS NOT NULL")
+        except Exception:
+            pass
+        try:
+            self.query("ALTER TABLE sample_hourly ADD COLUMN IF NOT EXISTS up_samples INTEGER")
         except Exception:
             pass
 
@@ -1023,6 +1085,7 @@ class Database:
                 p = self.pg
                 env = dict(os.environ)
                 env["PGPASSWORD"] = p["password"]
+                env["PGSSLMODE"] = p.get("sslmode") or "prefer"
                 cmd = [tool, "-h", p["host"], "-p", str(p["port"]), "-U", p["user"],
                        "-d", p["dbname"], "--no-owner", "--no-privileges", "-Fp"]
                 with open(tmp, "wb") as f:
@@ -1246,52 +1309,151 @@ class Database:
                 pass
         return result
 
+    @staticmethod
+    def _validate_sqlite_file(path):
+        """فحص سلامة ملف SQLite قبل اعتباره قابلاً للاستعادة."""
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+            tables = conn.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
+        except sqlite3.Error as e:
+            raise RuntimeError(f"فحص سلامة النسخة فشل: {e}") from e
+        finally:
+            conn.close()
+        if integrity != "ok" or not tables:
+            raise RuntimeError(f"فحص سلامة النسخة فشل: {integrity}")
+        return tables
+
+    def _swap_sqlite_file(self, raw):
+        """يستبدل ملف SQLite تحت بوابة الاستعادة (لا كتّاب نشطين).
+
+        يُفرَّغ WAL أولاً وتُحذف ملفاته الجانبية حتى لا يُطبَّق WAL قديم
+        على الملف الجديد.
+        """
+        if os.path.exists(self.sqlite_path):
+            conn = sqlite3.connect(self.sqlite_path, timeout=15)
+            try:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            finally:
+                conn.close()
+        os.replace(raw, self.sqlite_path)
+        for suffix in ("-wal", "-shm"):
+            sidecar = self.sqlite_path + suffix
+            if os.path.exists(sidecar):
+                os.remove(sidecar)
+
     def restore(self, name):
-        """استعادة نسخة مع إنشاء نسخة أمان قبل الاستعادة."""
+        """استعادة آمنة: تحقق أولاً، نسخة أمان، ثم تبديل تحت بوابة تمنع
+        الكتابة أثناء الاستعادة، واسترجاع تلقائي لنسخة الأمان عند الفشل.
+
+        PostgreSQL: الحذف والاستيراد في معاملة واحدة (--single-transaction)
+        فيتراجع كل شيء تلقائياً إن فشل الاستيراد، ولا تبقى قاعدة فارغة.
+        """
         if not re.match(r"^nabd-\d{8}-\d{6}-[a-z0-9_-]+\.(db|sql)\.gz$", name or ""):
             raise RuntimeError("اسم نسخة غير صالح")
+        expected_ext = ".db.gz" if self.driver == "sqlite" else ".sql.gz"
+        if not name.endswith(expected_ext):
+            raise RuntimeError("امتداد النسخة لا يطابق محرك قاعدة البيانات الحالي")
         path = os.path.join(self.backup_dir, name)
         if not os.path.isfile(path):
             raise RuntimeError("النسخة غير موجودة")
         if os.path.exists(path + ".sha256") and not self._verify(path):
             raise RuntimeError("فشل التحقق من SHA-256 — النسخة تالفة")
-        safe = self.create_backup("before-restore")
-        raw = os.path.join(self.backup_dir, "." + name + ".restore")
+        with self._restore_lock:
+            raw_dir = (os.path.dirname(os.path.abspath(self.sqlite_path))
+                       if self.driver == "sqlite" else self.backup_dir)
+            raw = os.path.join(raw_dir, "." + name + ".restore")
+            try:
+                # 1) فكّ وتحقق قبل لمس البيانات الحية إطلاقاً.
+                self._extract_backup(path, raw)
+                if self.driver == "sqlite":
+                    self._validate_sqlite_file(raw)
+                else:
+                    with open(raw, "rb") as f:
+                        head = f.read(2 * 1024 * 1024).decode("utf-8", "replace")
+                    if "CREATE TABLE" not in head:
+                        raise RuntimeError("الملف لا يبدو نسخة SQL صالحة")
+                # 2) نسخة أمان من الحالة الحالية.
+                safe = self.create_backup("before-restore")
+                # 3) التبديل تحت البوابة: عمليات جديدة تنتظر، والجارية تُستنزف.
+                with self._gate:
+                    self._restore_owner = threading.get_ident()
+                    while self._active_ops > 0:
+                        self._gate.wait(timeout=30)
+                try:
+                    if self.driver == "sqlite":
+                        self._swap_sqlite_file(raw)
+                        self._validate_sqlite_file(self.sqlite_path)
+                    else:
+                        self._restore_postgres(raw)
+                except Exception:
+                    # استرجاع تلقائي لنسخة الأمان (SQLite؛ أما PostgreSQL
+                    # فمعاملته تتراجع بنفسها دون لمس المخطط القديم).
+                    if self.driver == "sqlite":
+                        self._rollback_sqlite(safe["name"])
+                    raise
+                finally:
+                    with self._gate:
+                        self._restore_owner = None
+                        self._gate.notify_all()
+                self._schema_ready = False
+                self.init_schema()
+                self._schema_ready = True
+                return {"ok": True, "restored": name, "safety_backup": safe["name"]}
+            finally:
+                if os.path.exists(raw):
+                    try:
+                        os.remove(raw)
+                    except OSError:
+                        pass
+
+    def _rollback_sqlite(self, safety_name):
+        raw = os.path.join(self.backup_dir, "." + safety_name + ".rollback")
         try:
-            self._extract_backup(path, raw)
-            if self.driver == "sqlite":
-                os.replace(raw, self.sqlite_path)
-            else:
-                tool = self.pg.get("bin_dir") and os.path.join(
-                    self.pg["bin_dir"], "psql" + (".exe" if IS_WIN else ""))
-                tool = tool if tool and os.path.isfile(tool) else _pg_bin("psql")
-                if not tool:
-                    raise RuntimeError("لم أجد psql — اضبط database.postgres.bin_dir")
-                p = self.pg
-                env = dict(os.environ)
-                env["PGPASSWORD"] = p["password"]
-                base = [tool, "-h", p["host"], "-p", str(p["port"]),
-                        "-U", p["user"], "-d", p["dbname"], "-v", "ON_ERROR_STOP=1", "-q"]
-                r = subprocess.run(base + ["-c", "DROP SCHEMA public CASCADE; "
-                                           "CREATE SCHEMA public;"],
-                                   env=env, stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE, timeout=120)
-                if r.returncode:
-                    raise RuntimeError(r.stderr.decode("utf-8", "replace")[:300])
-                with open(raw, "rb") as f:
-                    r = subprocess.run(base, stdin=f, stdout=subprocess.PIPE,
-                                       stderr=subprocess.PIPE, env=env, timeout=300)
-                if r.returncode:
-                    raise RuntimeError(r.stderr.decode("utf-8", "replace")[:300])
-                os.remove(raw)
-            self.init_schema()
-            return {"ok": True, "restored": name, "safety_backup": safe["name"]}
+            self._extract_backup(os.path.join(self.backup_dir, safety_name), raw)
+            self._validate_sqlite_file(raw)
+            self._swap_sqlite_file(raw)
+        except Exception:
+            pass  # نسخة الأمان باقية على القرص للاسترجاع اليدوي
         finally:
             if os.path.exists(raw):
                 try:
                     os.remove(raw)
                 except OSError:
                     pass
+
+    def _restore_postgres(self, raw):
+        tool = self.pg.get("bin_dir") and os.path.join(
+            self.pg["bin_dir"], "psql" + (".exe" if IS_WIN else ""))
+        tool = tool if tool and os.path.isfile(tool) else _pg_bin("psql")
+        if not tool:
+            raise RuntimeError("لم أجد psql — اضبط database.postgres.bin_dir")
+        p = self.pg
+        env = dict(os.environ)
+        env["PGPASSWORD"] = p["password"]
+        env["PGSSLMODE"] = p.get("sslmode") or "prefer"
+        # إغلاق اتصالات التجمع الخاملة حتى لا تحجز أقفالاً على المخطط.
+        with self._pool_lock:
+            idle, self._pool = self._pool, []
+        for conn in idle:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        # معاملة واحدة: DROP + CREATE + الاستيراد ذرياً؛ أي فشل يتراجع
+        # بالمخطط القديم كاملاً بدل تركه فارغاً.
+        cmd = [tool, "-h", p["host"], "-p", str(p["port"]),
+               "-U", p["user"], "-d", p["dbname"],
+               "-v", "ON_ERROR_STOP=1", "-q", "--single-transaction",
+               "-c", "DROP SCHEMA public CASCADE; CREATE SCHEMA public;",
+               "-f", raw]
+        r = subprocess.run(cmd, env=env, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=300)
+        if r.returncode:
+            raise RuntimeError(
+                "فشل استيراد PostgreSQL وتُراجع عن التغيير كاملاً: "
+                + r.stderr.decode("utf-8", "replace")[:300])
 
     # ------------------------------------------------------------- الترحيل
     def migrate_from_sqlite(self):
@@ -1314,7 +1476,8 @@ class Database:
                 if not rows:
                     continue
                 marks = ",".join(["%s"] * len(cols))
-                conflict = (" ON CONFLICT (key) DO NOTHING" if table == "alert_acks" else
+                conflict = (" ON CONFLICT (id) DO NOTHING" if table == "notification_outbox" else
+                            " ON CONFLICT (key) DO NOTHING" if table == "alert_acks" else
                             " ON CONFLICT (name) DO NOTHING"
                             if table in ("maintenance", "alert_state") else "")
                 self.executemany(

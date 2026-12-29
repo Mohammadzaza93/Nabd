@@ -55,9 +55,10 @@ class RetentionPolicy:
             database.execute("DELETE FROM sample_hourly WHERE ts = ?", (hour,))
             database.query(
                 "INSERT INTO sample_hourly "
-                "(ts, name, rtt, cpu, mem, in_bps, out_bps, ports_up, ports_total, samples) "
+                "(ts, name, rtt, cpu, mem, in_bps, out_bps, ports_up, ports_total, samples, up_samples) "
                 "SELECT CAST(? AS DOUBLE PRECISION), name, AVG(rtt), AVG(cpu), AVG(mem), "
-                "AVG(in_bps), AVG(out_bps), AVG(ports_up), AVG(ports_total), COUNT(*) "
+                "AVG(in_bps), AVG(out_bps), AVG(ports_up), AVG(ports_total), COUNT(*), "
+                "SUM(CASE WHEN rtt IS NOT NULL THEN 1 ELSE 0 END) "
                 "FROM samples WHERE ts < ? AND ts >= ? "
                 "AND CAST(ts / ? AS INTEGER) * ? = ? GROUP BY name",
                 (hour, raw_cutoff, hourly_cutoff, bucket, bucket, hour),

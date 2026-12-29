@@ -375,7 +375,8 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
                 tr.append("<tr>" + "".join(f"<td>{esc(x)}</td>" for x in [
                     d.get("name"), d.get("ip"), d.get("group"), pct(d.get("pct")),
                     d.get("avg_rtt"), d.get("outages"), sec(d.get("downtime")),
-                    sec(d.get("mttr")), sec(d.get("mtbf")), d.get("samples")]) + "</tr>")
+                    sec(d.get("mttr")), sec(d.get("mtbf")), pct(d.get("coverage_pct")),
+                    d.get("samples")]) + "</tr>")
             top_tr = []
             for d in top:
                 top_tr.append("<tr>" + "".join(f"<td>{esc(x)}</td>" for x in [
@@ -409,13 +410,14 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
   <div class=card>زمن التوقف الكلي<b>{sec(s.get('downtime'))}</b></div>
   <div class=card>MTTR<b>{sec(s.get('mttr'))}</b></div>
   <div class=card>MTBF (متوسط)<b>{sec(s.get('mtbf'))}</b></div>
+  <div class=card>تغطية القياس<b>{pct(s.get('coverage_pct'))}</b></div>
 </div>
 <h2 style="font-size:15px;margin:18px 0 6px">أكثر الأجهزة سقوطاً</h2>
 <table><thead><tr><th>الجهاز</th><th>المجموعة</th><th>انقطاعات</th><th>زمن التوقف</th><th>MTTR</th><th>التوفر</th></tr></thead>
 <tbody>{"".join(top_tr) or '<tr><td colspan=6>لا توجد بيانات</td></tr>'}</tbody></table>
 <h2 style="font-size:15px;margin:18px 0 6px">تفاصيل الأجهزة</h2>
-<table><thead><tr><th>الجهاز</th><th>IP</th><th>المجموعة</th><th>التوفر</th><th>RTT</th><th>انقطاعات</th><th>التوقف</th><th>MTTR</th><th>MTBF</th><th>عينات</th></tr></thead>
-<tbody>{"".join(tr) or '<tr><td colspan=10>لا توجد بيانات</td></tr>'}</tbody></table>
+<table><thead><tr><th>الجهاز</th><th>IP</th><th>المجموعة</th><th>التوفر</th><th>RTT</th><th>انقطاعات</th><th>التوقف</th><th>MTTR</th><th>MTBF</th><th>تغطية القياس</th><th>عينات</th></tr></thead>
+<tbody>{"".join(tr) or '<tr><td colspan=11>لا توجد بيانات</td></tr>'}</tbody></table>
 </body></html>"""
             return Response(html, mimetype="text/html; charset=utf-8",
                             headers={"Content-Disposition": f'inline; filename="nabd-sla-{rng}.html"'})
@@ -425,12 +427,13 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
         w.writerow(["الجهاز", "IP", "المجموعة", "التوفر %", "متوسط التأخير ms",
                     "انقطاعات", "زمن التوقف (ثانية)", "MTTR (ثانية)", "MTBF (ثانية)", "CPU %",
                     "الذاكرة %", "ذروة الدخول bps", "ذروة الخروج bps", "صيانة (ثانية)",
-                    "العينات"])
+                    "تغطية القياس %", "عينات قديمة مجهولة النتيجة", "العينات"])
         for d in rep["devices"]:
             w.writerow([d["name"], d["ip"], d["group"], d["pct"], d["avg_rtt"],
                         d["outages"], d["downtime"], d["mttr"], d.get("mtbf"), d["avg_cpu"],
                         d["avg_mem"], d["peak_in"], d["peak_out"],
-                        d.get("maintenance", 0), d["samples"]])
+                        d.get("maintenance", 0), d.get("coverage_pct"),
+                        d.get("legacy_unknown_samples", 0), d["samples"]])
         return Response("\ufeff" + buf.getvalue(),
                         mimetype="text/csv; charset=utf-8",
                         headers={"Content-Disposition":

@@ -4629,10 +4629,16 @@ function renderReports(){
     bigCard("متوسط التوفر", s.pct == null ? "—" : s.pct + "%",
       s.pct == null ? "" : (s.pct >= 99 ? "ok" : (s.pct >= 95 ? "warn" : "bad"))),
     bigCard("الانقطاعات", String(s.outages ?? 0), (s.outages ? "warn" : "ok")),
-    bigCard("زمن التوقف الكلي", fmtDur(s.downtime || 0), (s.downtime ? "warn" : "ok"))
+    bigCard("زمن التوقف الكلي", fmtDur(s.downtime || 0), (s.downtime ? "warn" : "ok")),
+    bigCard("تغطية القياس", s.coverage_pct == null ? "—" : s.coverage_pct + "%",
+      s.coverage_pct == null ? "" : (s.coverage_pct >= 95 ? "ok" : (s.coverage_pct >= 80 ? "warn" : "bad")))
   );
   const fmtT = (t)=> new Date(t*1000).toLocaleString("ar-SY-u-nu-latn",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"});
-  $("rep-hint").textContent = "المدة: " + range + " · " + fmtT(rep.since) + " ← " + fmtT(rep.until);
+  $("rep-hint").textContent = "المدة: " + range + " · " + fmtT(rep.since) + " ← " + fmtT(rep.until) +
+    (s.coverage_pct != null && s.coverage_pct < 95
+      ? " · تنبيه: تغطية القياس " + s.coverage_pct + "% فقط، فالنسب محسوبة من العيّنات الموجودة" : "") +
+    (s.legacy_unknown_samples
+      ? " · " + s.legacy_unknown_samples + " عيّنة ساعية قديمة مجهولة النتيجة مستبعدة من النسبة" : "");
   const tb = $("rep-tbody");
   const frag = document.createDocumentFragment();
   const devs = rep.devices || [];
