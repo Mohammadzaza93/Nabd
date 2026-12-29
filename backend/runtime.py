@@ -126,6 +126,8 @@ class AppRuntime:
         self.snmp_prev = {}
         self.snmp_alerts = {}
         self.snmp_poll_state = _snmp_poll_state()
+        self.snmp_backoff = {}
+        self.source_health = {}
 
         # Scan state
         self.scan_state = _scan_state()

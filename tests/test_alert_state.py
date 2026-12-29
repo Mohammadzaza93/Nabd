@@ -35,7 +35,8 @@ def check_schema(base):
     db = make_db(base)
     if db_driver() == "sqlite":
         cols = {r[1]: r[2] for r in db.query("PRAGMA table_info(alert_state)")}
-        assert set(cols) == {"name", "state", "failures", "changed_at", "updated_at"}, cols
+        assert set(cols) == {"name", "state", "failures", "changed_at", "updated_at",
+                      "successes", "down_at"}, cols
         assert cols["name"].upper() == "TEXT"
         assert cols["failures"].upper() == "INTEGER"
     else:
@@ -43,7 +44,8 @@ def check_schema(base):
             "SELECT column_name, data_type FROM information_schema.columns "
             "WHERE table_name='alert_state'")
         cols = {r[0]: str(r[1]).lower() for r in rows}
-        assert set(cols) == {"name", "state", "failures", "changed_at", "updated_at"}, cols
+        assert set(cols) == {"name", "state", "failures", "changed_at", "updated_at",
+                      "successes", "down_at"}, cols
         assert "text" in cols["name"] or "char" in cols["name"]
         assert "int" in cols["failures"]
 
@@ -61,6 +63,8 @@ def check_restart_recovery(base):
 
     # إعادة تشغيل: كائن جديد يقرأ من نفس القاعدة
     second = FailureTracker(threshold=2, database=db)
+    # العودة تحتاج نجاحين متتاليين (منع التذبذب)
+    assert second.record("R1", True).state == "down"
     recovered = second.record("R1", True)
     assert recovered.state == "up" and recovered.just_recovered
     assert second.failures("R1") == 0
@@ -92,12 +96,14 @@ def check_without_database():
     tracker = FailureTracker(threshold=2)
     assert tracker.record("R4", False).state == "unknown"
     assert tracker.record("R4", False).state == "down"
+    assert tracker.record("R4", True).state == "down"
     assert tracker.record("R4", True).just_recovered
 
 
 def check_migration_columns():
     assert TABLE_COLUMNS["alert_state"] == [
-        "name", "state", "failures", "changed_at", "updated_at"]
+        "name", "state", "failures", "changed_at", "updated_at",
+        "successes", "down_at"]
 
 
 class FlakyDB:
@@ -128,6 +134,7 @@ def check_load_does_not_override_newer_memory():
     assert down.state == "down" and down.just_failed
 
     # تعافت القاعدة وأعادت حالة قديمة "up"؛ يجب ألا تمحو السقوط الحالي.
+    assert tracker.record("R9", True).state == "down"
     recovered = tracker.record("R9", True)
     assert recovered.state == "up"
     assert recovered.just_recovered is True

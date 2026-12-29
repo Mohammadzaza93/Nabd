@@ -139,7 +139,13 @@ def register(app, *, DEVS, LOCK, RUNTIME, WIFI_LOCK, mac_directory,
                         "النقاط Ruijie/RAP عبر SNMP وحدها لا توفر قائمة العملاء.")
             out.append({"name": ap, "ip": d["ip"], "eff": d["eff"], "read_at": st.get("at"),
                         "note": note, "clients": items})
-        return jsonify({"ok": True, "now": now, "aps": out})
+        sources = {}
+        try:
+            sources = {k: dict(v) for k, v in
+                       (getattr(RUNTIME, "source_health", {}) or {}).items()}
+        except Exception:
+            sources = {}
+        return jsonify({"ok": True, "now": now, "aps": out, "sources": sources})
 
 
     @bp.route("/api/clients/label", methods=["POST"])

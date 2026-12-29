@@ -65,6 +65,10 @@ snmp:
   require_v3: false        # true = ارفض أي رجوع إلى SNMPv2c (يتطلب snmp.v3 مهيأ)
   allow_v2c_fallback: true # عند عدم اشتراط v3: هل يُسمح باستخدام v2c؟
   poll_seconds: 60   # كل كم ثانية يُستعلم عن الأجهزة
+  workers: 8         # استعلامات SNMP متوازية (1-64)
+  device_deadline_seconds: 60  # مهلة إجمالية لاستعلام الجهاز الواحد (0 = تعطيل)
+  failure_backoff_seconds: 60  # تراجع أولي بعد فشل جهاز، يتضاعف مع jitter (0 = تعطيل)
+  failure_backoff_max_seconds: 900  # سقف التراجع
   history_points: 120   # عدد نقاط رسم الحركة في الذاكرة
   cpu_warn: 85   # نسبة CPU التي تُطلق تنبيهاً
   mem_warn: 85   # نسبة الذاكرة التي تُطلق تنبيهاً

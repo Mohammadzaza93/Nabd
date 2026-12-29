@@ -62,7 +62,8 @@ TABLE_COLUMNS = {
                       "up_samples"],
     "sensor_samples": ["ts", "name", "sensor", "value", "state"],
     "alert_acks": ["key", "name", "at"],
-    "alert_state": ["name", "state", "failures", "changed_at", "updated_at"],
+    "alert_state": ["name", "state", "failures", "changed_at", "updated_at",
+                    "successes", "down_at"],
     "maintenance": ["name", "until"],
     "maintenance_log": ["name", "started", "ended", "schedule_id"],
     "audit_log": ["ts", "role", "ip", "action", "target", "details"],
@@ -441,7 +442,8 @@ class Database:
                 """CREATE TABLE IF NOT EXISTS alert_state(
                     name TEXT PRIMARY KEY, state TEXT NOT NULL,
                     failures INTEGER NOT NULL DEFAULT 0,
-                    changed_at REAL NOT NULL, updated_at REAL NOT NULL)""",
+                    changed_at REAL NOT NULL, updated_at REAL NOT NULL,
+                    successes INTEGER NOT NULL DEFAULT 0, down_at REAL)""",
                 "CREATE TABLE IF NOT EXISTS maintenance(name TEXT PRIMARY KEY, until REAL)",
                 """CREATE TABLE IF NOT EXISTS maintenance_log(
                     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT,
@@ -517,6 +519,12 @@ class Database:
             hcols = {r[1] for r in self.query("PRAGMA table_info(sample_hourly)")}
             if hcols and "up_samples" not in hcols:
                 self.query("ALTER TABLE sample_hourly ADD COLUMN up_samples INTEGER")
+            # successes/down_at: عودة بنجاحين ووقت أول فشل (منع التذبذب).
+            ascols = {r[1] for r in self.query("PRAGMA table_info(alert_state)")}
+            for col, typ in (("successes", "INTEGER NOT NULL DEFAULT 0"),
+                             ("down_at", "REAL")):
+                if ascols and col not in ascols:
+                    self.query(f"ALTER TABLE alert_state ADD COLUMN {col} {typ}")
             return
         stmts = [
             """CREATE TABLE IF NOT EXISTS events(
@@ -570,7 +578,9 @@ class Database:
                 name TEXT PRIMARY KEY, state TEXT NOT NULL,
                 failures INTEGER NOT NULL DEFAULT 0,
                 changed_at DOUBLE PRECISION NOT NULL,
-                updated_at DOUBLE PRECISION NOT NULL)""",
+                updated_at DOUBLE PRECISION NOT NULL,
+                successes INTEGER NOT NULL DEFAULT 0,
+                down_at DOUBLE PRECISION)""",
             "CREATE TABLE IF NOT EXISTS maintenance(name TEXT PRIMARY KEY, until DOUBLE PRECISION)",
             """CREATE TABLE IF NOT EXISTS maintenance_log(
                 id BIGSERIAL PRIMARY KEY, name TEXT, started DOUBLE PRECISION,
@@ -652,6 +662,14 @@ class Database:
             self.query("ALTER TABLE sample_hourly ADD COLUMN IF NOT EXISTS up_samples INTEGER")
         except Exception:
             pass
+        for stmt in (
+            "ALTER TABLE alert_state ADD COLUMN IF NOT EXISTS successes INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE alert_state ADD COLUMN IF NOT EXISTS down_at DOUBLE PRECISION",
+        ):
+            try:
+                self.query(stmt)
+            except Exception:
+                pass
 
     def ensure_schema(self):
         """ينشئ الجداول مرة واحدة عند جاهزية المحرك، ويعيد المحاولة بعد تعافيه.

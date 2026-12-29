@@ -125,6 +125,9 @@ def check_flow():
 
     FakeScheduler.dead = set()
     nabd.cycle()
+    # نجاح واحد عودة معلّقة (منع التذبذب)؛ الثاني يغلق الحوادث
+    assert len(incidents(state="open")) == 3
+    nabd.cycle()
     assert incidents(state="open") == [] and len(incidents(state="closed")) == 3
     print("OK: recovery closes incidents")
 

@@ -24,7 +24,8 @@ def test_unifi_wifi_sync_groups_clients_by_monitored_ap(monkeypatch):
          "ssid": "Guest", "signal": -70},
         {"mac": "00:00:00:00:00:03", "ip": "192.0.2.12", "ap": "unknown-ap"},
     ]
-    monkeypatch.setattr(discover_module, "fetch_unifi_clients", lambda cfg: clients)
+    monkeypatch.setattr(discover_module, "fetch_unifi_clients_result",
+                        lambda cfg: {"ok": True, "clients": clients})
     monkeypatch.setitem(sys.modules, "discover", discover_module)
     calls = []
     monkeypatch.setattr(nabd, "track_wifi",
