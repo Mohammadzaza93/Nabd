@@ -16,7 +16,7 @@ SSE_STATS = {"active": 0, "connections": 0, "events": 0, "keepalives": 0}
 
 
 def register(app, *, active_alerts, ack_alert, bump_status, ack_statuses,
-             status_wait, guard):
+             status_wait, guard, problems_snapshot=None):
     """يسجّل مسارات التنبيهات ويعيد الـ Blueprint.
 
     status_wait(last_seen, timeout) -> int : ينتظر تغيّر الحالة ويعيد الإصدار
@@ -27,6 +27,13 @@ def register(app, *, active_alerts, ack_alert, bump_status, ack_statuses,
     @bp.route("/api/alerts")
     def api_alerts():
         return jsonify(active_alerts())
+
+    @bp.route("/api/problems")
+    def api_problems():
+        """مركز حل المشاكل: وين المشكلة، شو هي، وكيف تنحل خطوة بخطوة."""
+        if problems_snapshot is None:
+            return jsonify({"ok": False, "error": "مركز حل المشاكل غير مهيأ"}), 503
+        return jsonify(problems_snapshot())
 
     @bp.route("/api/stream")
     def api_stream():

@@ -49,7 +49,7 @@ window.fetch = async (input, init = {}) => {
   if (r.status === 401) location.replace("/login");
   return r;
 };
-const VIEWS = ["devices", "incidents", "infra", "clients", "map", "reports", "alerts", "events", "audit", "health", "apm", "db"];
+const VIEWS = ["devices", "problems", "incidents", "infra", "clients", "map", "reports", "alerts", "events", "audit", "health", "apm", "db"];
 
 function fmtDur(s){
   s = Math.max(0, Math.floor(Number(s) || 0));
@@ -141,6 +141,7 @@ function setView(v){
   else if (v === "apm"){ loadApm(); }
   else if (v === "db"){ if (!state.db) loadDb(); else { renderDb(); loadConfigBackups(); loadExpiryStatus(); loadAgents(); } }
   else if (v === "map") renderMap();
+  else if (v === "problems") loadFixProblems();
   else if (v === "incidents") loadIncidents();
   else if (v === "clients") loadClients();
   else if (v === "infra") loadInfra();
@@ -718,6 +719,7 @@ function render(){
   updateAlertBadges(j.alerts);
   loadServiceQuality(false);
   if (state.view === "db" && Date.now() - (state.dbAt || 0) > 60000) loadDb();
+  if (state.view === "problems" && Date.now() - (state.problemsAt || 0) > 15000) loadFixProblems();
   if (state.view === "incidents") loadIncidents();
   if (state.view === "clients") loadClients();
   if (state.view === "infra") loadInfra();
@@ -3637,6 +3639,7 @@ document.querySelectorAll("#views button[data-view]").forEach(b =>
   b.addEventListener("click", () => setView(b.dataset.view)));
 $("alertchip").addEventListener("click", () => setView("alerts"));
 $("alert-refresh").addEventListener("click", () => { loadAlerts(); loadSchedules(); });
+$("problems-refresh").addEventListener("click", () => loadFixProblems());
 if ($("maint-schedule")) $("maint-schedule").addEventListener("click", () => openMaint());
 $("alert-ackall").addEventListener("click", async () => {
   const alerts = (state.alerts && state.alerts.alerts) || [];
@@ -4141,6 +4144,125 @@ async function loadAlerts(){
     if (l) l.replaceChildren(mk("div", "msg bad", "تعذر جلب التنبيهات من الخادم"));
   }
 }
+/* ================= مركز حل المشاكل: وين؟ شو؟ كيف تنحل؟ ================= */
+async function loadFixProblems(){
+  const list = $("problems-list");
+  try {
+    const r = await fetch("/api/problems", {cache: "no-store"});
+    state.problems = await r.json();
+    state.problemsAt = Date.now();
+    renderFixProblems();
+  } catch (e) {
+    if (list) list.replaceChildren(mk("div", "msg bad", "تعذر جلب المشاكل من الخادم"));
+  }
+}
+function fixSection(title, cls){
+  const box = mk("div", "fix-sec " + (cls || ""));
+  box.appendChild(mk("h4", "", title));
+  return box;
+}
+function renderFixProblems(){
+  const list = $("problems-list");
+  if (!list) return;
+  const P = state.problems;
+  if (!P){
+    list.replaceChildren(mk("div", "hint", "جارٍ فحص الشبكة…"));
+    return;
+  }
+  const problems = P.problems || [];
+  const c = P.counts || {};
+  const badge = $("problems-badge");
+  if (badge){
+    badge.textContent = problems.length;
+    badge.className = "badge" + (problems.length ? "" : " zero");
+  }
+  const last = P.last_check ? new Date(P.last_check * 1000).toLocaleTimeString("ar-SY") : "—";
+  $("problems-summary").textContent = problems.length
+    ? ("مشاكل نشطة: " + problems.length + " · حرجة: " + (c.critical || 0) +
+       " · تحذيرات: " + (c.warning || 0) + " · آخر فحص " + last)
+    : ("آخر فحص " + last + " · أجهزة مراقبة: " + (c.devices || 0));
+  list.replaceChildren();
+  if (!problems.length){
+    const ok = mk("div", "fix-healthy");
+    ok.appendChild(mk("div", "fix-healthy-ico", "✓"));
+    ok.appendChild(mk("h3", "", "الشبكة سليمة"));
+    ok.appendChild(mk("p", "muted",
+      "لا توجد مشاكل نشطة الآن. آخر فحص " + last +
+      "، وسيظهر هنا أي عطل مع مكانه وخطوات حله فور حدوثه."));
+    list.appendChild(ok);
+    return;
+  }
+  for (const p of problems){
+    const card = mk("article", "fix-card " + (p.severity || "warning"));
+    const head = mk("div", "fix-head");
+    head.appendChild(mk("span", "sev " + (p.severity || "warning"), p.severity_label || ""));
+    head.appendChild(mk("h3", "", p.title));
+    head.appendChild(mk("span", "fix-since", p.since_text || ""));
+    card.appendChild(head);
+
+    const where = fixSection("📍 وين المشكلة؟");
+    const w = p.where || {};
+    where.appendChild(mk("p", "",
+      w.name + (w.ip ? " · " + w.ip : "") +
+      (w.group && w.group !== "—" ? " · مجموعة " + w.group : "")));
+    const chain = w.chain || [];
+    if (chain.length > 1){
+      where.appendChild(mk("p", "fix-chain",
+        chain.map(x => x.name + (x.port ? " [" + x.port + "]" : "")).join(" ← ")));
+    }
+    if ((w.affected || []).length){
+      where.appendChild(mk("p", "fix-affected",
+        "متأثر خلفه (" + w.affected.length + "): " + w.affected.slice(0, 12).join("، ")));
+    }
+    card.appendChild(where);
+
+    const what = fixSection("🔎 شو المشكلة؟");
+    const wh = p.what || {};
+    if (wh.summary) what.appendChild(mk("p", "", wh.summary));
+    if (wh.cause){
+      what.appendChild(mk("p", "",
+        "السبب المرجّح: " + wh.cause +
+        (wh.confidence ? " (ثقة " + wh.confidence +
+          (wh.score != null ? " · " + wh.score + "%" : "") + ")" : "")));
+    }
+    for (const ev of (wh.evidence || []).slice(0, 6)){
+      what.appendChild(mk("p", "fix-evidence", "• " + ev));
+    }
+    card.appendChild(what);
+
+    const how = fixSection("🛠 كيف تنحل؟ خطوة بخطوة");
+    const ol = mk("ol", "fix-steps");
+    for (const s of (p.steps || [])){
+      const li = mk("li", "");
+      li.appendChild(mk("div", "fix-action", s.action));
+      if (s.expect) li.appendChild(mk("div", "fix-expect", "المتوقع: " + s.expect));
+      if (s.if_not) li.appendChild(mk("div", "fix-ifnot", "إذا ما زبطت: " + s.if_not));
+      ol.appendChild(li);
+    }
+    how.appendChild(ol);
+    card.appendChild(how);
+
+    const verify = fixSection("✅ التحقق بعد الحل");
+    verify.appendChild(mk("p", "", p.verify || ""));
+    if (p.escalate) verify.appendChild(mk("p", "fix-escalate", "متى تصعّد: " + p.escalate));
+    card.appendChild(verify);
+
+    const ops = mk("div", "ops fix-ops");
+    ops.appendChild(miniBtn("نسخ تقرير للفني", "", async () => {
+      try {
+        await navigator.clipboard.writeText(p.report_text || "");
+        showToast("تم نسخ التقرير — الصقه في واتساب للفني", "ok");
+      } catch (e) { showToast("تعذر النسخ من المتصفح", "bad"); }
+    }));
+    ops.appendChild(miniBtn("إعادة الفحص", "ghost", () => loadFixProblems()));
+    if (w.name && chain.length) {
+      ops.appendChild(miniBtn("تفاصيل الجهاز", "ghost", () => openDetail(w.name)));
+    }
+    card.appendChild(ops);
+    list.appendChild(card);
+  }
+}
+
 /* ================= ويدجت: أكثر المنافذ أخطاءً (FCS/Errors) ================= */
 function portErrorScore(p){
   return (p.in_errors||0) + (p.out_errors||0) + (p.in_discards||0) + (p.out_discards||0)

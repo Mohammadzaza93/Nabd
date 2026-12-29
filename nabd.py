@@ -59,6 +59,7 @@ try:
     )
     from backend.core.alerts import FailureTracker
     from backend.core.diagnosis import diagnose, root_cause
+    from backend.core.problems import build_problems
     from backend.core import auth, passwords
     from backend.runtime import AppRuntime
     from backend.services.notifications import NotificationService
@@ -87,6 +88,7 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     )
     from backend.core.alerts import FailureTracker
     from backend.core.diagnosis import diagnose, root_cause
+    from backend.core.problems import build_problems
     from backend.core import auth, passwords
     from backend.runtime import AppRuntime
     from backend.services.notifications import NotificationService
@@ -4313,6 +4315,46 @@ def _states_snapshot():
 
 
 
+def _problems_snapshot():
+    """لقطة مركز حل المشاكل: تنبيهات + تشخيصات مفتوحة + إنترنت + SNMP + إشارة ضعيفة."""
+    diagnoses = {}
+    try:
+        for name, cause, details in db_exec(
+                "SELECT name,cause,details FROM incidents "
+                "WHERE kind='device' AND ended IS NULL"):
+            try:
+                found = json.loads(details or "{}")
+            except ValueError:
+                found = {}
+            if isinstance(found, dict):
+                found.setdefault("cause", cause or "")
+                diagnoses[name] = found
+    except Exception as e:
+        log(f"تعذر جلب تشخيصات مركز حل المشاكل: {e}")
+    weak = []
+    try:
+        for ap, mac, ip, label, since, missed, details in db_exec(
+                "SELECT ap,mac,ip,name,since,missed,details FROM wifi_clients"):
+            if missed is not None and missed >= LEFT_AFTER:
+                continue
+            try:
+                info = json.loads(details or "{}")
+            except ValueError:
+                info = {}
+            signal = info.get("signal") if isinstance(info, dict) else None
+            if isinstance(signal, (int, float)) and signal < -75:
+                weak.append({"ap": ap, "mac": mac, "ip": ip or "",
+                             "name": label or mac, "signal": signal,
+                             "since": since})
+    except Exception as e:
+        log(f"تعذر جلب عملاء الإشارة الضعيفة: {e}")
+    return build_problems(
+        active_alerts(), _devices_snapshot(), diagnoses=diagnoses,
+        net=dict(NET), snmp_states=_states_snapshot(), weak_clients=weak,
+        last_check=LAST_CYCLE.get("at") or None)
+
+
+
 
 
 # مسارات التنبيهات والبث الحي (SSE) انتقلت إلى وحدة مستقلة
@@ -4408,7 +4450,8 @@ def _register_nabd_blueprints(app, runtime=None):
 
     register_alerts(app, active_alerts=active_alerts, ack_alert=ack_alert,
                     bump_status=bump_status, ack_statuses=ACK_STATUSES,
-                    status_wait=_status_wait, guard=_write_guard)
+                    status_wait=_status_wait, guard=_write_guard,
+                    problems_snapshot=_problems_snapshot)
 
     register_database(app, dbm=DBM, version=VERSION, guard=_write_guard, as_int=_as_int,
                       config_snapshot=_config_snapshot,

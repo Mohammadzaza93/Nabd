@@ -1139,3 +1139,35 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .onboarding-actions{grid-column:auto}
   .onboarding-note{width:100%;text-align:start}
 }
+
+/* مركز حل المشاكل */
+.fix-list{display:grid;gap:14px;margin-top:12px}
+.fix-card{background:var(--surface);border:1px solid var(--line);border-inline-start:5px solid var(--warn);
+  border-radius:16px;padding:16px;box-shadow:0 4px 14px rgba(0,0,0,.04)}
+.fix-card.critical{border-inline-start-color:var(--bad)}
+.fix-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.fix-head h3{margin:0;font-size:16px;flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.fix-since{color:var(--mut);font-size:12px;white-space:nowrap}
+.fix-sec{border-top:1px dashed var(--line);padding:10px 0 2px}
+.fix-sec h4{margin:0 0 6px;font-size:13.5px}
+.fix-sec p{margin:0 0 6px;line-height:1.8;font-size:13.5px;overflow-wrap:anywhere}
+.fix-chain{color:var(--mut);direction:rtl}
+.fix-affected{color:var(--warn)}
+.fix-evidence{color:var(--mut)}
+.fix-steps{margin:0;padding-inline-start:22px;display:grid;gap:10px}
+.fix-steps li{line-height:1.8;font-size:13.5px}
+.fix-expect{color:var(--ok);font-size:12.5px}
+.fix-ifnot{color:var(--mut);font-size:12.5px}
+.fix-escalate{color:var(--warn)}
+.fix-ops{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.fix-healthy{text-align:center;padding:44px 18px;background:var(--surface);
+  border:1px solid var(--line);border-radius:16px}
+.fix-healthy-ico{width:56px;height:56px;margin:0 auto 10px;display:grid;place-items:center;
+  border-radius:50%;background:var(--ok-bg,rgba(55,213,138,.14));color:var(--ok);
+  font-size:28px;font-weight:800}
+.fix-healthy h3{margin:0 0 6px;font-size:19px}
+@media(max-width:720px){
+  .fix-card{padding:13px}
+  .fix-head h3{font-size:15px}
+  .fix-ops .btn{flex:1 1 auto;min-height:42px}
+}
