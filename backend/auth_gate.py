@@ -42,6 +42,17 @@ def _auth_impl():
         return None
     if not _trusted_request_host():
         return Response("اسم المضيف غير مسموح به", 421)
+    if os.environ.get("NABD_DEMO") == "1":
+        # عرض تجريبي عام: دخول تلقائي كمشاهد وقراءة فقط، عدا تفضيلات
+        # اللغة/الثيم وتسجيل الخروج. لا كلمات مرور ولا حسابات في الديمو.
+        g.role = auth.VIEWER
+        g.user = None
+        if request.path == "/api/prefs" and request.method == "PUT":
+            return None
+        if auth.allowed(auth.VIEWER, request.method, request.path):
+            return None
+        return jsonify({"ok": False,
+                        "error": "وضع العرض التجريبي للقراءة فقط"}), 403
     if (not DASH_PW or request.endpoint in ("auth.login_page", "auth.api_login",
                                             "passkeys.login_options",
                                             "passkeys.login_verify")
