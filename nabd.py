@@ -4683,7 +4683,7 @@ def _init_app():
     app.after_request(_audit_write)
     # يثبّت رقم الإصدار في روابط CSS/JS: كل تعديل يغيّر الرابط فيتجاوز الكاش
     def _stamp(html):
-        for name in ("app.css", "app.js", "i18n.js", "boot.js", "login.js",
+        for name in ("app.css", "app.js", "features.js", "i18n.js", "boot.js", "login.js",
                      "login.css", "marketing.css", "plans.css",
                      "vendor/bootstrap.rtl.min.css",
                      "vendor/bootstrap.bundle.min.js",

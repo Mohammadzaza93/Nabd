@@ -1582,4 +1582,4 @@ http_targets:
 <script src="/static/vendor/bootstrap.bundle.min.js?v=__V__" defer></script>
 <script src="/static/qrcode.min.js?v=__V__" defer></script>
 <script src="/static/i18n.js?v=__V__" defer></script>
-<script src="/static/app.js?v=__V__" defer></script></body></html>"""
+<script src="/static/app.js?v=__V__" defer></script><script src="/static/features.js?v=__V__" defer></script></body></html>"""
