@@ -26,7 +26,7 @@ ARABIC = re.compile(r"[\u0600-\u06FF]")
 # Intentionally Arabic: the toggle label that switches back to Arabic, and
 # the example YAML/config content shown inside the settings editor.
 ALLOWLIST = ("العربية",)
-SKIP_FILES = {"backend/i18n.py"}
+SKIP_FILES = {"backend/i18n.py", "backend/services/demo.py"}  # demo device names are sample user data
 
 
 def _allowed(text):

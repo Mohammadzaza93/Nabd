@@ -6668,6 +6668,11 @@ def main():
     DBM.on_event = log
     init_db()
     DEVS.update(load_devices())
+    if os.environ.get("NABD_DEMO") == "1" and not DEVS:
+        from backend.services.demo import seed_demo
+        seeded = seed_demo(add_device, list(DEVS))
+        DEVS.update(load_devices())
+        log(f"وضع العرض التجريبي: زُرع {seeded} جهاز عيّنة.")
     if not DEVS:
         log("لا توجد أجهزة بعد — أضفها من اللوحة بزر «＋ إضافة جهاز».")
         if not os.path.exists(DEVICES_PATH):

@@ -132,6 +132,9 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 </header>
 <div class="wrap">
   <div id="err" class="err" hidden></div>
+  <div id="demowarn" class="warnbox" hidden>
+    <span>وضع العرض التجريبي مفعّل (NABD_DEMO) — الأجهزة المعروضة عيّنات للتجربة.</span>
+  </div>
   <div id="authwarn" class="warnbox" hidden>
     <span>اللوحة بلا كلمة مرور: أي جهاز على الشبكة يستطيع تعديلها أو حذف أجهزتها.</span>
     <button type="button" class="btn mini" id="authwarn-fix">تعيين كلمة مرور</button>

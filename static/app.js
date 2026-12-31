@@ -738,6 +738,7 @@ function render(){
   $("ver").textContent = j.version || "2.6";
   if ($("nav-ver")) $("nav-ver").textContent = "v" + (j.version || "2.6");
   $("authwarn").hidden = !!j.auth;
+  if ($("demowarn")) $("demowarn").hidden = !j.demo;
   document.title = (j.counts.down ? "(" + j.counts.down + ") " : "") + "نبض — مراقبة الشبكة";
   renderNoc();
 }

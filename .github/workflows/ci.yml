@@ -65,6 +65,9 @@ jobs:
       - name: Per-role preferences tests
         run: python -m pytest tests/test_prefs.py -q
 
+      - name: Demo mode tests
+        run: python -m pytest tests/test_demo.py -q
+
       - name: Install PostgreSQL client tools
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
 
