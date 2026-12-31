@@ -30,10 +30,10 @@ import threading
 import time
 import uuid
 import base64
-from collections import deque
+from collections import deque  # noqa: F401 -- عبر backend.auth_helpers
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from urllib.parse import urlparse
+from urllib.parse import urlparse  # noqa: F401 -- عبر backend.auth_helpers
 
 import requests
 from flask import Response, g, jsonify, redirect, request  # noqa: F401 -- redirect عبر backend.auth_gate
@@ -268,42 +268,14 @@ _PASSWORD_ENV = {"admin": "NABD_DASH_PASSWORD", "viewer": "NABD_VIEWER_PASSWORD"
                  "operator": "NABD_OPERATOR_PASSWORD"}
 
 
-def _migrate_password_hash(role, password):
-    """يرحّل كلمة مرور قديمة (نص صريح) إلى تجزئة بعد دخول ناجح.
 
-    يتجاهل الأدوار المعطّلة بمتغيرات البيئة (تبقى كما هي)، ويحدّث الإعدادات
-    الحيّة مباشرة بدل `apply_runtime_config` حتى لا تُلغى الجلسات الأخرى.
-    """
-    global DASH_PW, VIEWER_PW, OPERATOR_PW
-    field = _PASSWORD_FIELDS.get(role)
-    env = _PASSWORD_ENV.get(role, "")
-    if not field or os.environ.get(env) or os.environ.get(env + "_HASH"):
-        return False
-    with CFG_LOCK:
-        stored = str((CFG.get("dashboard") or {}).get(field) or "")
-    if not stored or not passwords.needs_upgrade(stored):
-        return False
-    if not passwords.verify_password(password, stored):
-        return False
-    hashed = passwords.hash_password(password)
-    with CFG_LOCK:
-        cfg = _normalize_config(CFG)
-        cfg["dashboard"][field] = hashed
-    try:
-        save_config_file(cfg)
-    except Exception as e:
-        log(f"تعذر ترحيل كلمة مرور {role} إلى تجزئة: {e}")
-        return False
-    with CFG_LOCK:
-        CFG.clear()
-        CFG.update(cfg)
-    if role == "admin":
-        DASH_PW = hashed
-    elif role == "viewer":
-        VIEWER_PW = hashed
-    else:
-        OPERATOR_PW = hashed
-    return True
+from backend import auth_helpers as _auth_helpers
+
+
+def _migrate_password_hash(*args, **kwargs):
+    _auth_helpers.configure(namespace=lambda: globals())
+    return _auth_helpers._migrate_password_hash(*args, **kwargs)
+
 
 LOCK = threading.Lock()
 DEVS = {}
@@ -1256,28 +1228,14 @@ def _rate_limit_reply(rec):
                     {"Retry-After": str(left)})
 
 
-def _trusted_request_host():
-    """يمنع هجمات DNS rebinding بقبول أسماء المضيف المعروفة فقط."""
-    host = (request.host or "").strip().lower()
-    if host.startswith("[") and "]" in host:
-        name = host[1:host.index("]")]
-    else:
-        name = host.rsplit(":", 1)[0] if ":" in host else host
-    if not name:
-        return False
-    # هجوم DNS rebinding يحتاج اسم نطاق، لذلك أي عنوان IP مباشر آمن. هذا يشمل
-    # عنوان المضيف خلف Docker أو NAT الذي لا تستطيع الحاوية اكتشافه بنفسها.
-    try:
-        ipaddress.ip_address(name)
-        return True
-    except ValueError:
-        pass
-    allowed = {"localhost", socket.gethostname().lower()}
-    allowed.add(str((CFG.get("dashboard") or {}).get("host") or "").strip().lower())
-    # أسماء إضافية (نطاق خلف وكيل، اسم mDNS…) مفصولة بفواصل
-    allowed.update(h.strip().lower() for h in
-                   os.environ.get("NABD_ALLOWED_HOSTS", "").split(","))
-    return name in allowed
+
+from backend import auth_helpers as _auth_helpers
+
+
+def _trusted_request_host(*args, **kwargs):
+    _auth_helpers.configure(namespace=lambda: globals())
+    return _auth_helpers._trusted_request_host(*args, **kwargs)
+
 
 
 def _session_cookie():
@@ -1301,30 +1259,14 @@ def _bearer_token():
 TOKEN_ROLES = {}
 
 
-def token_role(token):
-    """دور رمز API صالح غير منتهٍ، أو None. يحدّث آخر استعمال."""
-    if not token:
-        return None
-    digest = hashlib.sha256(token.encode("utf-8", "replace")).hexdigest()
-    now = time.time()
-    cached = TOKEN_ROLES.get(digest)
-    if cached and cached[1] and cached[1] > now and now - cached[2] < 30:
-        return cached[0]
-    try:
-        rows = db_exec("SELECT role, expires FROM api_tokens WHERE token_hash=?", (digest,))
-    except Exception:
-        return None
-    if not rows:
-        return None
-    role, expires = rows[0]
-    if expires and expires <= now:
-        return None
-    TOKEN_ROLES[digest] = (role, expires, now)
-    try:
-        db_exec("UPDATE api_tokens SET last_used=? WHERE token_hash=?", (now, digest))
-    except Exception:
-        pass
-    return role
+
+from backend import auth_helpers as _auth_helpers
+
+
+def token_role(*args, **kwargs):
+    _auth_helpers.configure(namespace=lambda: globals())
+    return _auth_helpers.token_role(*args, **kwargs)
+
 
 
 def _blocked_reply(ip):
@@ -1336,30 +1278,14 @@ def _blocked_reply(ip):
     return None
 
 
-def _record_failure(ip):
-    """يعدّ محاولة بكلمة مرور خاطئة، ويعيد رد الحظر عند بلوغ الحد."""
-    now = time.time()
-    with AUTH_FAIL_LOCK:
-        # تنظيف خفيف لذاكرة العناوين القديمة
-        if len(AUTH_FAILS) > 500:
-            for k in list(AUTH_FAILS):
-                v = AUTH_FAILS[k]
-                if v["until"] <= now and (not v["times"] or
-                                          now - v["times"][-1] > AUTH_WINDOW_SECONDS):
-                    AUTH_FAILS.pop(k, None)
-        rec = AUTH_FAILS.setdefault(ip, {"until": 0.0, "times": deque()})
-        times = rec["times"]
-        times.append(now)
-        while times and now - times[0] > AUTH_WINDOW_SECONDS:
-            times.popleft()
-        max_fails = RUNTIME.get_auth_max_fails() if RUNTIME is not None else AUTH_MAX_FAILS
-        block_seconds = RUNTIME.get_auth_block_seconds() if RUNTIME is not None else AUTH_BLOCK_SECONDS
-        if len(times) < max_fails:
-            return None
-        rec["until"] = now + block_seconds
-        times.clear()
-    log(f"حظر مؤقت للعنوان {ip} — محاولات دخول فاشلة متكررة")
-    return _rate_limit_reply(rec)
+
+from backend import auth_helpers as _auth_helpers
+
+
+def _record_failure(*args, **kwargs):
+    _auth_helpers.configure(namespace=lambda: globals())
+    return _auth_helpers._record_failure(*args, **kwargs)
+
 
 
 def _audit_login(ip, action, details=""):
@@ -1436,24 +1362,14 @@ def alert_counts():
         return {"total": 0, "critical": 0, "warning": 0, "unacked": 0, "maint": 0}
 
 
-def _write_guard():
-    if request.method in ("POST", "PUT", "PATCH") and not request.is_json:
-        return jsonify({"ok": False, "error": "أرسل البيانات بصيغة JSON"}), 415
-    origin = request.headers.get("Origin")
-    if origin and urlparse(origin).netloc != request.host:
-        return jsonify({"ok": False, "error": "طلب غير مسموح"}), 403
-    # حماية CSRF إضافية: المتصفحات الحديثة ترسل Sec-Fetch-Site
-    site = request.headers.get("Sec-Fetch-Site")
-    if not origin and site and site not in ("same-origin", "none"):
-        return jsonify({"ok": False, "error": "طلب غير مسموح"}), 403
-    # CSRF مطلوب فقط لجلسات Cookie؛ Bearer وBasic لا يعتمدان على Cookie المتصفح.
-    if request.method in ("POST", "PUT", "PATCH", "DELETE") and getattr(g, "via", "") == "session":
-        expected = request.cookies.get(_csrf_cookie(), "")
-        provided = request.headers.get("X-CSRF-Token", "")
-        if (not expected or not provided or
-                not hmac.compare_digest(str(expected), str(provided))):
-            return jsonify({"ok": False, "error": "رمز CSRF مفقود أو غير صالح"}), 403
-    return None
+
+from backend import auth_helpers as _auth_helpers
+
+
+def _write_guard(*args, **kwargs):
+    _auth_helpers.configure(namespace=lambda: globals())
+    return _auth_helpers._write_guard(*args, **kwargs)
+
 
 
 # مسارات الأمان (التدقيق والرموز) انتقلت إلى وحدة مستقلة ضمن خطة التفكيك
