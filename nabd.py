@@ -64,6 +64,8 @@ try:
     from backend.core import auth, passwords
     from backend.runtime import AppRuntime
     from backend.services.notifications import NotificationService
+    from backend.i18n import language_from_config, translate as _translate
+    from web import pwa as _pwa
     from backend.services.outbox import NotificationOutbox
     from backend.services.alerts import AlertService
     from backend.services.device_store import DeviceStore, normalize_device as _normalize_device
@@ -93,6 +95,8 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     from backend.core import auth, passwords
     from backend.runtime import AppRuntime
     from backend.services.notifications import NotificationService
+    from backend.i18n import language_from_config, translate as _translate
+    from web import pwa as _pwa
     from backend.services.outbox import NotificationOutbox
     from backend.services.alerts import AlertService
     from backend.services.device_store import DeviceStore, normalize_device as _normalize_device
@@ -192,6 +196,7 @@ def _init_state():
     global THRESHOLDS_DEFAULTS, TLS_CERT, TLS_KEY, TOKEN, TOKEN_OK, VIEWER_PW, WEBHOOK, WEBHOOK_RETRY_BASE_DELAY
     global WEBHOOK_RETRY_MAX, WORKERS, _DR, _V3, _env, _key, BASIC_AUTH_ENABLED
     CFG = _load_cfg(CONFIG_PATH, _fail)
+    _pwa.set_language_provider(lambda: language_from_config(CFG))
     dashboard = CFG.get("dashboard") or {}
     dashboard_password = (os.environ.get("NABD_DASH_PASSWORD_HASH", "")
                           or os.environ.get("NABD_DASH_PASSWORD", "")
@@ -417,6 +422,7 @@ def _init_state():
         get_escalation_state=lambda: ESCALATION_STATE,
         escalation_lock=ESC_LOCK,
         get_notification_actions=lambda: (CFG.get('notification_actions') or []),
+        get_language=lambda: language_from_config(CFG),
         get_tg_on=lambda: RUNTIME.get_tg_on(), get_token=lambda: RUNTIME.token,
         get_chats=lambda: CHATS,
         emailq=EMAILQ, hookq=HOOKQ, smsq=SMSQ, outq=OUTQ,
@@ -4502,6 +4508,7 @@ def _register_nabd_blueprints(app, runtime=None):
         get_report_branding=lambda: (CFG.get("reports") or {}),
         maybe_send_scheduled_report=maybe_send_scheduled_report,
         report_html_fn=_report_html,
+        get_language=lambda: language_from_config(CFG),
         write_guard=_write_guard)
 
     register_otel(app, guard=_write_guard)
@@ -4522,7 +4529,8 @@ def _register_nabd_blueprints(app, runtime=None):
         device_count=lambda: len(DEVS), log=log)
 
     register_events(app, db_exec=db_exec, log=log, _write_guard=_write_guard,
-                    SAMPLE_RANGES=SAMPLE_RANGES)
+                    SAMPLE_RANGES=SAMPLE_RANGES,
+                    get_language=lambda: language_from_config(CFG))
 
     register_clients(app, DEVS=DEVS, LOCK=LOCK, RUNTIME=RUNTIME,
                      WIFI_LOCK=WIFI_LOCK, mac_directory=mac_directory,
@@ -4852,7 +4860,7 @@ def _tg_api(method, payload=None, timeout=20):
 def _tg_send_chat(chat_id, text):
     return _tg_api('sendMessage', {
         'chat_id': str(chat_id),
-        'text': str(text)[:3900],
+        'text': _translate(str(text), language_from_config(CFG))[:3900],
         'disable_web_page_preview': 'true'
     }, timeout=15)
 
@@ -6025,7 +6033,7 @@ _RENDERED_NESTED_KEYS = {
 }
 _RENDERED_TOP_KEYS = set(_RENDERED_KEYS) | {
     "check_interval", "fail_threshold", "workers", "check_timeout_seconds",
-    "events_retention_days", "heartbeat_hour",
+    "events_retention_days", "heartbeat_hour", "language",
 }
 
 
@@ -6125,6 +6133,7 @@ def render_config(cfg):
         "\x00extra:dashboard",
         "",
         f"heartbeat_hour: {hb}      # ساعة التقرير اليومي (0-23)، null لإلغائه",
+        f"language: {cfg['language']}           # لغة الخادم والتنبيهات والتقارير والتصدير: ar أو en",
         "",
         "# مراقبة SNMP للسويتشات والراوترات ونقاط الوصول (v2c)",
         "snmp:",

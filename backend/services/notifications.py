@@ -31,6 +31,7 @@ from email.utils import parsedate_to_datetime
 from email.message import EmailMessage
 from urllib.parse import urlsplit
 
+from backend.i18n import normalize_language, translate
 from backend.services.outbox import new_delivery
 
 
@@ -53,6 +54,7 @@ class NotificationService:
         get_escalation_state,
         escalation_lock,
         get_notification_actions=None,
+        get_language=None,
         get_tg_on,
         get_token,
         get_chats,
@@ -82,6 +84,7 @@ class NotificationService:
         self._get_escalation_state = get_escalation_state
         self._escalation_lock = escalation_lock
         self._get_notification_actions = get_notification_actions or (lambda: [])
+        self._get_language = get_language or (lambda: "ar")
         self._action_state = {}
         self._get_tg_on = get_tg_on
         self._get_token = get_token
@@ -100,6 +103,16 @@ class NotificationService:
         self._outbox = outbox
         self._outbox_buffer = []  # تسليمات تعذّر إدخالها (DB متوقفة) حتى تعود
         self._counters = {}
+
+    def _language(self):
+        try:
+            return normalize_language(self._get_language())
+        except Exception:
+            return "ar"
+
+    def _t(self, text):
+        """Translate outgoing text when the server language is English."""
+        return translate(text, self._language())
 
     # ------------------------------------------------------------ الأهلية
     def email_ready(self):
@@ -375,6 +388,7 @@ class NotificationService:
             media, prefix = action
             if prefix:
                 final_text = prefix + "\n" + final_text
+        final_text = self._t(final_text)
 
         def _media_allowed(name):
             return media is None or name in media
@@ -438,6 +452,7 @@ class NotificationService:
     # ------------------------------------------------------------ تيليجرام
     def _tg_send_result(self, chat, text):
         """(outcome, http_status, retry_after, error) — outcome: ok/drop/retry."""
+        text = self._t(str(text))
         try:
             r = self.tg_session.post(
                 f"https://api.telegram.org/bot{self._get_token()}/sendMessage",
@@ -505,6 +520,7 @@ class NotificationService:
 
     def email_send(self, subject, text, message_id=None):
         """يرسل رسالة بريد واحدة. يعيد None عند النجاح أو نص الخطأ."""
+        subject, text = self._t(str(subject)), self._t(str(text))
         em = dict(self._get_email() or {})
         host = str(em.get("host") or "").strip()
         to = list(em.get("to") or [])
@@ -601,6 +617,7 @@ class NotificationService:
 
     def _webhook_send_result(self, text, kind="info", url=None, secret=None,
                              event_id=None, delivery_id=None):
+        text = self._t(str(text))
         wh = self._get_webhook() or {}
         url = str(url if url is not None else wh.get("url") or "").strip()
         if not url.startswith(("http://", "https://")) or len(url) > 2000:
@@ -653,6 +670,7 @@ class NotificationService:
         return self._chat_send_result(text, channel, url=url)[3]
 
     def _chat_send_result(self, text, channel="slack", url=None):
+        text = self._t(str(text))
         wh = self._get_webhook() or {}
         if channel == "slack":
             url = str(url if url is not None else wh.get("slack_url") or "").strip()
@@ -722,6 +740,7 @@ class NotificationService:
             text, kind, event_id=event_id, delivery_id=delivery_id)[3]
 
     def _sms_send_result(self, text, kind="info", event_id=None, delivery_id=None):
+        text = self._t(str(text))
         sms = self._get_sms() or {}
         url = str(sms.get("url") or "").strip()
         to = [str(x).strip() for x in (sms.get("to") or []) if str(x).strip()]

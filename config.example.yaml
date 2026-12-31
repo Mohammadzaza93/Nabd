@@ -46,6 +46,7 @@ dashboard:
   tls_key: ""     # مسار المفتاح الخاص (.pem)
 
 heartbeat_hour: 8      # ساعة التقرير اليومي (0-23)، null لإلغائه
+language: ar           # لغة الخادم والتنبيهات والتقارير والتصدير: ar أو en (أو NABD_LANGUAGE)
 
 # مراقبة SNMP للسويتشات والراوترات ونقاط الوصول (v2c)
 snmp:

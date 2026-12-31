@@ -14,8 +14,10 @@ from datetime import datetime
 
 from flask import Blueprint, Response, jsonify, request
 
+from backend.i18n import request_language, translate_row
 
-def register(app, *, db_exec, log, _write_guard, SAMPLE_RANGES):
+
+def register(app, *, db_exec, log, _write_guard, SAMPLE_RANGES, get_language=None):
     """سجّل مسارات السجل والحوادث ويعيد الـ Blueprint."""
     bp = Blueprint("events", __name__)
 
@@ -94,12 +96,15 @@ def register(app, *, db_exec, log, _write_guard, SAMPLE_RANGES):
         except Exception as e:
             log(f"تعذر تصدير السجل: {e}")
             return jsonify({"ok": False, "error": "تعذر تصدير السجل"}), 500
+        lang = request_language(request.args, request.headers,
+                                default=get_language() if callable(get_language) else "ar")
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(["الوقت", "الجهاز", "IP", "الحدث"])
+        w.writerow(translate_row(["الوقت", "الجهاز", "IP", "الحدث"], lang))
         for ts, name, ip, etype in rows:
-            w.writerow([datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S"),
-                        name, ip, etype])
+            w.writerow(translate_row(
+                [datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S"),
+                 name, ip, EVENT_LABELS.get(etype, etype)], lang))
         return Response("\ufeff" + buf.getvalue(),
                         mimetype="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="nabd-events.csv"'})

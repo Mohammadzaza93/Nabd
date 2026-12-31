@@ -12,15 +12,42 @@
 """
 from __future__ import annotations
 
+import copy
 import json
 import math
+import os
 import struct
 import zlib
 from functools import lru_cache
 
-from flask import Blueprint, Response
+from flask import Blueprint, Response, request
+
+from backend.i18n import normalize_language, request_language, translate
 
 pwa = Blueprint("pwa", __name__)
+
+_language_provider = None
+
+
+def set_language_provider(provider):
+    """Inject the server-language getter (config) from the composition root."""
+    global _language_provider
+    _language_provider = provider
+
+
+def manifest_for_language(language):
+    """Install manifest localized to the server/request language."""
+    lang = normalize_language(language)
+    manifest = copy.deepcopy(MANIFEST)
+    if lang == "en":
+        for key in ("name", "short_name", "description"):
+            manifest[key] = translate(manifest[key], lang)
+        for shortcut in manifest.get("shortcuts") or []:
+            for key in ("name", "short_name"):
+                shortcut[key] = translate(shortcut[key], lang)
+    manifest["lang"] = lang
+    manifest["dir"] = "ltr" if lang == "en" else "rtl"
+    return manifest
 
 _VERSION = "4"
 
@@ -434,7 +461,16 @@ button{margin-top:14px;min-height:44px;padding:10px 20px;border:0;border-radius:
 # --------------------------------------------------------------------------
 @pwa.route("/manifest.webmanifest")
 def manifest():
-    return Response(json.dumps(MANIFEST, ensure_ascii=False),
+    default = "ar"
+    if callable(_language_provider):
+        try:
+            default = _language_provider()
+        except Exception:
+            default = "ar"
+    elif os.environ.get("NABD_LANGUAGE"):
+        default = os.environ["NABD_LANGUAGE"]
+    lang = request_language(request.args, request.headers, default=default)
+    return Response(json.dumps(manifest_for_language(lang), ensure_ascii=False),
                     mimetype="application/manifest+json",
                     headers={"Cache-Control": "public, max-age=3600"})
 

@@ -16,6 +16,7 @@ from datetime import datetime
 from flask import Blueprint, Response, g, jsonify, request
 
 from backend.core import auth
+from backend.i18n import request_language, translate_row
 from web.pages import FAVICON
 
 
@@ -32,7 +33,8 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
              get_publisher=None, get_basic_auth_enabled=None, get_tls_active=None,
              get_mfa_secret=None, mfa_secret_from_env=None,
              get_report_branding=None,
-             maybe_send_scheduled_report=None, report_html_fn=None, write_guard=None):
+             maybe_send_scheduled_report=None, report_html_fn=None, write_guard=None,
+             get_language=None):
     """سجّل مسارات observability ويعيد الـ Blueprint.
 
     التبعيات المستقرة (LOCK, DEVS, NET, ...) تُحقن بأسمائها الأصلية، والمتغيّرة
@@ -422,18 +424,20 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
             return Response(html, mimetype="text/html; charset=utf-8",
                             headers={"Content-Disposition": f'inline; filename="nabd-sla-{rng}.html"'})
 
+        lang = request_language(request.args, request.headers,
+                                default=get_language() if callable(get_language) else "ar")
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(["الجهاز", "IP", "المجموعة", "التوفر %", "متوسط التأخير ms",
+        w.writerow(translate_row(["الجهاز", "IP", "المجموعة", "التوفر %", "متوسط التأخير ms",
                     "انقطاعات", "زمن التوقف (ثانية)", "MTTR (ثانية)", "MTBF (ثانية)", "CPU %",
                     "الذاكرة %", "ذروة الدخول bps", "ذروة الخروج bps", "صيانة (ثانية)",
-                    "تغطية القياس %", "عينات قديمة مجهولة النتيجة", "العينات"])
+                    "تغطية القياس %", "عينات قديمة مجهولة النتيجة", "العينات"], lang))
         for d in rep["devices"]:
-            w.writerow([d["name"], d["ip"], d["group"], d["pct"], d["avg_rtt"],
+            w.writerow(translate_row([d["name"], d["ip"], d["group"], d["pct"], d["avg_rtt"],
                         d["outages"], d["downtime"], d["mttr"], d.get("mtbf"), d["avg_cpu"],
                         d["avg_mem"], d["peak_in"], d["peak_out"],
                         d.get("maintenance", 0), d.get("coverage_pct"),
-                        d.get("legacy_unknown_samples", 0), d["samples"]])
+                        d.get("legacy_unknown_samples", 0), d["samples"]], lang))
         return Response("\ufeff" + buf.getvalue(),
                         mimetype="text/csv; charset=utf-8",
                         headers={"Content-Disposition":

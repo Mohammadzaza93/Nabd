@@ -44,6 +44,7 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
                     "check_timeout_seconds": get_probe_timeout(),
                     "events_retention_days": get_events_keep_days(),
                     "heartbeat_hour": get_hb_hour(),
+                    "language": cfg.get("language", "ar"),
                 },
                 "notifications": {k: notif_on(k) for k in NOTIF_KEYS},
                 "telegram": {
@@ -160,6 +161,9 @@ def register(app, *, CFG, CFG_LOCK, RUNTIME, VERSION, _write_guard,
         cfg["events_retention_days"] = _as_int(
             mon.get("events_retention_days", get_events_keep_days()), get_events_keep_days(), 1)
         cfg["heartbeat_hour"] = _norm_hour(mon.get("heartbeat_hour", get_hb_hour()))
+        if "language" in mon:
+            cfg["language"] = ("en" if str(mon.get("language") or "ar").strip().lower()
+                               in ("en", "eng", "english") else "ar")
 
         nots = data.get("notifications") or {}
         for key in NOTIF_KEYS:

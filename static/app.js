@@ -1859,6 +1859,7 @@ async function openSettings(){
     $("s-timeout").value = m.check_timeout_seconds ?? 3;
     $("s-retention").value = m.events_retention_days ?? "";
     $("s-heartbeat").value = m.heartbeat_hour == null ? "" : m.heartbeat_hour;
+    if ($("s-language")) $("s-language").value = m.language === "en" ? "en" : "ar";
     $("s-live").value = (j.dashboard && j.dashboard.live_seconds) || "";
     const n = j.notifications || {};
     for (const [k, id] of Object.entries(NOTIF_IDS)) $(id).checked = n[k] !== false;
@@ -2001,7 +2002,8 @@ async function saveSettings(ev){
       workers: Number($("s-workers").value) || 100,
       check_timeout_seconds: Number($("s-timeout").value) || 3,
       events_retention_days: Number($("s-retention").value) || 30,
-      heartbeat_hour: hb === "" ? null : Number(hb)
+      heartbeat_hour: hb === "" ? null : Number(hb),
+      language: $("s-language") ? $("s-language").value : "ar"
     },
     notifications: {},
     telegram: {
@@ -2106,6 +2108,7 @@ async function saveSettings(ev){
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw new Error(j.error || ("HTTP " + r.status));
     msg("s-msg", j.message || "حُفظت الإعدادات.", j.restart_required ? "" : "ok");
+    if (window.NabdI18n && body.monitor.language) NabdI18n.setLang(body.monitor.language);
     await load();
   } catch (e) {
     msg("s-msg", e.message || "تعذر حفظ الإعدادات", "bad");
@@ -4815,7 +4818,7 @@ function renderReports(){
   tb.replaceChildren(frag);
   document.querySelectorAll("#rep-ranges button[data-range]").forEach(b =>
     b.classList.toggle("active", b.dataset.range === state.reportRange));
-  $("rep-export").href = "/api/reports/export?range=" + encodeURIComponent(state.reportRange);
+  $("rep-export").href = "/api/reports/export?range=" + encodeURIComponent(state.reportRange) + "&lang=" + (window.NabdI18n ? NabdI18n.lang : "ar");
   $("rep-export-html").href = "/api/reports/export?range=" + encodeURIComponent(state.reportRange) + "&format=html";
   renderSmartSummary();
 }
@@ -4968,7 +4971,7 @@ function renderHistory(){
   const j = state.history;
   if (!j) return;
   const types = Object.fromEntries((j.types || []).map(x => [x.type, x.count]));
-  $("ev-export").href = "/api/events/export?" + historyQuery();
+  $("ev-export").href = "/api/events/export?" + historyQuery() + "&lang=" + (window.NabdI18n ? NabdI18n.lang : "ar");
   $("ev-count").textContent = "(" + j.events.length + " من " + j.total + ")";
   $("ev-hint").textContent = j.total
     ? "أحدث الأحداث أولاً — " + j.total + " حدث مطابق للفلاتر"

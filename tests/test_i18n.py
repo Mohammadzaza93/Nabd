@@ -113,3 +113,95 @@ console.log("ok");
         capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_server_translate_and_language_resolution():
+    from backend.i18n import (language_from_config, normalize_language,
+                              request_language, translate, translate_row)
+
+    assert normalize_language("English") == "en"
+    assert normalize_language("fr") == "ar"
+    assert language_from_config({"language": "en"}) == "en"
+    assert language_from_config({}) == "ar"
+    assert request_language({"lang": "en"}, {}, default="ar") == "en"
+    assert request_language({}, {"Accept-Language": "en-US,en;q=0.9"}) == "en"
+    assert request_language({}, {"Accept-Language": "ar-SY"}) == "ar"
+    assert translate("نبض — رسالة تجريبية", "en") == "Nabd — test message"
+    assert translate("نبض — رسالة تجريبية", "ar") == "نبض — رسالة تجريبية"
+    assert translate_row(["الوقت", "الجهاز", "IP", "الحدث"], "en") == [
+        "Time", "Device", "IP", "Event"]
+    assert translate_row(["الوقت"], "ar") == ["الوقت"]
+
+
+def test_config_normalizes_server_language():
+    from backend.config import _normalize_config
+
+    assert _normalize_config({"language": "en"})["language"] == "en"
+    assert _normalize_config({"language": "xx"})["language"] == "ar"
+    assert _normalize_config({})["language"] == "ar"
+
+
+def test_notifications_are_translated_when_server_language_is_english():
+    import queue
+
+    from backend.services.notifications import NotificationService
+
+    service = NotificationService(
+        log=lambda msg: None,
+        now_str=lambda: "2026-01-01 00:00:00",
+        to_int=lambda value, default=0: int(value) if value else default,
+        notif_on=lambda kind: True,
+        get_version=lambda: "test",
+        get_email=lambda: {"enabled": True, "host": "smtp.test", "to": ["a@test"]},
+        get_webhook=lambda: {"enabled": True, "url": "https://example.test/hook",
+                             "slack_url": "https://hooks.slack.test/x"},
+        get_policies=lambda: {"default": {"retries": 2, "interval_minutes": 10,
+                                          "fallback_kind": "info"}},
+        get_templates=lambda: {"default": ("{first}", "{text}")},
+        get_escalation_state=lambda: {},
+        escalation_lock=None,
+        get_language=lambda: "en",
+        get_tg_on=lambda: True,
+        get_token=lambda: "token",
+        get_chats=lambda: [],
+        emailq=queue.Queue(), hookq=queue.Queue(), outq=queue.Queue(),
+        email_max_queue=10, hook_max_queue=10, tg_max_queue=10,
+        tg_max_pending=10, tg_session=None, hook_session=None,
+    )
+    service.notify("💓 نبض: رسالة تجريبية ناجحة\nالوقت: الآن", "daily_report")
+    for queued in (service.emailq.get_nowait(), service.outq.get_nowait(),
+                   service.hookq.get_nowait()[0], service.hookq.get_nowait()[0]):
+        assert "Nabd" in queued
+        assert not ARABIC.search(queued)
+
+
+def test_manifest_follows_language():
+    from backend.app import create_app
+
+    client = create_app(app_name="nabd-i18n-test").test_client()
+    arabic = client.get("/manifest.webmanifest").get_json()
+    assert arabic["lang"] == "ar" and arabic["dir"] == "rtl"
+    english = client.get("/manifest.webmanifest?lang=en").get_json()
+    assert english["name"] == "Nabd — Network Monitoring"
+    assert english["lang"] == "en" and english["dir"] == "ltr"
+    assert english["shortcuts"][0]["name"] == "Alerts"
+
+
+def test_events_csv_export_follows_language():
+    from flask import Flask
+
+    from backend.api.events import register as register_events
+
+    app = Flask("nabd-i18n-events")
+    rows = [(1767225600, "router-1", "192.168.1.1", "down")]
+    register_events(
+        app, db_exec=lambda sql, args=(): rows, log=lambda msg: None,
+        _write_guard=lambda: None, SAMPLE_RANGES={"24h": 86400},
+        get_language=lambda: "ar")
+    client = app.test_client()
+    arabic = client.get("/api/events/export").get_data(as_text=True)
+    assert "الوقت" in arabic and "سقوط جهاز" in arabic
+    english = client.get("/api/events/export?lang=en").get_data(as_text=True)
+    assert "Time,Device,IP,Event" in english
+    assert "Device down" in english
+    assert not ARABIC.search(english)

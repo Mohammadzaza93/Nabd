@@ -17,7 +17,8 @@ operator / viewer), MFA (TOTP) and API tokens.
 - Backups: local rotation, external folder sync (SMB), restore test
 - Dashboards: dark/light, saved filters, widget customization, installable PWA
 - Bilingual UI: Arabic (RTL, default) / English (LTR) toggle on every page,
-  remembered in the browser (`?lang=en` / `?lang=ar` also work)
+  remembered in the browser (`?lang=en` / `?lang=ar` also work), plus a
+  server language (`language: ar|en`) for alerts, reports and CSV export
 
 ## Quick start
 ```bash

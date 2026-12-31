@@ -769,6 +769,8 @@ def _normalize_config(cfg):
         cfg.get("check_timeout_seconds", 3), 3, 0.5, 30)
     cfg["events_retention_days"] = _as_int(cfg.get("events_retention_days", 30), 30, 1)
     cfg["heartbeat_hour"] = _norm_hour(cfg.get("heartbeat_hour", 8))
+    cfg["language"] = ("en" if str(cfg.get("language") or "ar").strip().lower()
+                       in ("en", "eng", "english", "en-gb", "en-us") else "ar")
 
     dbc = cfg.get("database") or {}
     cfg["database"] = dbc

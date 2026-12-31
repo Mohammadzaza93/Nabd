@@ -955,6 +955,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
         <label>مهلة الفحص الواحد (ثانية)<input id="s-timeout" type="number" min="0.5" max="30" step="0.5"></label>
         <label>الاحتفاظ بالأحداث (أيام)<input id="s-retention" type="number" min="1" max="3650"></label>
         <label>ساعة التقرير اليومي (0-23، فارغ = إلغاء)<input id="s-heartbeat" type="number" min="0" max="23" placeholder="8"></label>
+        <label>لغة الخادم والتنبيهات<select id="s-language"><option value="ar">العربية</option><option value="en">English</option></select></label>
         <label>تحديث اللوحة كل كم ثانية<input id="s-live" type="number" min="2" max="120"></label>
       </div>
     </div>
