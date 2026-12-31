@@ -943,19 +943,9 @@ def _report_html(range_key="24h"):
             d.get("name"), d.get("group"), d.get("outages"), sec(d.get("downtime")),
             sec(d.get("mttr")), pct(d.get("pct"))]) + "</tr>")
     logo_html = f'<img src="{esc(logo_url)}" alt="logo" style="height:52px;max-width:180px;object-fit:contain">' if logo_url else ''
-    html = """<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><script>try{{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){{document.documentElement.lang="en";document.documentElement.dir="ltr"}}}}catch(e){{}}</script>
+    html = """<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><script src="/static/boot.js"></script>
 <title>تقرير SLA - {org}</title>
-<style>
-body{{font-family:Tahoma,Arial,sans-serif;margin:24px;color:#111;background:#fff}}
-h1{{margin:0 0 6px;font-size:22px}} .mut{{color:#555;font-size:13px;margin-bottom:16px}}
-.cards{{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}}
-.card{{border:1px solid #ccd3dd;border-radius:10px;padding:10px 14px;min-width:140px}}
-.card b{{display:block;font-size:20px;margin-top:4px}}
-table{{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px}}
-th,td{{border:1px solid #d6dce5;padding:6px 8px;text-align:right;white-space:nowrap}}
-th{{background:#f3f6fa}} tr:nth-child(even){{background:#fafbfd}}
-.brand{{display:flex;align-items:center;gap:14px;margin-bottom:8px}}
-</style></head><body>
+<link rel="stylesheet" href="/static/report.css"></head><body>
 <div class="brand">{logo}<div><h1>تقرير توفر الخدمة (SLA) — {org}</h1>
 <div class=mut>المدة: {rng} · تم الإنشاء: {now} · الفترة: {since} → {until}</div></div></div>
 <div class=cards>
@@ -4240,8 +4230,9 @@ def _headers(resp):
                             "camera=(), microphone=(), geolocation=()")
     resp.headers.setdefault(
         "Content-Security-Policy",
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+        "default-src 'self'; script-src 'self'; script-src-attr 'none'; "
+        "style-src 'self'; style-src-attr 'unsafe-inline'; "
+        "img-src 'self' data: blob:; "
         "connect-src 'self'; font-src 'self' data:; object-src 'none'; "
         "base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
     if request.is_secure:
@@ -4666,22 +4657,26 @@ def _init_app():
     _register_nabd_blueprints(app, runtime=RUNTIME)
     app.after_request(_audit_write)
     # يثبّت رقم الإصدار في روابط CSS/JS: كل تعديل يغيّر الرابط فيتجاوز الكاش
-    PAGE = (PAGE.replace("app.css?v=__V__", "app.css?v=" + _static_ver("app.css"), 1)
-                .replace("app.js?v=__V__", "app.js?v=" + _static_ver("app.js"), 1)
-                .replace("i18n.js?v=__V__", "i18n.js?v=" + _static_ver("i18n.js"), 1)
-                .replace("bootstrap.rtl.min.css?v=__V__", "bootstrap.rtl.min.css?v=" + _static_ver("vendor/bootstrap.rtl.min.css"), 1)
-                .replace("bootstrap.bundle.min.js?v=__V__", "bootstrap.bundle.min.js?v=" + _static_ver("vendor/bootstrap.bundle.min.js"), 1))
+    def _stamp(html):
+        for name in ("app.css", "app.js", "i18n.js", "boot.js", "login.js",
+                     "login.css", "marketing.css", "plans.css",
+                     "vendor/bootstrap.rtl.min.css",
+                     "vendor/bootstrap.bundle.min.js",
+                     "qrcode.min.js"):
+            html = html.replace(name.split("/")[-1] + "?v=__V__",
+                                name.split("/")[-1] + "?v=" + _static_ver(name))
+        return html
+
+    PAGE = _stamp(PAGE)
     try:
         import web.pages as _wp
         _wp.PAGE = PAGE
-        _login = _wp.LOGIN_PAGE
-        _login = (_login.replace("i18n.js?v=__V__", "i18n.js?v=" + _static_ver("i18n.js"), 1)
-                        .replace("app.css?v=__V__", "app.css?v=" + _static_ver("app.css"), 1)
-                        .replace("bootstrap.rtl.min.css?v=__V__", "bootstrap.rtl.min.css?v=" + _static_ver("vendor/bootstrap.rtl.min.css"), 1))
-        _wp.LOGIN_PAGE = _login
+        _wp.LOGIN_PAGE = _stamp(_wp.LOGIN_PAGE)
+        _wp.MARKETING_PAGE = _stamp(_wp.MARKETING_PAGE)
         try:
             import backend.api.auth as _auth_mod
-            _auth_mod.LOGIN_PAGE = _login
+            _auth_mod.LOGIN_PAGE = _wp.LOGIN_PAGE
+            _auth_mod.MARKETING_PAGE = _wp.MARKETING_PAGE
         except Exception:
             pass
     except Exception:

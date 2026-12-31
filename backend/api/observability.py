@@ -385,23 +385,10 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
                     d.get("name"), d.get("group"), d.get("outages"), sec(d.get("downtime")),
                     sec(d.get("mttr")), pct(d.get("pct"))]) + "</tr>")
             logo_html = f'<img src="{esc(logo_url)}" alt="logo" style="height:52px;max-width:180px;object-fit:contain">' if logo_url else ''
-            html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><script>try{{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){{document.documentElement.lang="en";document.documentElement.dir="ltr"}}}}catch(e){{}}</script>
+            html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><script src="/static/boot.js"></script>
 <title>تقرير SLA - {esc(org_name)}</title>
-<style>
-body{{font-family:Tahoma,Arial,sans-serif;margin:24px;color:#111;background:#fff}}
-h1{{margin:0 0 6px;font-size:22px}} .mut{{color:#555;font-size:13px;margin-bottom:16px}}
-.cards{{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}}
-.card{{border:1px solid #ccd3dd;border-radius:10px;padding:10px 14px;min-width:140px}}
-.card b{{display:block;font-size:20px;margin-top:4px}}
-table{{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px}}
-th,td{{border:1px solid #d6dce5;padding:6px 8px;text-align:right;white-space:nowrap}}
-th{{background:#f3f6fa}} tr:nth-child(even){{background:#fafbfd}}
-@media print{{.no-print{{display:none}} body{{margin:10mm}}}}
-.bar{{margin:10px 0}}
-.brand{{display:flex;align-items:center;gap:14px;margin-bottom:8px}}
-button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff;cursor:pointer}}
-</style></head><body>
-<div class="no-print bar"><button onclick="window.print()">حفظ كـ PDF / طباعة</button></div>
+<link rel="stylesheet" href="/static/report.css"></head><body>
+<div class="no-print bar"><button data-print>حفظ كـ PDF / طباعة</button></div>
 <div class="brand">{logo_html}<div><h1>تقرير توفر الخدمة (SLA) — {esc(org_name)}</h1>
 <div class=mut>المدة: {esc(rng)} · تم الإنشاء: {esc(now)} · الفترة: {esc(datetime.fromtimestamp(rep.get('since',0)).strftime('%Y-%m-%d %H:%M'))} → {esc(datetime.fromtimestamp(rep.get('until',0)).strftime('%Y-%m-%d %H:%M'))}</div></div></div>
 <div class=cards>
@@ -484,19 +471,8 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
         rows = []
         for sv in p["services"]:
             rows.append(f"<tr><td style='padding:13px 10px;border-bottom:1px solid #243247'>{sv['label']}</td><td style='padding:13px 10px;border-bottom:1px solid #243247'>{pill(sv['state'])}</td><td style='padding:13px 10px;border-bottom:1px solid #243247;color:#9aacbf'>{sv['up']}/{sv['total']} متاح</td></tr>")
-        html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><script>try{{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){{document.documentElement.lang="en";document.documentElement.dir="ltr"}}}}catch(e){{}}</script><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content=30><title>حالة الخدمة - نبض</title>
-<style>
-body{{margin:0;min-height:100vh;background:radial-gradient(ellipse 60% 45% at 15% 0%,rgba(74,141,247,.16),transparent 60%),linear-gradient(180deg,#0a1018,#101925);color:#edf3fb;font-family:system-ui,"Segoe UI",Tahoma,Arial,sans-serif}}
-.wrap{{max-width:940px;margin:42px auto;padding:0 18px}}
-.card{{background:#141d2a;border:1px solid #2a3a52;border-radius:22px;padding:26px;box-shadow:0 20px 50px rgba(0,0,0,.25)}}
-.head{{display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:18px}}
-.brand{{display:flex;align-items:center;gap:12px}}
-.logo{{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,#4a8df7,#7c6cff);color:#fff;font-weight:800}}
-table{{width:100%;border-collapse:collapse;margin-top:8px}}
-th{{text-align:right;padding:12px 10px;color:#9aacbf;font-size:12px;border-bottom:1px solid #2a3a52}}
-.mut{{color:#9aacbf}} h1{{margin:0 0 4px;font-size:30px}} .sub{{color:#9aacbf;font-size:13px}}
-.foot{{margin-top:16px;color:#9aacbf;font-size:12px}}
-</style></head>
+        html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><script src="/static/boot.js"></script><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content=30><title>حالة الخدمة - نبض</title>
+<link rel="stylesheet" href="/static/status.css"></head>
 <body><div class=wrap><div class=card><div class=head><div class=brand><div class=logo>ن</div><div><h1>حالة الخدمات</h1><div class=sub>صفحة عامة مبسطة — بدون تفاصيل حساسة</div></div></div><div>{pill(p['overall'])}</div></div>
 <table><thead><tr><th>الخدمة</th><th>الحالة</th><th>الملخص</th></tr></thead><tbody>{''.join(rows) or '<tr><td colspan=3 class=mut style="padding:14px">لا توجد بيانات</td></tr>'}</tbody></table>
 <div class=foot>آخر تحديث: {time.strftime('%Y-%m-%d %H:%M:%S')} · يتم التحديث تلقائيًا</div></div></div><script src="/static/i18n.js" defer></script></body></html>"""

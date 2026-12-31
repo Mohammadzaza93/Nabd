@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Server-side Arabic/English translation for notifications and exports.
 
-The single source of truth for the dictionary is ``static/i18n.js`` (the
-browser toggle). This module parses the embedded ``DICT`` object once and
+The single source of truth for the dictionary is ``static/i18n-dict.js``
+(the browser toggle, loaded lazily). This module parses it once and
 applies the same translation strategy in Python: exact match first, then
 longest Arabic fragments first, then Arabic punctuation/digits. Device and
 group names that are not dictionary phrases are left untouched.
@@ -21,7 +21,7 @@ from pathlib import Path
 
 _ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
 _WORD_RE = re.compile(r"[\u0621-\u064A\u066E-\u06DC\u06DF-\u06FC\u06FF]+")
-_DICT_RE = re.compile(r"var DICT = (\{.*?\});\n", re.S)
+_DICT_RE = re.compile(r"window\.NabdI18nDict = (\{.*?\});\n", re.S)
 
 _lock = threading.Lock()
 _dict = None
@@ -78,7 +78,7 @@ def _dictionary_path():
     env = os.environ.get("NABD_I18N_DICT", "").strip()
     if env:
         return Path(env)
-    return Path(__file__).resolve().parent.parent / "static" / "i18n.js"
+    return Path(__file__).resolve().parent.parent / "static" / "i18n-dict.js"
 
 
 def _load_dictionary():

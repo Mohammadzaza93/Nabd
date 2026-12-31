@@ -1,0 +1,35 @@
+:root{color-scheme:dark;--bg:#0c1118;--surface:#131a23;--surface2:#19222e;--line:#243041;
+  --tx:#e8eef6;--mut:#97a6ba;--accent:#3d82f6;--ok:#3ecf72}
+@media (prefers-color-scheme: light){:root{color-scheme:light;--bg:#f3f5f9;--surface:#fff;
+  --surface2:#f6f8fb;--line:#e2e7ef;--tx:#151d29;--mut:#55657a;--accent:#2563d9;--ok:#137a3d}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--tx);
+  font-family:system-ui,"Segoe UI","Noto Sans Arabic",Tahoma,Arial,sans-serif;padding:20px}
+.wrap{max-width:640px;margin:0 auto;display:grid;gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:52px;height:52px;border-radius:14px;overflow:hidden;flex:0 0 auto;
+  background:var(--accent);display:grid;place-items:center}
+.logo svg{width:100%;height:100%}
+h1{margin:0;font-size:21px}
+p{margin:6px 0 0;color:var(--mut);font-size:13.5px;line-height:1.7}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;
+  padding:10px 18px;border:0;border-radius:11px;font:inherit;font-weight:700;
+  background:var(--accent);color:#fff;cursor:pointer;text-decoration:none}
+.btn.ghost{background:var(--surface2);color:var(--tx);border:1px solid var(--line);font-weight:600}
+.btn:disabled{opacity:.5;cursor:default}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.status{margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--surface2);
+  color:var(--mut);font-size:13px}
+.status.ok{color:var(--ok)}
+.urlrow{display:flex;gap:8px;align-items:center;margin-top:14px;flex-wrap:wrap}
+.urlrow code{flex:1 1 220px;direction:ltr;text-align:left;background:var(--surface2);
+  border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:13px;
+  overflow:auto;white-space:nowrap}
+.steps{display:grid;gap:12px;grid-template-columns:1fr 1fr;margin-top:8px}
+@media (max-width:560px){.steps{grid-template-columns:1fr}}
+.step{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:14px}
+.step b{display:block;margin-bottom:6px;font-size:14px}
+.step span{color:var(--mut);font-size:12.5px;line-height:1.7;display:block}
+.note{color:var(--mut);font-size:12px;text-align:center;margin-top:4px}
+.note a{color:var(--accent)}

@@ -1,0 +1,13 @@
+:root{color-scheme:dark;--bg:#0c1118;--surface:#131a23;--line:#243041;--tx:#e8eef6;
+  --mut:#97a6ba;--accent:#3d82f6}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--bg);
+  color:var(--tx);font-family:system-ui,"Segoe UI","Noto Sans Arabic",Tahoma,Arial,sans-serif}
+.card{width:min(420px,100%);text-align:center;background:var(--surface);border:1px solid var(--line);
+  border-radius:16px;padding:28px}
+.logo{width:64px;height:64px;margin:0 auto 14px;border-radius:16px;background:var(--accent);
+  display:grid;place-items:center}
+h1{margin:0;font-size:19px}
+p{color:var(--mut);font-size:13.5px;line-height:1.7}
+button{margin-top:14px;min-height:44px;padding:10px 20px;border:0;border-radius:10px;
+  background:var(--accent);color:#fff;font:inherit;font-weight:700;cursor:pointer}

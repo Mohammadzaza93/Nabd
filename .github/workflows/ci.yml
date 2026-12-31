@@ -53,6 +53,9 @@ jobs:
       - name: Lint (ruff — critical errors only)
         run: ruff check .
 
+      - name: i18n coverage (no untranslated Arabic UI text)
+        run: python tools/check_i18n.py
+
       - name: Install PostgreSQL client tools
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
 

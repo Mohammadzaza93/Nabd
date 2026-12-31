@@ -49,7 +49,7 @@ def manifest_for_language(language):
     manifest["dir"] = "ltr" if lang == "en" else "rtl"
     return manifest
 
-_VERSION = "4"
+_VERSION = "5"
 
 MANIFEST = {
     "id": "/",
@@ -211,6 +211,9 @@ const SHELL = [
   "/static/app.css",
   "/static/app.js",
   "/static/i18n.js",
+  "/static/i18n-dict.js",
+  "/static/boot.js",
+  "/static/offline.css",
 ];
 
 self.addEventListener("install", (e) => {
@@ -286,7 +289,7 @@ SW_JS = SW_JS.replace("__VER__", _VERSION)
 # --------------------------------------------------------------------------
 APP_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta charset="utf-8">
-<script>try{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr"}}catch(e){}</script>
+<script src="/static/boot.js"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0c1118">
@@ -297,43 +300,7 @@ APP_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="نبض">
-<style>
-:root{color-scheme:dark;--bg:#0c1118;--surface:#131a23;--surface2:#19222e;--line:#243041;
-  --tx:#e8eef6;--mut:#97a6ba;--accent:#3d82f6;--ok:#3ecf72}
-@media (prefers-color-scheme: light){:root{color-scheme:light;--bg:#f3f5f9;--surface:#fff;
-  --surface2:#f6f8fb;--line:#e2e7ef;--tx:#151d29;--mut:#55657a;--accent:#2563d9;--ok:#137a3d}}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;background:var(--bg);color:var(--tx);
-  font-family:system-ui,"Segoe UI","Noto Sans Arabic",Tahoma,Arial,sans-serif;padding:20px}
-.wrap{max-width:640px;margin:0 auto;display:grid;gap:16px}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px}
-.brand{display:flex;align-items:center;gap:12px}
-.logo{width:52px;height:52px;border-radius:14px;overflow:hidden;flex:0 0 auto;
-  background:var(--accent);display:grid;place-items:center}
-.logo svg{width:100%;height:100%}
-h1{margin:0;font-size:21px}
-p{margin:6px 0 0;color:var(--mut);font-size:13.5px;line-height:1.7}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;
-  padding:10px 18px;border:0;border-radius:11px;font:inherit;font-weight:700;
-  background:var(--accent);color:#fff;cursor:pointer;text-decoration:none}
-.btn.ghost{background:var(--surface2);color:var(--tx);border:1px solid var(--line);font-weight:600}
-.btn:disabled{opacity:.5;cursor:default}
-.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
-.status{margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--surface2);
-  color:var(--mut);font-size:13px}
-.status.ok{color:var(--ok)}
-.urlrow{display:flex;gap:8px;align-items:center;margin-top:14px;flex-wrap:wrap}
-.urlrow code{flex:1 1 220px;direction:ltr;text-align:left;background:var(--surface2);
-  border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:13px;
-  overflow:auto;white-space:nowrap}
-.steps{display:grid;gap:12px;grid-template-columns:1fr 1fr;margin-top:8px}
-@media (max-width:560px){.steps{grid-template-columns:1fr}}
-.step{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:14px}
-.step b{display:block;margin-bottom:6px;font-size:14px}
-.step span{color:var(--mut);font-size:12.5px;line-height:1.7;display:block}
-.note{color:var(--mut);font-size:12px;text-align:center;margin-top:4px}
-.note a{color:var(--accent)}
-</style></head><body>
+<link rel="stylesheet" href="/static/install-page.css"></head><body>
 <div class="wrap">
   <div class="card">
     <div class="brand">
@@ -365,84 +332,15 @@ p{margin:6px 0 0;color:var(--mut);font-size:13.5px;line-height:1.7}
     <p class="note">بعد التثبيت يعمل التطبيق بملء الشاشة مثل أي تطبيق عادي، ويحتفظ بالجلسة والكاش للأصول.</p>
   </div>
 </div>
-<script>
-(function(){
-  var statusEl = document.getElementById("status");
-  var btn = document.getElementById("install");
-  var promptEvent = null;
-  var standalone = (window.matchMedia && matchMedia("(display-mode: standalone)").matches)
-    || window.navigator.standalone === true;
-
-  document.getElementById("url").textContent = location.origin;
-  document.getElementById("copy").addEventListener("click", function(){
-    var t = location.origin;
-    var done = function(){ this.textContent = "تم النسخ ✓"; }.bind(this);
-    if (navigator.clipboard && navigator.clipboard.writeText){
-      navigator.clipboard.writeText(t).then(done, function(){});
-    } else {
-      var ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta);
-      ta.select(); try{ document.execCommand("copy"); done(); }catch(e){} ta.remove();
-    }
-  }.bind(document.getElementById("copy")));
-
-  function setInstalled(){
-    statusEl.className = "status ok";
-    statusEl.textContent = "✓ التطبيق مثبّت بالفعل على هذا الجهاز.";
-    btn.disabled = true; btn.textContent = "مثبّت بالفعل";
-  }
-  if (standalone){ setInstalled(); }
-  else {
-    statusEl.textContent = "التثبيت متاح على Chrome (أندرويد/حواسيب) وSafari (آيفون) عبر الخطوات أدناه.";
-  }
-
-  window.addEventListener("beforeinstallprompt", function(e){
-    e.preventDefault();
-    promptEvent = e;
-    btn.disabled = false;
-    statusEl.textContent = "التثبيت متاح الآن — اضغط «تثبيت التطبيق الآن».";
-    statusEl.className = "status ok";
-  });
-
-  window.addEventListener("appinstalled", function(){
-    promptEvent = null;
-    setInstalled();
-  });
-
-  btn.addEventListener("click", function(){
-    if (!promptEvent){ statusEl.textContent = "إن لم يظهر مربع التثبيت، استخدم خطوات المتصفح الموضّحة بالأسفل."; return; }
-    promptEvent.prompt();
-    promptEvent.userChoice.then(function(choice){
-      if (choice && choice.outcome === "accepted"){ promptEvent = null; }
-    }).catch(function(){});
-  });
-
-  if ("serviceWorker" in navigator){
-    navigator.serviceWorker.register("/sw.js").catch(function(){});
-  }
-})();
-</script><script src="/static/i18n.js" defer></script></body></html>"""
+<script src="/static/install.js" defer></script><script src="/static/i18n.js" defer></script></body></html>"""
 
 OFFLINE_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta charset="utf-8">
-<script>try{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr"}}catch(e){}</script>
+<script src="/static/boot.js"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0c1118">
 <title>غير متصل — نبض</title>
-<style>
-:root{color-scheme:dark;--bg:#0c1118;--surface:#131a23;--line:#243041;--tx:#e8eef6;
-  --mut:#97a6ba;--accent:#3d82f6}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--bg);
-  color:var(--tx);font-family:system-ui,"Segoe UI","Noto Sans Arabic",Tahoma,Arial,sans-serif}
-.card{width:min(420px,100%);text-align:center;background:var(--surface);border:1px solid var(--line);
-  border-radius:16px;padding:28px}
-.logo{width:64px;height:64px;margin:0 auto 14px;border-radius:16px;background:var(--accent);
-  display:grid;place-items:center}
-h1{margin:0;font-size:19px}
-p{color:var(--mut);font-size:13.5px;line-height:1.7}
-button{margin-top:14px;min-height:44px;padding:10px 20px;border:0;border-radius:10px;
-  background:var(--accent);color:#fff;font:inherit;font-weight:700;cursor:pointer}
-</style></head><body>
+<link rel="stylesheet" href="/static/offline.css"></head><body>
 <div class="card">
   <div class="logo" aria-hidden="true">
     <svg viewBox="0 0 512 512" width="64" height="64"><rect width="512" height="512" fill="#3d82f6"/>
@@ -451,7 +349,7 @@ button{margin-top:14px;min-height:44px;padding:10px 20px;border:0;border-radius:
   </div>
   <h1>لا يوجد اتصال بالشبكة</h1>
   <p>تعذّر الوصول إلى خادم نبض. تحقّق من اتصال جهازك بالشبكة ثم أعد المحاولة.</p>
-  <button onclick="location.reload()" type="button">إعادة المحاولة</button>
+  <button data-reload type="button">إعادة المحاولة</button>
 </div>
 <script src="/static/i18n.js" defer></script></body></html>"""
 

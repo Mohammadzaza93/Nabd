@@ -1,5 +1,9 @@
-﻿
+
 "use strict";
+// Dashboard forms are handled in JS; never submit/reload the page
+// (replaces inline onsubmit handlers for strict CSP).
+document.querySelectorAll("form").forEach((f) =>
+  f.addEventListener("submit", (e) => e.preventDefault()));
 const $ = (id) => document.getElementById(id);
 const LBL = {up:"يعمل", down:"متوقف", unreachable:"لا يمكن الوصول", unknown:"قيد الفحص"};
 const ORD = {down:0, unreachable:1, unknown:2, up:3};

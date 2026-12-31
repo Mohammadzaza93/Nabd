@@ -17,9 +17,9 @@ ARABIC = re.compile(r"[\u0600-\u06FF]")
 
 
 def _dictionary():
-    text = (ROOT / "static" / "i18n.js").read_text(encoding="utf-8")
-    match = re.search(r"var DICT = (\{.*?\});\n", text, re.S)
-    assert match, "static/i18n.js should embed the translation dictionary"
+    text = (ROOT / "static" / "i18n-dict.js").read_text(encoding="utf-8")
+    match = re.search(r"window\.NabdI18nDict = (\{.*?\});\n", text, re.S)
+    assert match, "static/i18n-dict.js should hold the translation dictionary"
     return json.loads(match.group(1))
 
 
@@ -44,7 +44,7 @@ def test_all_pages_load_i18n_and_restore_saved_language_early():
 
     for page in (LOGIN_PAGE, MARKETING_PAGE, PAGE, APP_PAGE, OFFLINE_PAGE):
         assert "/static/i18n.js" in page
-        assert "nabd.lang" in page  # early lang/dir restore, no RTL flash
+        assert "/static/boot.js" in page  # early lang/dir restore, no RTL flash
     assert "/static/i18n.js" in SW_JS  # cached with the PWA shell
     # i18n must load before app.js so dates/sorting use the chosen locale.
     assert PAGE.index("/static/i18n.js") < PAGE.index("/static/app.js")
@@ -83,6 +83,7 @@ global.document = {
 global.MutationObserver = class { observe() {} disconnect() {} };
 global.CustomEvent = class { constructor(n, o) { this.detail = o && o.detail; } };
 global.confirm = () => true; global.alert = () => {}; global.prompt = () => "";
+eval(fs.readFileSync(process.argv[3], "utf8"));
 eval(fs.readFileSync(process.argv[2], "utf8"));
 const t = window.NabdI18n.t;
 const cases = [
@@ -109,7 +110,8 @@ console.log("ok");
         encoding="utf-8",
     )
     result = subprocess.run(
-        ["node", str(harness), str(ROOT / "static" / "i18n.js")],
+        ["node", str(harness), str(ROOT / "static" / "i18n.js"),
+         str(ROOT / "static" / "i18n-dict.js")],
         capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -205,3 +207,37 @@ def test_events_csv_export_follows_language():
     assert "Time,Device,IP,Event" in english
     assert "Device down" in english
     assert not ARABIC.search(english)
+
+
+def test_no_inline_scripts_styles_or_handlers_for_strict_csp():
+
+    for path in ("web/pages.py", "web/pwa.py",
+                 "backend/api/observability.py", "nabd.py"):
+        source = (ROOT / path).read_text(encoding="utf-8")
+        assert "<style" not in source, path
+        assert "onclick=" not in source and "onsubmit=" not in source, path
+        for match in re.finditer(r"<script([^>]*)>", source):
+            assert "src=" in match.group(1), (path, match.group(0))
+    nabd_source = (ROOT / "nabd.py").read_text(encoding="utf-8")
+    assert "script-src 'self';" in nabd_source
+    assert "script-src 'self' 'unsafe-inline'" not in nabd_source
+
+
+def test_gzip_compresses_bundles_and_dictionary_is_lazy():
+    import gzip as gzip_module
+
+    from backend.app import create_app
+
+    client = create_app(app_name="nabd-gzip-test").test_client()
+    for path in ("/static/app.js", "/static/i18n-dict.js", "/static/app.css"):
+        resp = client.get(path, headers={"Accept-Encoding": "gzip"})
+        assert resp.headers.get("Content-Encoding") == "gzip", path
+        assert len(gzip_module.decompress(resp.data)) > len(resp.data) * 2
+    plain = client.get("/static/app.js")
+    assert plain.headers.get("Content-Encoding") is None
+    # The engine alone is small; the dictionary is a separate lazy file.
+    engine = (ROOT / "static" / "i18n.js").stat().st_size
+    dictionary = (ROOT / "static" / "i18n-dict.js").stat().st_size
+    assert engine < 30_000 < dictionary
+    assert "i18n-dict.js" in (ROOT / "static" / "boot.js").read_text(
+        encoding="utf-8")

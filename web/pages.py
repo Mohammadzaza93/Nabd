@@ -18,7 +18,7 @@ FAVICON = (
 
 LOGIN_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta charset="utf-8">
-<script>try{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr"}}catch(e){}</script>
+<script src="/static/boot.js?v=__V__"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>تسجيل الدخول — نبض</title>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -29,53 +29,8 @@ LOGIN_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta name="apple-mobile-web-app-title" content="نبض">
 <meta name="theme-color" content="#0c1118">
 <link href="/static/vendor/bootstrap.rtl.min.css?v=__V__" rel="stylesheet">
-<script>try{var t=localStorage.getItem("nabd.theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.dataset.theme=t}catch(e){}</script>
-<style>
-:root{color-scheme:dark;--bg:#0a1018;--bg2:#101925;--surface:#141d2a;--line:#2a3a52;--line2:#3a4f6d;--tx:#edf3fb;--mut:#9aacbf;--accent:#4a8df7;--accent2:#7c6cff;--bad:#ff6b63;--ok:#3ecf72}
-:root[data-theme="light"]{color-scheme:light;--bg:#eef3f9;--bg2:#e7eef8;--surface:#ffffff;--line:#d6e0ec;--line2:#b9c8da;--tx:#162235;--mut:#5f7188;--accent:#2f6fe0;--accent2:#6a5be2;--bad:#d83a34;--ok:#179157}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:
-  radial-gradient(ellipse 60% 50% at 20% 10%, rgba(74,141,247,.18), transparent 60%),
-  radial-gradient(ellipse 45% 40% at 80% 80%, rgba(124,108,255,.14), transparent 60%),
-  linear-gradient(180deg,var(--bg),var(--bg2));color:var(--tx);
-  font-family:system-ui,"Segoe UI","Noto Sans Arabic",Tahoma,Arial,sans-serif}
-.shell{width:min(980px,100%);display:grid;grid-template-columns:1.1fr minmax(0,420px);gap:28px;align-items:center}
-.hero{padding:10px 10px 10px 0}
-.brand{display:flex;align-items:center;gap:14px;margin-bottom:22px}
-.logo{width:54px;height:54px;border-radius:16px;display:grid;place-items:center;
-  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;box-shadow:0 10px 28px rgba(74,141,247,.28)}
-.logo svg{width:30px;height:30px}
-.brand h1{margin:0;font-size:30px;line-height:1}
-.brand p{margin:4px 0 0;color:var(--mut);font-size:13px}
-.hero h2{margin:0 0 10px;font-size:34px;line-height:1.25;letter-spacing:-.01em}
-.hero .lead{margin:0;color:var(--mut);font-size:15px;line-height:1.9;max-width:520px}
-.features{display:grid;gap:10px;margin-top:26px;max-width:520px}
-.feat{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid rgba(255,255,255,.06);
-  background:rgba(255,255,255,.025);border-radius:14px}
-:root[data-theme="light"] .feat{border-color:var(--line);background:rgba(255,255,255,.55)}
-.feat .dot{width:10px;height:10px;border-radius:50%;margin-top:7px;background:var(--ok);box-shadow:0 0 0 4px rgba(62,207,114,.12);flex:0 0 auto}
-.feat b{display:block;font-size:14px;margin-bottom:2px}
-.feat span{color:var(--mut);font-size:12.5px;line-height:1.7}
-form{width:100%;display:grid;gap:14px;padding:30px;background:var(--surface);border:1px solid var(--line);
-  border-radius:22px;box-shadow:0 20px 50px rgba(0,0,0,.22)}
-form h3{margin:0;font-size:22px}
-form .sub{margin:-4px 0 4px;color:var(--mut);font-size:13px;line-height:1.8}
-label{display:grid;gap:7px;font-size:13px;color:var(--mut);font-weight:600}
-input,button{font:inherit;min-height:46px;border-radius:12px}
-input{padding:10px 14px;border:1px solid var(--line2);background:transparent;color:var(--tx);outline:none;transition:border-color .15s,box-shadow .15s}
-input:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(74,141,247,.14)}
-button{border:0;background:linear-gradient(135deg,var(--accent),#5a7cf7);color:#fff;font-weight:800;cursor:pointer;
-  box-shadow:0 10px 24px rgba(74,141,247,.25);transition:transform .06s,filter .15s}
-button:hover{filter:brightness(1.06)}
-button:active{transform:translateY(1px)}
-button:disabled{opacity:.65;cursor:default}
-#msg{color:var(--bad);min-height:1.4em;margin:0;font-size:13px}
-a.app-link{display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;border:1px solid var(--line);
-  border-radius:12px;color:var(--mut);font-size:13px;font-weight:700;text-decoration:none;background:transparent}
-a.app-link:hover{color:var(--tx);border-color:var(--line2);background:rgba(255,255,255,.02)}
-.foot{margin-top:4px;color:var(--mut);font-size:11.5px;text-align:center}
-@media (max-width:860px){.shell{grid-template-columns:1fr;max-width:480px}.hero{display:none}}
-</style></head><body>
+
+<link rel="stylesheet" href="/static/login.css?v=__V__"></head><body>
 <div class="shell">
   <div class="hero">
     <div class="brand">
@@ -104,44 +59,16 @@ a.app-link:hover{color:var(--tx);border-color:var(--line2);background:rgba(255,2
     <div class="foot">وصول آمن · جلسة محمية</div>
   </form>
 </div>
-<script>
-document.getElementById("f").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const go = document.getElementById("go"), msg = document.getElementById("msg");
-  go.disabled = true; msg.textContent = "";
-  try {
-    const code = document.getElementById("code").value.trim();
-    const r = await fetch("/api/login", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({password: document.getElementById("pw").value, code: code})});
-    if (r.ok) {
-      const p = new URLSearchParams(location.search);
-      const nxt = p.get("next") || "/";
-      const safe = (nxt.startsWith("/") && !nxt.startsWith("//")) ? nxt : "/";
-      location.replace(safe);
-      return;
-    }
-    const j = await r.json().catch(() => ({}));
-    if (j.mfa_required) {
-      document.getElementById("code-wrap").hidden = false;
-      document.getElementById("code").focus();
-    }
-    msg.textContent = j.error || "تعذر الدخول";
-  } catch (err) { msg.textContent = "تعذر الاتصال بالخادم"; }
-  go.disabled = false;
-});
-</script><script src="/static/i18n.js?v=__V__" defer></script></body></html>
+<script src="/static/login.js?v=__V__" defer></script><script src="/static/i18n.js?v=__V__" defer></script></body></html>
 """
 
 MARKETING_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta charset="utf-8">
-<script>try{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr"}}catch(e){}</script><meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="/static/boot.js?v=__V__"></script><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="نبض — منصة عربية احترافية لمراقبة الشبكات والأجهزة والتنبيهات والتقارير.">
 <meta name="theme-color" content="#08111f"><title>نبض — رؤية أوضح لشبكتك</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<style>
-:root{color-scheme:dark;--bg:#07101d;--bg2:#0b1727;--panel:#101e30;--line:#233a55;--tx:#eff7ff;--mut:#a6b9ce;--cyan:#29b6f6;--blue:#147de5;--violet:#7c5cff;--green:#37d58a;--shadow:0 22px 70px rgba(0,0,0,.28)}
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;color:var(--tx);background:radial-gradient(ellipse 65% 45% at 7% 0%,rgba(41,182,246,.15),transparent 65%),radial-gradient(ellipse 50% 35% at 95% 8%,rgba(124,92,255,.14),transparent 65%),linear-gradient(180deg,var(--bg),var(--bg2));font-family:system-ui,"Segoe UI","Noto Sans Arabic",Tahoma,sans-serif;line-height:1.6}.wrap{width:min(1160px,calc(100% - 40px));margin:auto}.nav{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:22px 0}.brand{display:flex;align-items:center;gap:11px}.logo{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:linear-gradient(135deg,var(--blue),var(--violet));box-shadow:0 10px 25px rgba(20,125,229,.28)}.logo svg{width:24px}.brand b{display:block;font-size:20px;line-height:1}.brand small{display:block;color:var(--mut);font-size:11px;margin-top:3px}.nav-actions{display:flex;align-items:center;gap:8px}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:8px 16px;border:1px solid var(--line);border-radius:11px;color:var(--tx);text-decoration:none;font-weight:750;font-size:13px}.btn:hover{border-color:var(--cyan);background:rgba(41,182,246,.08)}.btn.primary{border-color:transparent;background:linear-gradient(135deg,var(--blue),var(--violet));box-shadow:0 10px 25px rgba(20,125,229,.24)}.hero{display:grid;grid-template-columns:1.02fr .98fr;gap:54px;align-items:center;padding:68px 0 84px}.eyebrow{display:inline-flex;align-items:center;gap:8px;color:var(--cyan);font-size:12px;font-weight:800;letter-spacing:.07em}.eyebrow:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 5px rgba(55,213,138,.12)}h1{font-size:clamp(36px,5vw,64px);line-height:1.13;letter-spacing:-.045em;margin:15px 0 18px}h1 em{font-style:normal;background:linear-gradient(100deg,var(--cyan),#9a8aff);-webkit-background-clip:text;background-clip:text;color:transparent}.lead{max-width:590px;color:var(--mut);font-size:17px;line-height:1.95;margin:0 0 26px}.hero-actions{display:flex;gap:10px;flex-wrap:wrap}.proof{display:flex;gap:20px;flex-wrap:wrap;margin-top:25px;color:var(--mut);font-size:12px}.proof span{display:inline-flex;align-items:center;gap:6px}.proof i{width:7px;height:7px;border-radius:50%;background:var(--green)}.visual{position:relative;padding:16px;border:1px solid rgba(41,182,246,.24);border-radius:24px;background:linear-gradient(145deg,rgba(41,182,246,.12),rgba(124,92,255,.08)),rgba(10,23,39,.8);box-shadow:var(--shadow);transform:rotate(1deg)}.visual:before{content:"";position:absolute;inset:-1px;border-radius:24px;background:linear-gradient(130deg,rgba(41,182,246,.25),transparent 40%,rgba(124,92,255,.25));mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;padding:1px;pointer-events:none}.dash{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#0c1928}.dash-top{display:flex;align-items:center;justify-content:space-between;padding:13px 15px;border-bottom:1px solid var(--line);color:var(--mut);font-size:11px}.dots{display:flex;gap:5px}.dots i{width:7px;height:7px;border-radius:50%;background:#ff6b63}.dots i:nth-child(2){background:#f0b429}.dots i:nth-child(3){background:var(--green)}.dash-body{display:grid;grid-template-columns:82px 1fr;min-height:285px}.dash-nav{padding:12px 8px;border-left:1px solid var(--line);display:grid;align-content:start;gap:5px}.dash-nav i{height:24px;border-radius:6px;background:#162a40}.dash-nav i:first-child{background:linear-gradient(90deg,var(--blue),var(--violet))}.dash-main{padding:15px}.mini-hero{height:52px;border-radius:10px;background:linear-gradient(100deg,rgba(41,182,246,.2),rgba(124,92,255,.14));margin-bottom:12px}.mini-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.mini-card{height:62px;border:1px solid var(--line);border-radius:9px;background:#111f30}.mini-card:before{content:"";display:block;width:38%;height:7px;margin:12px;border-radius:5px;background:#496783}.mini-card:after{content:"";display:block;width:58%;height:13px;margin:0 12px;border-radius:4px;background:var(--green)}.mini-table{margin-top:12px;border:1px solid var(--line);border-radius:9px;padding:10px;display:grid;gap:8px}.mini-table i{height:10px;border-radius:4px;background:linear-gradient(90deg,#31506e 0 26%,transparent 26% 30%,#21425f 30% 70%,transparent 70% 74%,#37d58a 74%)}.section{padding:78px 0}.section-head{text-align:center;max-width:650px;margin:0 auto 34px}.section-head h2{font-size:31px;letter-spacing:-.03em;margin:10px 0}.section-head p{color:var(--mut);margin:0}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.feature{padding:22px;border:1px solid var(--line);border-radius:17px;background:rgba(16,30,48,.7);box-shadow:0 8px 25px rgba(0,0,0,.1)}.feature .ico{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;color:var(--cyan);background:rgba(41,182,246,.12);font-size:20px;margin-bottom:15px}.feature h3{font-size:16px;margin:0 0 7px}.feature p{color:var(--mut);font-size:13px;margin:0;line-height:1.8}.usecases{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.usecase{padding:16px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(145deg,rgba(16,30,48,.95),rgba(16,30,48,.55))}.usecase b{display:block;font-size:13px;margin-bottom:4px}.usecase span{color:var(--mut);font-size:11.5px}.cta{display:flex;align-items:center;justify-content:space-between;gap:22px;padding:30px 34px;border:1px solid rgba(41,182,246,.28);border-radius:21px;background:linear-gradient(100deg,rgba(20,125,229,.18),rgba(124,92,255,.14))}.cta h2{margin:0 0 5px;font-size:24px}.cta p{margin:0;color:var(--mut);font-size:13px}.foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:28px 0 36px;margin-top:50px;border-top:1px solid var(--line);color:var(--mut);font-size:12px}.foot a{color:var(--cyan);text-decoration:none}@media(max-width:850px){.hero{grid-template-columns:1fr;padding:42px 0 58px;gap:34px}.visual{max-width:620px;margin:auto}.grid{grid-template-columns:1fr 1fr}.usecases{grid-template-columns:1fr 1fr}.cta{display:block}.cta .btn{margin-top:18px}}@media(max-width:560px){.wrap{width:min(100% - 28px,1160px)}.nav{padding:16px 0}.nav-actions .btn:not(.primary){display:none}.hero{padding-top:32px}h1{font-size:39px}.lead{font-size:15px}.dash-body{grid-template-columns:58px 1fr}.grid,.usecases{grid-template-columns:1fr}.section{padding:52px 0}.section-head h2{font-size:26px}.mini-cards{grid-template-columns:1fr 1fr}.mini-card:last-child{display:none}}
-</style><style>.plans{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.plan{position:relative;padding:24px;border:1px solid var(--line);border-radius:18px;background:rgba(16,30,48,.72)}.plan.featured{border-color:rgba(41,182,246,.62);background:linear-gradient(145deg,rgba(20,125,229,.18),rgba(124,92,255,.12))}.plan-badge{position:absolute;top:14px;inset-inline-end:14px;padding:3px 8px;border-radius:999px;background:rgba(41,182,246,.14);color:var(--cyan);font-size:10px;font-weight:800}.plan h3{margin:0 0 5px;font-size:18px}.plan .plan-desc{min-height:43px;color:var(--mut);font-size:12px;margin:0 0 15px}.plan ul{display:grid;gap:8px;list-style:none;padding:0;margin:0 0 20px;color:var(--mut);font-size:12px}.plan li:before{content:"✓";color:var(--green);font-weight:800;margin-inline-end:7px}.plan .btn{width:100%}@media(max-width:850px){.plans{grid-template-columns:1fr 1fr}}@media(max-width:560px){.plans{grid-template-columns:1fr}}</style></head><body><div class="wrap">
+<link rel="stylesheet" href="/static/marketing.css?v=__V__"><link rel="stylesheet" href="/static/plans.css?v=__V__"></head><body><div class="wrap">
 <nav class="nav"><a class="brand" href="/welcome" aria-label="نبض"><span class="logo"><svg viewBox="0 0 64 64" fill="none"><path d="M5 34h13l5-13 9 26 7-19 4 6h16" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><b>نبض</b><small>منصة مراقبة الشبكة</small></span></a><div class="nav-actions"><a class="btn" href="#features">المزايا</a><a class="btn" href="#plans">الخطط</a><a class="btn primary" href="/login">دخول إلى اللوحة</a></div></nav>
 <main><section class="hero"><div><span class="eyebrow">رؤية أوضح · استجابة أسرع</span><h1>اعرف ما يحدث في شبكتك <em>قبل أن يتصل بك العميل.</em></h1><p class="lead">نبض منصة عربية احترافية لمراقبة الشبكات والأجهزة والروابط والخدمات من مكان واحد — مع تنبيهات ذكية وتشخيص واضح وتقارير جاهزة.</p><div class="hero-actions"><a class="btn primary" href="/login">ابدأ إعداد شبكتك</a><a class="btn" href="#features">اكتشف كيف يعمل</a></div><div class="proof"><span><i></i> مراقبة حيّة</span><span><i></i> بياناتك داخل بنيتك</span><span><i></i> بدون تعقيد</span></div></div><div class="visual" aria-label="معاينة لوحة Nabd"><div class="dash"><div class="dash-top"><span class="dots"><i></i><i></i><i></i></span><span>نبض · مراقبة الشبكة</span></div><div class="dash-body"><div class="dash-nav"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="dash-main"><div class="mini-hero"></div><div class="mini-cards"><div class="mini-card"></div><div class="mini-card"></div><div class="mini-card"></div></div><div class="mini-table"><i></i><i></i><i></i><i></i></div></div></div></div></div></section>
 <section class="section" id="features"><div class="section-head"><span class="eyebrow">من أول فحص إلى تقرير الإدارة</span><h2>كل ما تحتاجه لمراقبة احترافية</h2><p>أدوات عملية تساعد فريقك على اكتشاف المشكلة وفهم سببها والتصرف قبل أن تتوسع.</p></div><div class="grid"><article class="feature"><div class="ico">◉</div><h3>مراقبة الأجهزة والخدمات</h3><p>Ping وSNMP وفحص الخدمات ومؤشرات CPU والذاكرة والمنافذ والحركة في لوحة واحدة.</p></article><article class="feature"><div class="ico">⚡</div><h3>تنبيهات قابلة للتنفيذ</h3><p>تنبيهات Telegram والبريد وWebhook مع فترات تهدئة ووضع صيانة لمنع الضجيج.</p></article><article class="feature"><div class="ico">⌁</div><h3>تشخيص السبب الجذري</h3><p>اعرف الجهاز الأب والأجهزة المتأثرة بدل التعامل مع عشرات الإنذارات المنفصلة.</p></article><article class="feature"><div class="ico">▦</div><h3>تقارير SLA واضحة</h3><p>توفر يومي وأسبوعي وشهري، أزمنة التوقف، MTTR وتصدير CSV وتقارير قابلة للطباعة.</p></article><article class="feature"><div class="ico">⌘</div><h3>خريطة الشبكة</h3><p>عرض تفاعلي للعلاقات بين الأجهزة والمجموعات مع اكتشاف الروابط عند توفرها.</p></article><article class="feature"><div class="ico">⌕</div><h3>أمان ونسخ احتياطي</h3><p>جلسات وصلاحيات وMFA وCSRF ونسخ احتياطية مشفرة بمفتاح خارجي.</p></article></div></section>
@@ -152,7 +79,7 @@ MARKETING_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 
 PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta charset="utf-8">
-<script>try{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr"}}catch(e){}</script>
+<script src="/static/boot.js?v=__V__"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0a1118">
@@ -164,7 +91,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="نبض">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<script>try{var t=localStorage.getItem("nabd.theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.dataset.theme=t}catch(e){}</script>
+
 <link href="/static/vendor/bootstrap.rtl.min.css?v=__V__" rel="stylesheet">
 <link rel="stylesheet" href="/static/app.css?v=__V__"></head><body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol><symbol id="i-incidents" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-infra" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 9a6 6 0 0 1 8 0M5 6a10 10 0 0 1 14 0"/></symbol><symbol id="i-clients" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 8v4M5 16v-2h14v2"/></symbol><symbol id="i-reports" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol><symbol id="i-alerts" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4"/></symbol><symbol id="i-events" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol><symbol id="i-health" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol><symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20zM12 10v4M12 17h.01"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol></svg>
@@ -1229,7 +1156,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 </dialog>
 
 <dialog id="network" class="modal wide" aria-labelledby="ntitle">
-  <form id="network-form" onsubmit="return false">
+  <form id="network-form">
     <h3 id="ntitle">فحص الشبكة والاكتشاف</h3>
     <div id="scan-msg" class="msg" hidden></div>
     <div class="scan-head">
@@ -1359,7 +1286,7 @@ http_targets:
   </form>
 </dialog>
 <dialog id="detail" class="modal wide" aria-labelledby="dettitle">
-  <form id="detail-form" onsubmit="return false">
+  <form id="detail-form">
     <h3 id="dettitle">تفاصيل الجهاز</h3>
     <dl id="det-body" class="detail-grid"></dl>
 
@@ -1476,7 +1403,7 @@ http_targets:
 </dialog>
 
 <dialog id="maint" class="modal" aria-labelledby="mtitle">
-  <form onsubmit="return false">
+  <form>
     <h3 id="mtitle">وضع الصيانة</h3>
     <div id="maint-text" class="hint"></div>
     <div class="modal-actions" id="maint-opts">
@@ -1520,7 +1447,7 @@ http_targets:
 </dialog>
 
 <dialog id="tools-dlg" class="modal wide" aria-labelledby="tools-title">
-  <form onsubmit="return false">
+  <form>
     <h3 id="tools-title">أداة تشخيص</h3>
     <div id="tools-body" class="tools-body"></div>
     <div class="modal-actions">
@@ -1530,7 +1457,7 @@ http_targets:
 </dialog>
 
 <dialog id="reboot-dlg" class="modal" aria-labelledby="rb-title">
-  <form onsubmit="return false">
+  <form>
     <h3 id="rb-title">إعادة تشغيل عن بُعد</h3>
     <p class="hint">سيُرسل أمر إعادة تشغيل إلى <b id="rb-device">—</b>. سينقطع الاتصال مؤقتاً حتى يعود الجهاز.</p>
     <div class="sect">
@@ -1549,7 +1476,7 @@ http_targets:
 </dialog>
 
 <dialog id="pwa-dlg" class="modal" aria-labelledby="pwa-title">
-  <form onsubmit="return false">
+  <form>
     <h3 id="pwa-title">📱 تطبيق نبض على الجوال</h3>
     <p class="hint">ثبّت نبض كتطبيق على جوالك مباشرة من الموقع — بدون متجر Google Play أو App Store.</p>
     <div id="pwa-state" class="hint" role="status"></div>
@@ -1570,7 +1497,7 @@ http_targets:
 </dialog>
 
 <dialog id="asset-dlg" class="modal" aria-labelledby="asset-title">
-  <form onsubmit="return false">
+  <form>
     <h3 id="asset-title">بطاقة هوية الجهاز (QR)</h3>
     <div id="asset-card" class="asset-card">
       <div class="asset-qr" id="asset-qr"></div>

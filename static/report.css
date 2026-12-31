@@ -1,0 +1,12 @@
+body{font-family:Tahoma,Arial,sans-serif;margin:24px;color:#111;background:#fff}
+h1{margin:0 0 6px;font-size:22px} .mut{color:#555;font-size:13px;margin-bottom:16px}
+.cards{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.card{border:1px solid #ccd3dd;border-radius:10px;padding:10px 14px;min-width:140px}
+.card b{display:block;font-size:20px;margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px}
+th,td{border:1px solid #d6dce5;padding:6px 8px;text-align:right;white-space:nowrap}
+th{background:#f3f6fa} tr:nth-child(even){background:#fafbfd}
+@media print{.no-print{display:none} body{margin:10mm}}
+.bar{margin:10px 0}
+.brand{display:flex;align-items:center;gap:14px;margin-bottom:8px}
+button{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff;cursor:pointer}
