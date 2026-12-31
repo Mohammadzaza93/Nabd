@@ -11,9 +11,9 @@ ADMIN, OPERATOR, VIEWER = "admin", "operator", "viewer"
 SESSION_SECONDS = 7 * 86400     # تتجدد مع كل استعمال
 MAX_SESSIONS = 500
 # ما لا يراه المشاهد حتى بالقراءة: فيه إعدادات ونسخ كاملة من قاعدة البيانات
-ADMIN_ONLY_PREFIXES = ("/api/settings", "/api/db/", "/api/tokens", "/api/mfa", "/api/config-backups", "/api/agents")
+ADMIN_ONLY_PREFIXES = ("/api/settings", "/api/db/", "/api/tokens", "/api/mfa", "/api/config-backups", "/api/agents", "/api/users")
 # ما لا يسمح به المشغّل رغم أنه يكتب: إعدادات النظام والنسخ والصلاحيات
-OPERATOR_DENY_PREFIXES = ("/api/settings", "/api/db/", "/api/tokens", "/api/mfa", "/api/config-backups", "/api/agents")
+OPERATOR_DENY_PREFIXES = ("/api/settings", "/api/db/", "/api/tokens", "/api/mfa", "/api/config-backups", "/api/agents", "/api/users")
 
 
 def same(a, b):
@@ -69,7 +69,7 @@ class Sessions:
     def _key(token):
         return hashlib.sha256(token.encode("utf-8", "replace")).hexdigest()
 
-    def create(self, role):
+    def create(self, role, user=None):
         token = secrets.token_urlsafe(32)
         now = self._clock()
         with self._lock:
@@ -77,7 +77,7 @@ class Sessions:
                 del self._items[key]
             while len(self._items) >= MAX_SESSIONS:
                 del self._items[min(self._items, key=lambda k: self._items[k][1])]
-            self._items[self._key(token)] = [role, now + SESSION_SECONDS]
+            self._items[self._key(token)] = [role, now + SESSION_SECONDS, user]
         return token
 
     def role(self, token):
@@ -90,6 +90,13 @@ class Sessions:
                 return None
             item[1] = now + SESSION_SECONDS
             return item[0]
+
+    def user(self, token):
+        if not token:
+            return None
+        with self._lock:
+            item = self._items.get(self._key(token))
+            return item[2] if item and len(item) > 2 else None
 
     def drop(self, token):
         if token:

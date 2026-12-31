@@ -6,7 +6,7 @@ document.getElementById("f").addEventListener("submit", async (e) => {
   try {
     const code = document.getElementById("code").value.trim();
     const r = await fetch("/api/login", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({password: document.getElementById("pw").value, code: code})});
+      body: JSON.stringify({username: document.getElementById("un").value.trim(), password: document.getElementById("pw").value, code: code})});
     if (r.ok) {
       const p = new URLSearchParams(location.search);
       const nxt = p.get("next") || "/";

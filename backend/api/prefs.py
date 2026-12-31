@@ -57,7 +57,7 @@ def register(app, *, _write_guard, prefs_path):
 
     @bp.route("/api/prefs")
     def api_prefs_get():
-        role = getattr(g, "role", "admin") or "admin"
+        role = getattr(g, "user", None) or getattr(g, "role", "admin") or "admin"
         return jsonify({"role": role, **get_prefs(prefs_path, role)})
 
     @bp.route("/api/prefs", methods=["PUT"])
@@ -65,7 +65,7 @@ def register(app, *, _write_guard, prefs_path):
         guard = _write_guard()
         if guard:
             return guard
-        role = getattr(g, "role", "admin") or "admin"
+        role = getattr(g, "user", None) or getattr(g, "role", "admin") or "admin"
         updates = request.get_json(silent=True) or {}
         return jsonify({"role": role,
                         **set_prefs(prefs_path, role, updates)})

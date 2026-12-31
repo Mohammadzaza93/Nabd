@@ -26,7 +26,7 @@ def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
              _session_cookie, _csrf_cookie, _write_guard, totp_verify,
              apply_runtime_config, save_config_file, migrate_password,
              get_dash_pw, get_viewer_pw, get_operator_pw, get_mfa_secret,
-             device_count=None, log=None):
+             device_count=None, log=None, users_path=None):
     """سجّل مسارات المصادقة ويعيد الـ Blueprint."""
     bp = Blueprint("auth", __name__)
 
@@ -97,7 +97,13 @@ def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
             return blocked
         data = request.get_json(silent=True)
         password = str(data.get("password") or "") if isinstance(data, dict) else ""
-        role = auth.role_for(password, get_dash_pw(), get_viewer_pw(), get_operator_pw())
+        username = str(data.get("username") or "").strip() if isinstance(data, dict) else ""
+        if username and users_path:
+            from backend.services.users import verify_user
+            role = verify_user(users_path, username, password)
+        else:
+            username = ""
+            role = auth.role_for(password, get_dash_pw(), get_viewer_pw(), get_operator_pw())
         if not role:
             _audit_login(ip, "login_failed", "كلمة مرور خاطئة")
             return _record_failure(ip) or (jsonify({"ok": False, "error": "كلمة المرور خاطئة"}), 401)
@@ -115,12 +121,13 @@ def register(app, *, AUTH_FAILS, AUTH_FAIL_LOCK, SESSIONS, MFA_PENDING,
         # ترحيل كلمة المرور القديمة (نص صريح) إلى تجزئة بعد أول دخول ناجح.
         # لا يوقف الدخول إن فشل الترحيل.
         try:
-            migrate_password(role, password)
+            if not username:
+                migrate_password(role, password)
         except Exception as e:
             if log:
                 log(f"تعذر ترحيل كلمة مرور {role} بعد الدخول: {e}")
-        resp = jsonify({"ok": True, "role": role})
-        resp.set_cookie(_session_cookie(), SESSIONS.create(role), max_age=auth.SESSION_SECONDS,
+        resp = jsonify({"ok": True, "role": role, "user": username or None})
+        resp.set_cookie(_session_cookie(), SESSIONS.create(role, username or None), max_age=auth.SESSION_SECONDS,
                         httponly=True, samesite="Strict", secure=request.is_secure)
         resp.set_cookie(_csrf_cookie(), secrets.token_urlsafe(32), max_age=auth.SESSION_SECONDS,
                         httponly=False, samesite="Strict", secure=request.is_secure, path="/")

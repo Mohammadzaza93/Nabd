@@ -4194,6 +4194,7 @@ def _auth():
     role = SESSIONS.role(request.cookies.get(_session_cookie()))
     if role:
         g.via = "session"
+        g.user = SESSIONS.user(request.cookies.get(_session_cookie()))
     if not role:
         role = token_role(_bearer_token())   # تكاملات API برمز مستقل
         if role:
@@ -4417,6 +4418,7 @@ from backend.api.notify import register as register_notify  # noqa: E402
 from backend.api.webpush import register as register_webpush  # noqa: E402
 from backend.api.meta import register as register_meta  # noqa: E402
 from backend.api.prefs import register as register_prefs  # noqa: E402
+from backend.api.users import register as register_users  # noqa: E402
 
 # مسارات الفحص والاكتشاف انتقلت إلى backend/api/scan.py
 from backend.api.scan import register as register_scan  # noqa: E402
@@ -4525,7 +4527,8 @@ def _register_nabd_blueprints(app, runtime=None):
         migrate_password=_migrate_password_hash,
         get_dash_pw=lambda: RUNTIME.get_dash_pw(), get_viewer_pw=lambda: RUNTIME.get_viewer_pw(),
         get_operator_pw=lambda: RUNTIME.get_operator_pw(), get_mfa_secret=lambda: RUNTIME.get_mfa_secret(),
-        device_count=lambda: len(DEVS), log=log)
+        device_count=lambda: len(DEVS), log=log,
+        users_path=os.path.join(BASE, "users.json"))
 
     register_events(app, db_exec=db_exec, log=log, _write_guard=_write_guard,
                     SAMPLE_RANGES=SAMPLE_RANGES,
@@ -4540,6 +4543,8 @@ def _register_nabd_blueprints(app, runtime=None):
     register_meta(app, get_version=lambda: VERSION)
     register_prefs(app, _write_guard=_write_guard,
                    prefs_path=os.path.join(BASE, "prefs.json"))
+    register_users(app, _write_guard=_write_guard,
+                   users_path=os.path.join(BASE, "users.json"))
     register_webpush(app, _write_guard=_write_guard,
                      get_webpush=lambda: WEBPUSH, now_str=now_str)
     register_notify(app, _write_guard=_write_guard, now_str=now_str,

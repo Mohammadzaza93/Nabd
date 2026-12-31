@@ -50,6 +50,7 @@ LOGIN_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <div><h1>نبض</h1><p>منصة مراقبة الشبكة</p></div>
     </div>
     <div><h3>تسجيل الدخول</h3><p class="sub">أدخل كلمة مرور المدير أو المشغّل أو المشاهد للوصول إلى لوحة المراقبة.</p></div>
+    <label>اسم المستخدم (اختياري)<input id="un" autocomplete="username" placeholder="اتركه فارغاً لكلمة مرور الدور"></label>
     <label>كلمة المرور<input id="pw" type="password" autocomplete="current-password" required autofocus placeholder="••••••••"></label>
     <label id="code-wrap" hidden>رمز التحقق (MFA)<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
     <button id="go" type="submit">دخول إلى اللوحة</button>
@@ -930,6 +931,25 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
         <button type="button" class="btn ghost" id="push-disable">إيقاف على هذا الجهاز</button>
       </div>
       <div id="push-msg" class="msg" hidden></div>
+    </div>
+
+    <div class="sect">
+      <h4>حسابات المستخدمين</h4>
+      <div class="hint">حسابات بأسماء حقيقية وكلمة مرور خاصة لكل شخص، بدل كلمة مرور دور مشتركة. تفضيلات اللغة والثيم تتبع الحساب.</div>
+      <div id="users-list" class="hint"></div>
+      <div class="grid2">
+        <label>اسم المستخدم<input id="user-name" autocomplete="off"></label>
+        <label>كلمة المرور<input id="user-pass" type="password" autocomplete="new-password"></label>
+        <label>الدور<select id="user-role">
+          <option value="admin">مدير</option>
+          <option value="operator">مشغّل</option>
+          <option value="viewer">مشاهد</option>
+        </select></label>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="user-add">إضافة مستخدم</button>
+      </div>
+      <div id="users-msg" class="msg" hidden></div>
     </div>
 
     <div class="sect">

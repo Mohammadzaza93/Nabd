@@ -1255,3 +1255,4 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .s-mt6{margin-top:6px}
 .dot-ok{background:var(--ok)}
 .dot-info{background:var(--info)}
+.row-flex{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0}

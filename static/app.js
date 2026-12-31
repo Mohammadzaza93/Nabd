@@ -6807,3 +6807,45 @@ document.addEventListener("nabd:langchange", (e) =>
 if ($("themebtn")) $("themebtn").addEventListener("click", () =>
   saveServerPrefs({theme: document.documentElement.dataset.theme}));
 loadServerPrefs();
+
+/* حسابات المستخدمين (للمدير) */
+async function loadUsers(){
+  const box = $("users-list"); if (!box) return;
+  try {
+    const j = await fetch("/api/users").then(r => r.json());
+    box.textContent = "";
+    if (!j.users || !j.users.length){
+      box.textContent = "لا حسابات بعد — الدخول بكلمة مرور الدور فقط.";
+      return;
+    }
+    for (const u of j.users){
+      const row = document.createElement("div");
+      row.className = "row-flex";
+      const label = document.createElement("span");
+      label.textContent = u.username + " — " + u.role +
+        (j.me === u.username ? " (أنت)" : "");
+      const del = document.createElement("button");
+      del.type = "button"; del.className = "btn mini ghost";
+      del.textContent = "حذف";
+      del.addEventListener("click", async () => {
+        if (!confirm("حذف حساب " + u.username + "؟")) return;
+        await fetch("/api/users/" + encodeURIComponent(u.username),
+                    {method: "DELETE"});
+        loadUsers();
+      });
+      row.append(label, del); box.append(row);
+    }
+  } catch(e){}
+}
+if ($("user-add")) $("user-add").addEventListener("click", async () => {
+  const msg = $("users-msg");
+  const r = await fetch("/api/users", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({username: $("user-name").value.trim(),
+      password: $("user-pass").value, role: $("user-role").value})});
+  const j = await r.json().catch(() => ({}));
+  msg.hidden = false;
+  msg.textContent = r.ok ? "أُضيف المستخدم." : (j.error || "تعذّرت الإضافة");
+  if (r.ok){ $("user-name").value = ""; $("user-pass").value = ""; loadUsers(); }
+});
+loadUsers();
