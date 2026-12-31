@@ -39,7 +39,8 @@ def _save(path, data):
 
 def list_users(path):
     return [{"username": name, "role": rec.get("role"),
-             "created": rec.get("created")}
+             "created": rec.get("created"),
+             "passkeys": len(rec.get("passkeys") or [])}
             for name, rec in sorted(_load(path).items())]
 
 
@@ -82,3 +83,37 @@ def verify_user(path, username, password):
     if passwords.verify_password(password or "", rec.get("hash") or ""):
         return rec.get("role") if rec.get("role") in ROLES else None
     return None
+
+
+def add_passkey(path, username, credential):
+    with _LOCK:
+        data = _load(path)
+        rec = data.get(username)
+        if not rec:
+            return False
+        keys = rec.setdefault("passkeys", [])
+        if any(k.get("id") == credential["id"] for k in keys):
+            return False
+        keys.append(credential)
+        _save(path, data)
+        return True
+
+
+def find_passkey(path, credential_id):
+    """(username, role, credential) أو None."""
+    for username, rec in _load(path).items():
+        for key in rec.get("passkeys") or []:
+            if key.get("id") == credential_id:
+                return username, rec.get("role"), key
+    return None
+
+
+def update_passkey_counter(path, username, credential_id, counter):
+    with _LOCK:
+        data = _load(path)
+        for key in (data.get(username) or {}).get("passkeys") or []:
+            if key.get("id") == credential_id:
+                key["counter"] = counter
+                _save(path, data)
+                return True
+    return False

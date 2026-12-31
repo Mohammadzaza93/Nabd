@@ -71,6 +71,9 @@ jobs:
       - name: Named user accounts tests
         run: python -m pytest tests/test_users.py -q
 
+      - name: Passkeys tests
+        run: python -m pytest tests/test_passkeys.py -q
+
       - name: Install PostgreSQL client tools
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
 

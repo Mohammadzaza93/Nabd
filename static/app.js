@@ -6849,3 +6849,27 @@ if ($("user-add")) $("user-add").addEventListener("click", async () => {
   if (r.ok){ $("user-name").value = ""; $("user-pass").value = ""; loadUsers(); }
 });
 loadUsers();
+
+/* تسجيل مفتاح مرور للحساب الحالي */
+function pkB64ToBytes(s){const b=atob(s.replace(/-/g,"+").replace(/_/g,"/"));const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
+function pkBytesToB64(buf){let s="";for(const b of new Uint8Array(buf))s+=String.fromCharCode(b);return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
+if ($("passkey-add")) $("passkey-add").addEventListener("click", async () => {
+  const msg = $("users-msg"); msg.hidden = false; msg.textContent = "";
+  try {
+    const opts = await fetch("/api/passkeys/register/options", {method:"POST",
+      headers:{"Content-Type":"application/json"}, body:"{}"}).then(r => r.json());
+    if (!opts.challenge) throw new Error(opts.error || "");
+    opts.challenge = pkB64ToBytes(opts.challenge);
+    opts.user.id = pkB64ToBytes(opts.user.id);
+    const cred = await navigator.credentials.create({publicKey: opts});
+    const r = await fetch("/api/passkeys/register/verify", {method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({
+        attestationObject: pkBytesToB64(cred.response.attestationObject),
+        clientDataJSON: pkBytesToB64(cred.response.clientDataJSON)})});
+    const j = await r.json().catch(() => ({}));
+    msg.textContent = r.ok ? "سُجّل مفتاح المرور — يمكنك الدخول به من صفحة الدخول."
+                           : (j.error || "تعذر تسجيل المفتاح");
+    if (r.ok) loadUsers();
+  } catch(e){ msg.textContent = e.message || "تعذر تسجيل المفتاح"; }
+});

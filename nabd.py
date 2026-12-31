@@ -4187,7 +4187,9 @@ def _auth():
         return None
     if not _trusted_request_host():
         return Response("اسم المضيف غير مسموح به", 421)
-    if (not DASH_PW or request.endpoint in ("auth.login_page", "auth.api_login")
+    if (not DASH_PW or request.endpoint in ("auth.login_page", "auth.api_login",
+                                            "passkeys.login_options",
+                                            "passkeys.login_verify")
             or (request.endpoint or "").startswith("pwa.")):
         return None
     ip = request.remote_addr or "-"
@@ -4419,6 +4421,7 @@ from backend.api.webpush import register as register_webpush  # noqa: E402
 from backend.api.meta import register as register_meta  # noqa: E402
 from backend.api.prefs import register as register_prefs  # noqa: E402
 from backend.api.users import register as register_users  # noqa: E402
+from backend.api.passkeys import register as register_passkeys  # noqa: E402
 
 # مسارات الفحص والاكتشاف انتقلت إلى backend/api/scan.py
 from backend.api.scan import register as register_scan  # noqa: E402
@@ -4545,6 +4548,10 @@ def _register_nabd_blueprints(app, runtime=None):
                    prefs_path=os.path.join(BASE, "prefs.json"))
     register_users(app, _write_guard=_write_guard,
                    users_path=os.path.join(BASE, "users.json"))
+    register_passkeys(app, _write_guard=_write_guard,
+                      users_path=os.path.join(BASE, "users.json"),
+                      SESSIONS=SESSIONS, _session_cookie=_session_cookie,
+                      _csrf_cookie=_csrf_cookie)
     register_webpush(app, _write_guard=_write_guard,
                      get_webpush=lambda: WEBPUSH, now_str=now_str)
     register_notify(app, _write_guard=_write_guard, now_str=now_str,

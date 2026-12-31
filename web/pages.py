@@ -54,6 +54,7 @@ LOGIN_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <label>كلمة المرور<input id="pw" type="password" autocomplete="current-password" required autofocus placeholder="••••••••"></label>
     <label id="code-wrap" hidden>رمز التحقق (MFA)<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
     <button id="go" type="submit">دخول إلى اللوحة</button>
+    <button id="passkey-go" type="button">🔑 الدخول بمفتاح مرور</button>
     <a class="app-link" href="/welcome">التعرّف على Nabd ومزاياه</a>
     <a class="app-link" href="/app">📱 تثبيت التطبيق على الجوال</a>
     <p id="msg" role="alert"></p>
@@ -948,6 +949,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       </div>
       <div class="modal-actions">
         <button type="button" class="btn" id="user-add">إضافة مستخدم</button>
+        <button type="button" class="btn ghost" id="passkey-add">🔑 تسجيل مفتاح مرور لحسابي</button>
       </div>
       <div id="users-msg" class="msg" hidden></div>
     </div>

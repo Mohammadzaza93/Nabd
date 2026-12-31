@@ -46,6 +46,8 @@ def allowed(role, method, path):
         return True
     if path == "/api/logout":
         return True
+    if path in ("/api/passkeys/login/options", "/api/passkeys/login/verify"):
+        return True
     read_only = method in ("GET", "HEAD", "OPTIONS")
     if role == VIEWER:
         return read_only and not path.startswith(ADMIN_ONLY_PREFIXES)
