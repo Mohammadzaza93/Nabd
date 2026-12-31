@@ -20,7 +20,7 @@ import hmac
 import ipaddress
 import json
 import os
-import random
+import random  # noqa: F401 -- يُقرأ عبر backend.services.source_health
 import platform
 import queue
 import re
@@ -875,51 +875,14 @@ def poll_recovered(names):
                            poll_device=poll_device, log=log)
 
 
-def track_snmp_changes(dev, previous, uptime, interfaces, now):
-    """يسجل إعادة التشغيل وسقوط المنافذ وعودتها من مقارنة قراءتين."""
-    name, ip = dev["name"], dev["ip"]
-    before_up = (previous.get("sys") or {}).get("uptime_seconds")
-    if before_up and uptime is not None and uptime < before_up:
-        booted = now - uptime
-        cause = "أعيد تشغيل الجهاز (انقطاع كهرباء أو إعادة تشغيل يدوية/تلقائية)"
-        evidence = [f"مدة التشغيل صارت {fmt_dur(uptime)} بعد أن كانت {fmt_dur(before_up)}"]
-        uid = open_incident(name, ip, "reboot", booted, cause, {"evidence": evidence})
-        if uid:
-            close_incidents(name, now, "reboot")
-        try:
-            # الانقطاع الذي انتهى بإعادة التشغيل يأخذ هذا الدليل
-            for row in db_exec("SELECT uid FROM incidents WHERE name=? AND kind='device' "
-                               "AND (ended IS NULL OR ended>=?) ORDER BY started DESC LIMIT 1",
-                               (name, booted - 600)):
-                update_incident(row[0], after_return=cause)
-        except Exception as e:
-            log(f"تعذر ربط إعادة التشغيل بالانقطاع: {e}")
-        log_event(now, name, ip, "reboot")
 
-    old = {r["name"]: r for r in (previous.get("interfaces") or [])}
-    for row in interfaces:
-        port = str(row.get("name"))
-        before = old.get(row["name"])
-        if row.get("oper") == 1:
-            close_incidents(name, now, "port", port)
-        elif before and before.get("oper") == 1:
-            disabled = row.get("admin") == 2
-            with LOCK:
-                behind = [d["name"] for d in DEVS.values() if d["parent"] == name
-                          and d.get("parent_port", "").lower() == port.lower()]
-            evidence = [f"السرعة قبل السقوط: {before.get('speed') or '—'} Mbps",
-                        f"أخطاء المنفذ: {row.get('in_errors') or 0} دخول / "
-                        f"{row.get('out_errors') or 0} خروج"]
-            if row.get("alias"):
-                evidence.append(f"وصف المنفذ: {row['alias']}")
-            open_incident(
-                name, ip, "port", now,
-                f"المنفذ {port} معطّل إدارياً" if disabled else
-                f"انقطع الرابط على المنفذ {port}",
-                {"evidence": evidence, "affected": behind,
-                 "advice": ["فعّل المنفذ من إعدادات الجهاز"] if disabled else
-                           ["تحقق من الكابل ومن الجهاز المتصل بالمنفذ"]},
-                item=port)
+from backend.services import snmp_changes as _snmp_changes
+
+
+def track_snmp_changes(*args, **kwargs):
+    _snmp_changes.configure(namespace=lambda: globals())
+    return _snmp_changes.track_snmp_changes(*args, **kwargs)
+
 
 
 # ---------------------------------------------------------------- دورة الفحص
@@ -1921,43 +1884,14 @@ def _syslog_listener():
                 pass
 
 
-def _snmp_trap_listener():
-    pm = (CFG.get('passive_monitoring') or {}) if isinstance(CFG, dict) else {}
-    cfg = (pm.get('traps') or {})
-    host = str(cfg.get('host') or '0.0.0.0')
-    port = _as_int(cfg.get('port', 1620), 1620, 1)
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        sock.bind((host, port))
-    except Exception as e:
-        log(f"SNMP trap listener تعذر البدء على {host}:{port}: {e}")
-        return
-    sock.settimeout(1.0)
-    log(f"SNMP trap listener يعمل على UDP {host}:{port}")
-    while True:
-        try:
-            data, addr = sock.recvfrom(16384)
-        except socket.timeout:
-            continue
-        except Exception:
-            time.sleep(0.2)
-            continue
-        PASSIVE_STATE['trap_packets'] = int(PASSIVE_STATE.get('trap_packets') or 0) + 1
-        src = addr[0] if addr else ''
-        # best-effort: extract printable strings
-        text = ''.join(chr(b) if 32 <= b <= 126 or b in (9,10,13) else ' ' for b in data[:4000])
-        text = ' '.join(text.split())
-        # try to find OID-like pattern
-        m = re.search(r'(1\.3\.6(?:\.\d+){2,20})', text)
-        oid = m.group(1) if m else ''
-        summary = f"SNMP trap/OID={oid} len={len(data)} {text[:300]}".strip()
-        try:
-            _handle_passive_event(src, 'snmp_trap', summary, None)
-        except Exception as e:
-            try:
-                log(f"خطأ معالجة trap من {src}: {e}")
-            except Exception:
-                pass
+
+from backend.services import passive as _passive
+
+
+def _snmp_trap_listener(*args, **kwargs):
+    _passive.configure(namespace=lambda: globals())
+    return _passive._snmp_trap_listener(*args, **kwargs)
+
 
 
 
@@ -2075,47 +2009,14 @@ def run_discovery(live=True):
 SOURCE_HEALTH = {}
 
 
-def _source_health_update(source, result, *, interval=600, matched=0,
-                          unmatched=0, aps=None):
-    """يحدّث صحة مصدر عملاء ويضبط موعد المحاولة التالية مع تراجع عند الفشل."""
-    now = time.time()
-    entry = SOURCE_HEALTH.setdefault(source, {
-        "source": source, "ok": True, "enabled": True, "last_attempt": None,
-        "last_success": None, "since": None, "error": "", "error_code": "",
-        "partial": False, "consecutive_failures": 0, "clients_seen": 0,
-        "clients_matched": 0, "clients_unmatched": 0, "next_attempt_at": 0.0,
-        "aps": []})
-    entry["last_attempt"] = now
-    entry["enabled"] = not result.get("disabled")
-    entry["partial"] = bool(result.get("partial"))
-    entry["clients_seen"] = len(result.get("clients") or [])
-    entry["clients_matched"] = matched
-    entry["clients_unmatched"] = unmatched
-    if aps is not None:
-        known = [a for a in entry.get("aps") or [] if a in DEVS]
-        entry["aps"] = sorted(set(known) | set(aps))
-    if result.get("ok"):
-        entry.update({"ok": True, "last_success": now, "since": None,
-                      "error": result.get("error") or "",
-                      "error_code": result.get("error_code") or "",
-                      "consecutive_failures": 0,
-                      "next_attempt_at": now + max(60, interval)})
-    else:
-        failures = int(entry.get("consecutive_failures") or 0) + 1
-        entry["consecutive_failures"] = failures
-        entry["ok"] = False
-        entry["error"] = str(result.get("error") or "فشل المصدر")[:300]
-        entry["error_code"] = str(result.get("error_code") or "source_error")
-        if not entry.get("since"):
-            entry["since"] = now
-        # تراجع أسّي بسقف ساعة مع jitter حتى لا نضرب مصدراً مريضاً.
-        delay = min(3600, max(60, interval) * (2 ** min(failures - 1, 4)))
-        entry["next_attempt_at"] = now + delay * random.uniform(0.85, 1.15)
-    try:
-        RUNTIME.source_health = SOURCE_HEALTH
-    except Exception:
-        pass
-    return entry
+
+from backend.services import source_health as _source_health
+
+
+def _source_health_update(*args, **kwargs):
+    _source_health.configure(namespace=lambda: globals())
+    return _source_health._source_health_update(*args, **kwargs)
+
 
 
 def source_health_snapshot():
