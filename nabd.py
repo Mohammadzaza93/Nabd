@@ -919,29 +919,14 @@ def run_config_backups(*args, **kwargs):
     return _config_backup.run_config_backups(*args, **kwargs)
 
 
-def check_license_state(now=None):
-    """إنفاذ ناعم للترخيص: إشعار عند تغيّر الحالة فقط، بلا أي منع."""
-    from license import current_license_assessment
 
-    now = time.time() if now is None else float(now)
-    assessed = current_license_assessment(len(DEVS), now=now)
-    state = assessed.get("state")
-    previous = LICENSE_STATE.get("state")
-    LICENSE_STATE["state"] = state
-    if not assessed.get("configured") or state == previous:
-        return assessed
-    warnings = assessed.get("warnings") or []
-    if warnings:
-        text = "\n".join(w.get("message", "") for w in warnings)
-        try:
-            notify(f"🔑 تنبيه ترخيص نبض\n{text}", "license")
-        except Exception:
-            pass
-        try:
-            log_event(now, "license", "-", f"license_{state}")
-        except Exception:
-            pass
-    return assessed
+from backend.services import license_check as _license_check_mod
+
+
+def check_license_state(*args, **kwargs):
+    _license_check_mod.configure(namespace=lambda: globals())
+    return _license_check_mod.check_license_state(*args, **kwargs)
+
 
 
 
@@ -1427,29 +1412,14 @@ def _auth():
 
 
 
-def _headers(resp):
-    if resp is None:
-        return resp
-    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
-    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
-    resp.headers.setdefault("Referrer-Policy", "same-origin")
-    resp.headers.setdefault("Permissions-Policy",
-                            "camera=(), microphone=(), geolocation=()")
-    resp.headers.setdefault(
-        "Content-Security-Policy",
-        "default-src 'self'; script-src 'self'; script-src-attr 'none'; "
-        "style-src 'self'; style-src-attr 'none'; "
-        "img-src 'self' data: blob:; "
-        "connect-src 'self'; font-src 'self' data:; object-src 'none'; "
-        "base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
-    if request.is_secure:
-        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
-    if request.path.startswith("/static/"):
-        # الملفات الثابتة تحمل رقم إصدار في رابطها: كاش طويل آمن
-        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-    elif request.path in ("/", "/login", "/welcome") or request.path.startswith("/api/"):
-        resp.headers["Cache-Control"] = "no-store, max-age=0"
-    return resp
+
+from backend import headers as _headers_mod
+
+
+def _headers(*args, **kwargs):
+    _headers_mod.configure(namespace=lambda: globals())
+    return _headers_mod._headers(*args, **kwargs)
+
 
 
 INFRA_TYPES = {"switch": ("switch",), "ap": ("wifi", "ap", "ubiquiti"),
@@ -1623,39 +1593,14 @@ def _register_nabd_blueprints(app, runtime=None):
     return _register_blueprints_mod._register_nabd_blueprints(app, runtime)
 
 
-def _audit_write(resp):
-    """يسجل كل عملية كتابة ناجحة على API في سجل التدقيق تلقائياً."""
-    try:
-        if (request.method in ("POST", "PUT", "DELETE")
-                and 200 <= resp.status_code < 300
-                and request.path.startswith("/api/")):
-            parts = [p for p in request.path.split("/") if p]
-            target = "/".join(parts[2:])[:200] if len(parts) > 2 else ""
-            details = ""
-            try:
-                body = resp.get_json(silent=True)
-            except Exception:
-                body = None
-            if isinstance(body, dict):
-                for key in ("device", "name", "key", "message"):
-                    if key not in body:
-                        continue
-                    val = body[key]
-                    if isinstance(val, dict):
-                        val = val.get("name") or val.get("ip") or ""
-                    details = str(val)[:300]
-                    break
-            db_exec("INSERT INTO audit_log(ts,role,ip,action,target,details) "
-                    "VALUES (?,?,?,?,?,?)",
-                    (time.time(), str(getattr(g, "role", "") or ""),
-                     request.remote_addr or "-",
-                     (request.method + " " + request.path)[:120], target, details))
-    except Exception as e:
-        try:
-            log(f"تعذر تسجيل التدقيق: {e}")
-        except Exception:
-            pass
-    return resp
+
+from backend import audit as _audit_mod
+
+
+def _audit_write(*args, **kwargs):
+    _audit_mod.configure(namespace=lambda: globals())
+    return _audit_mod._audit_write(*args, **kwargs)
+
 
 
 # مسارات /api/db/* انتقلت إلى backend/api/database.py ضمن خطة التفكيك.
@@ -1706,94 +1651,34 @@ def _passive_should_alert(text, cfg):
     return None
 
 
-def _parse_syslog_message(data):
-    msg = (data or b'').decode('utf-8', errors='replace').strip()
-    pri = None
-    sev = None
-    facility = None
-    rest = msg
-    if rest.startswith('<'):
-        end = rest.find('>')
-        if end > 1:
-            try:
-                pri = int(rest[1:end])
-                facility = pri // 8
-                sev = pri % 8
-                rest = rest[end+1:].strip()
-            except Exception:
-                pass
-    # strip timestamp/host prefix loosely
-    # RFC3164: <pri>Mmm dd hh:mm:ss host tag: msg
-    parts = rest.split(' ', 4)
-    host = None
-    body = rest
-    if len(parts) >= 5 and ':' in parts[3]:
-        # likely month day time host rest
-        host = parts[3]
-        body = ' '.join(parts[4:]).strip()
-    elif len(parts) >= 4 and ':' in parts[2]:
-        host = parts[2]
-        body = ' '.join(parts[3:]).strip()
-    return {"raw": msg[:2000], "message": body[:1000], "host": host, "priority": pri, "severity": sev, "facility": facility}
+
+from backend.services import syslog_listener as _syslog_listener
 
 
-def _handle_passive_event(source, kind, message, severity_hint=None):
-    name = _device_name_by_ip(source)
-    now = time.time()
-    etype = kind
-    msg = str(message or '').strip()[:1000]
-    PASSIVE_STATE["last_event"] = {"ts": now, "source": source, "name": name, "kind": kind, "message": msg[:300]}
-    try:
-        log_event(now, name, source or '-', etype)
-    except Exception:
-        pass
-    try:
-        log(f"[{kind}] {name} ({source}): {msg[:240]}")
-    except Exception:
-        pass
-    pm = (CFG.get('passive_monitoring') or {}) if isinstance(CFG, dict) else {}
-    kw = _passive_should_alert(msg, pm)
-    # severity from syslog: 0-3 critical-ish
-    critical = bool(kw) or (isinstance(severity_hint, int) and severity_hint <= 3)
-    if critical:
-        label = f"كلمة مفتاحية: {kw}" if kw else f"severity={severity_hint}"
-        try:
-            notify(f"📥 حدث فوري ({kind}) من {name} ({source})\n{msg[:500]}\n{label}", "passive")
-        except Exception:
-            pass
+def _parse_syslog_message(*args, **kwargs):
+    _syslog_listener.configure(namespace=lambda: globals())
+    return _syslog_listener._parse_syslog_message(*args, **kwargs)
 
 
-def _syslog_listener():
-    pm = (CFG.get('passive_monitoring') or {}) if isinstance(CFG, dict) else {}
-    cfg = (pm.get('syslog') or {})
-    host = str(cfg.get('host') or '0.0.0.0')
-    port = _as_int(cfg.get('port', 5140), 5140, 1)
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        sock.bind((host, port))
-    except Exception as e:
-        log(f"Syslog listener تعذر البدء على {host}:{port}: {e}")
-        return
-    sock.settimeout(1.0)
-    log(f"Syslog listener يعمل على UDP {host}:{port}")
-    while True:
-        try:
-            data, addr = sock.recvfrom(8192)
-        except socket.timeout:
-            continue
-        except Exception:
-            time.sleep(0.2)
-            continue
-        PASSIVE_STATE['syslog_packets'] = int(PASSIVE_STATE.get('syslog_packets') or 0) + 1
-        src = addr[0] if addr else ''
-        try:
-            parsed = _parse_syslog_message(data)
-            _handle_passive_event(src, 'syslog', parsed.get('message') or parsed.get('raw') or '', parsed.get('severity'))
-        except Exception as e:
-            try:
-                log(f"خطأ معالجة syslog من {src}: {e}")
-            except Exception:
-                pass
+
+
+from backend.services import syslog_listener as _syslog_listener
+
+
+def _handle_passive_event(*args, **kwargs):
+    _syslog_listener.configure(namespace=lambda: globals())
+    return _syslog_listener._handle_passive_event(*args, **kwargs)
+
+
+
+
+from backend.services import syslog_listener as _syslog_listener
+
+
+def _syslog_listener(*args, **kwargs):
+    _syslog_listener.configure(namespace=lambda: globals())
+    return _syslog_listener._syslog_listener(*args, **kwargs)
+
 
 
 

@@ -218,10 +218,11 @@ def test_no_inline_scripts_styles_or_handlers_for_strict_csp():
         assert "onclick=" not in source and "onsubmit=" not in source, path
         for match in re.finditer(r"<script([^>]*)>", source):
             assert "src=" in match.group(1), (path, match.group(0))
-    nabd_source = (ROOT / "nabd.py").read_text(encoding="utf-8")
-    assert "script-src 'self';" in nabd_source
-    assert "unsafe-inline" not in nabd_source
-    assert "style-src-attr 'none'" in nabd_source
+    # ترويسات الأمان انتقلت إلى backend/headers.py عند تقسيم nabd.py
+    headers_source = (ROOT / "backend/headers.py").read_text(encoding="utf-8")
+    assert "script-src 'self';" in headers_source
+    assert "unsafe-inline" not in headers_source
+    assert "style-src-attr 'none'" in headers_source
     for path in ("web/pages.py", "web/pwa.py", "static/app.js"):
         assert 'style="' not in (ROOT / path).read_text(
             encoding="utf-8"), path
