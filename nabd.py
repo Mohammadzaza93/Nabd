@@ -42,8 +42,8 @@ try:
     from snmp import SNMPClient, SNMPError, SNMPTimeout, to_int
     from db import Database
     from backend.api.status import collector_payload  # noqa: F401 -- فضاء أسماء init/register
-    from web.pages import PAGE
-    from backend.app import create_app
+    from web.pages import PAGE  # noqa: F401 -- عبر backend.init_app
+    from backend.app import create_app  # noqa: F401 -- عبر backend.init_app
     from backend.config_render import render_config
     from backend.config import (
         NOTIF_KEYS,  # noqa: F401 (يُقرأ عبر backend.cli)
@@ -55,7 +55,7 @@ try:
     )
     from backend.core.alerts import FailureTracker
     from backend.core.diagnosis import diagnose, root_cause
-    from backend.core.problems import build_problems
+    from backend.core.problems import build_problems  # noqa: F401 -- عبر problems_snapshot
     from backend.core import auth, passwords  # noqa: F401 -- auth عبر backend.auth_gate
     from backend.runtime import AppRuntime
     from backend.services.notifications import NotificationService
@@ -74,8 +74,8 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     from snmp import SNMPClient, SNMPError, SNMPTimeout, to_int
     from db import Database
     from backend.api.status import collector_payload  # noqa: F401 -- فضاء أسماء init/register
-    from web.pages import PAGE
-    from backend.app import create_app
+    from web.pages import PAGE  # noqa: F401 -- عبر backend.init_app
+    from backend.app import create_app  # noqa: F401 -- عبر backend.init_app
     from backend.config_render import render_config
     from backend.config import (
         NOTIF_KEYS,  # noqa: F401 (يُقرأ عبر backend.cli)
@@ -87,7 +87,7 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     )
     from backend.core.alerts import FailureTracker
     from backend.core.diagnosis import diagnose, root_cause
-    from backend.core.problems import build_problems
+    from backend.core.problems import build_problems  # noqa: F401 -- عبر problems_snapshot
     from backend.core import auth, passwords  # noqa: F401 -- auth عبر backend.auth_gate
     from backend.runtime import AppRuntime
     from backend.services.notifications import NotificationService
@@ -680,43 +680,14 @@ def delete_device(name):
     return DEVICE_STORE.delete(name)
 
 
-def ping(ip, timeout=None, samples=None, interval=None):
-    """Enhanced ping with jitter and packet loss measurement.
-    Returns: (up, rtt_ms, packet_loss, min_rtt, max_rtt, avg_rtt, jitter_ms)
-    """
-    timeout = PING_TIMEOUT if timeout is None else timeout
-    samples = PING_SAMPLES if samples is None else samples
-    interval = PING_INTERVAL if interval is None else interval
-    samples_list = []
-    for _i in range(samples):
-        t0 = time.time()
-        try:
-            with socket.create_connection((ip, 80), timeout=timeout):
-                rtt = (time.time() - t0) * 1000
-                samples_list.append({"rtt": rtt, "lost": False})
-        except (socket.timeout, ConnectionRefusedError, OSError):
-            samples_list.append({"rtt": None, "lost": True})
-        elapsed = time.time() - t0
-        remaining = max(0, interval - elapsed)
-        time.sleep(remaining)
-    
-    up = sum(1 for s in samples_list if not s["lost"]) > 0
-    if not up:
-        return False, 0, 100, 0, 0, 0, 0
-    
-    rtts = [s["rtt"] for s in samples_list if s["rtt"] is not None]
-    packet_loss = (sum(1 for s in samples_list if s["lost"]) / len(samples_list)) * 100
-    min_rtt = min(rtts) if rtts else 0
-    max_rtt = max(rtts) if rtts else 0
-    avg_rtt = sum(rtts) / len(rtts) if rtts else 0
-    # Jitter = average absolute difference between consecutive RTTs
-    if len(rtts) > 1:
-        jitter = sum(abs(rtts[i] - rtts[i-1]) for i in range(1, len(rtts))) / (len(rtts) - 1)
-    else:
-        jitter = 0
-    
-    return True, round(avg_rtt, 1), round(packet_loss, 1), \
-           round(min_rtt, 1), round(max_rtt, 1), round(avg_rtt, 1), round(jitter, 1)
+
+from backend.services import ping_probe as _ping_probe
+
+
+def ping(*args, **kwargs):
+    _ping_probe.configure(namespace=lambda: globals())
+    return _ping_probe.ping(*args, **kwargs)
+
 
 
 def check_http(ip, port=80, timeout=None):
@@ -1549,44 +1520,14 @@ def _states_snapshot():
 
 
 
-def _problems_snapshot():
-    """لقطة مركز حل المشاكل: تنبيهات + تشخيصات مفتوحة + إنترنت + SNMP + إشارة ضعيفة."""
-    diagnoses = {}
-    try:
-        for name, cause, details in db_exec(
-                "SELECT name,cause,details FROM incidents "
-                "WHERE kind='device' AND ended IS NULL"):
-            try:
-                found = json.loads(details or "{}")
-            except ValueError:
-                found = {}
-            if isinstance(found, dict):
-                found.setdefault("cause", cause or "")
-                diagnoses[name] = found
-    except Exception as e:
-        log(f"تعذر جلب تشخيصات مركز حل المشاكل: {e}")
-    weak = []
-    try:
-        for ap, mac, ip, label, since, missed, details in db_exec(
-                "SELECT ap,mac,ip,name,since,missed,details FROM wifi_clients"):
-            if missed is not None and missed >= LEFT_AFTER:
-                continue
-            try:
-                info = json.loads(details or "{}")
-            except ValueError:
-                info = {}
-            signal = info.get("signal") if isinstance(info, dict) else None
-            if isinstance(signal, (int, float)) and signal < -75:
-                weak.append({"ap": ap, "mac": mac, "ip": ip or "",
-                             "name": label or mac, "signal": signal,
-                             "since": since})
-    except Exception as e:
-        log(f"تعذر جلب عملاء الإشارة الضعيفة: {e}")
-    return build_problems(
-        active_alerts(), _devices_snapshot(), diagnoses=diagnoses,
-        net=dict(NET), snmp_states=_states_snapshot(), weak_clients=weak,
-        source_health=source_health_snapshot(),
-        last_check=LAST_CYCLE.get("at") or None)
+
+from backend.services import problems_snapshot as _problems_snapshot
+
+
+def _problems_snapshot(*args, **kwargs):
+    _problems_snapshot.configure(namespace=lambda: globals())
+    return _problems_snapshot._problems_snapshot(*args, **kwargs)
+
 
 
 
@@ -1732,43 +1673,14 @@ def _static_ver(name):
         return str(VERSION)
 
 
-def _init_app():
-    """ينشئ تطبيق Flask ويسجّل Blueprints والخطافات مرة واحدة فقط."""
-    global app, PAGE, _APP_READY
-    if _APP_READY:
-        return app
-    app = create_app(runtime=RUNTIME, app_name=__name__)
-    app.before_request(_auth)
-    app.after_request(_headers)
-    _register_nabd_blueprints(app, runtime=RUNTIME)
-    app.after_request(_audit_write)
-    # يثبّت رقم الإصدار في روابط CSS/JS: كل تعديل يغيّر الرابط فيتجاوز الكاش
-    def _stamp(html):
-        for name in ("app.css", "app.js", "features.js", "i18n.js", "boot.js", "login.js",
-                     "login.css", "marketing.css", "plans.css",
-                     "vendor/bootstrap.rtl.min.css",
-                     "vendor/bootstrap.bundle.min.js",
-                     "qrcode.min.js"):
-            html = html.replace(name.split("/")[-1] + "?v=__V__",
-                                name.split("/")[-1] + "?v=" + _static_ver(name))
-        return html
 
-    PAGE = _stamp(PAGE)
-    try:
-        import web.pages as _wp
-        _wp.PAGE = PAGE
-        _wp.LOGIN_PAGE = _stamp(_wp.LOGIN_PAGE)
-        _wp.MARKETING_PAGE = _stamp(_wp.MARKETING_PAGE)
-        try:
-            import backend.api.auth as _auth_mod
-            _auth_mod.LOGIN_PAGE = _wp.LOGIN_PAGE
-            _auth_mod.MARKETING_PAGE = _wp.MARKETING_PAGE
-        except Exception:
-            pass
-    except Exception:
-        pass
-    _APP_READY = True
-    return app
+from backend import init_app as _init_app_mod
+
+
+def _init_app(*args, **kwargs):
+    _init_app_mod.configure(namespace=lambda: globals())
+    return _init_app_mod._init_app(*args, **kwargs)
+
 
 
 PASSIVE_STATE = {"syslog_packets": 0, "trap_packets": 0, "last_event": None, "started": False}
