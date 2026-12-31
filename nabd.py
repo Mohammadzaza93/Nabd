@@ -31,7 +31,7 @@ import time
 import uuid  # noqa: F401 -- عبر backend.services.incidents
 import base64
 from collections import deque  # noqa: F401 -- عبر backend.auth_helpers
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor  # noqa: F401 -- عبر probes_misc
 from datetime import datetime
 from urllib.parse import urlparse  # noqa: F401 -- عبر backend.auth_helpers
 
@@ -326,37 +326,24 @@ def db_execmany(sql, rows):
     return DBM.executemany(sql, rows)
 
 
-def prune_events():
-    days = RUNTIME.get_events_keep_days() if RUNTIME is not None else EVENTS_KEEP_DAYS
-    cutoff = time.time() - days * 86400
-    try:
-        db_exec("DELETE FROM events WHERE ts < ?", (cutoff,))
-        db_exec("DELETE FROM incidents WHERE ended IS NOT NULL AND ended < ?", (cutoff,))
-        db_exec("DELETE FROM wifi_clients WHERE last_seen < ?", (cutoff,))
-        db_exec("DELETE FROM audit_log WHERE ts < ?", (cutoff,))
-        db_exec("DELETE FROM notification_outbox WHERE status IN ('sent','dead','dropped') AND updated_at < ?", (cutoff,))
-        # ننسى غير المعروف الذي لم يعد له أثر، ونُبقي ما سمّاه المستخدم
-        db_exec("DELETE FROM known_macs WHERE known=0 AND first_seen < ? "
-                "AND mac NOT IN (SELECT mac FROM wifi_clients)", (cutoff,))
-    except Exception as e:
-        log(f"تعذر تنظيف الأحداث القديمة: {e}")
+
+from backend.services import prune as _prune
 
 
-def prune_samples():
-    """يضغط القديم إلى متوسطات ساعية ثم ينظف السجلات المساندة."""
-    days = RUNTIME.get_metrics_keep_days() if RUNTIME is not None else METRICS_KEEP_DAYS
-    cutoff = time.time() - days * 86400
-    try:
-        if METRICS_ROLLUP_ON and RETENTION is not None:
-            RETENTION.compact(DBM)
-        else:
-            db_exec("DELETE FROM samples WHERE ts < ?", (cutoff,))
-            db_exec("DELETE FROM sensor_samples WHERE ts < ?", (cutoff,))
-        db_exec("DELETE FROM alert_acks WHERE at < ?", (cutoff,))
-        db_exec("DELETE FROM maintenance WHERE until < ?", (time.time() - 86400,))
-        db_exec("DELETE FROM maintenance_log WHERE ended < ?", (cutoff,))
-    except Exception as e:
-        log(f"تعذر تنظيف سجل القياسات: {e}")
+def prune_events(*args, **kwargs):
+    _prune.configure(namespace=lambda: globals())
+    return _prune.prune_events(*args, **kwargs)
+
+
+
+
+from backend.services import prune as _prune
+
+
+def prune_samples(*args, **kwargs):
+    _prune.configure(namespace=lambda: globals())
+    return _prune.prune_samples(*args, **kwargs)
+
 
 
 def init_db():
@@ -618,24 +605,14 @@ def ping(*args, **kwargs):
 
 
 
-def check_http(ip, port=80, timeout=None):
-    """Check HTTP/HTTPS endpoint availability and basic responsiveness."""
-    timeout = PING_TIMEOUT if timeout is None else timeout
-    import ssl
-    started = time.time()
-    try:
-        context = ssl.create_default_context()
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-        sock = socket.create_connection((ip, port), timeout=timeout)
-        with sock:
-            with context.wrap_socket(sock, server_hostname=ip) as ssock:
-                ssock.settimeout(timeout)
-                ssock.send(b"GET / HTTP/1.0\r\nHost: {}\r\n\r\n".format(ip).encode())
-                ssock.recv(4096)
-        return True, round((time.time() - started) * 1000, 1), "OK"
-    except Exception as e:
-        return False, 0, str(e)[:100]
+
+from backend.services import probes_misc as _probes_misc
+
+
+def check_http(*args, **kwargs):
+    _probes_misc.configure(namespace=lambda: globals())
+    return _probes_misc.check_http(*args, **kwargs)
+
 
 
 def check_tcp(ip, port, timeout=None):
@@ -670,20 +647,14 @@ def chain_has_down(device):
     return False
 
 
-def affected_by(name):
-    count = 0
-    for d in DEVS.values():
-        if d["name"] == name or d["raw"] != "down":
-            continue
-        seen = set()
-        parent = d["parent"]
-        while parent and parent in DEVS and parent not in seen:
-            if parent == name:
-                count += 1
-                break
-            seen.add(parent)
-            parent = DEVS[parent]["parent"]
-    return count
+
+from backend.services import probes_misc as _probes_misc
+
+
+def affected_by(*args, **kwargs):
+    _probes_misc.configure(namespace=lambda: globals())
+    return _probes_misc.affected_by(*args, **kwargs)
+
 
 
 # ------------------------------------------------------------- الانقطاعات
@@ -721,21 +692,14 @@ def close_incidents(*args, **kwargs):
 
 
 
-def tcp_alive(ip, timeout=0.8):
-    """أول منفذ TCP يرد (قبولاً أو رفضاً) يعني أن الجهاز حي رغم فشل ping."""
-    def attempt(port):
-        try:
-            with socket.create_connection((ip, port), timeout=timeout):
-                return port
-        except ConnectionRefusedError:
-            return port
-        except OSError:
-            return None
-    with ThreadPoolExecutor(max_workers=len(TCP_PROBE_PORTS)) as ex:
-        for port in ex.map(attempt, TCP_PROBE_PORTS):
-            if port is not None:
-                return port
-    return None
+
+from backend.services import probes_misc as _probes_misc
+
+
+def tcp_alive(*args, **kwargs):
+    _probes_misc.configure(namespace=lambda: globals())
+    return _probes_misc.tcp_alive(*args, **kwargs)
+
 
 
 def diagnose_down(items):
@@ -1791,57 +1755,34 @@ def cmd_db_health():
     return _run_cli("cmd_db_health")
 
 
-def _serve_web_once():
-    """تشغيل خادم الويب دون معرفة بقية الخدمات."""
-    if TLS_CERT and TLS_KEY:
-        # waitress لا يدعم TLS، فنستعمل خادم werkzeug متعدد المسارات عند تفعيل HTTPS
-        from werkzeug.serving import run_simple
-        run_simple(DASH_HOST, DASH_PORT, app, threaded=True, use_reloader=False,
-                   ssl_context=(TLS_CERT, TLS_KEY))
-        return
-    try:
-        from waitress import serve
-    except ImportError:
-        app.run(host=DASH_HOST, port=DASH_PORT, threaded=True, use_reloader=False)
-    else:
-        serve(app, host=DASH_HOST, port=DASH_PORT, threads=32, connection_limit=200, channel_timeout=120)
+
+from backend.services import web_serve as _web_serve
 
 
-def web_supervisor():
-    """يعيد تشغيل اللوحة عند خطأ غير متوقع دون إيقاف Collector والتنبيهات."""
-    restarts = 0
-    while True:
-        try:
-            _serve_web_once()
-            return
-        except OSError as e:  # منفذ مشغول أو عنوان غير صالح — لا داعي لإعادة المحاولة
-            log(f"تعذر تشغيل اللوحة على المنفذ {DASH_PORT}: {e}")
-            return
-        except Exception as e:
-            restarts += 1
-            log(f"خطأ غير متوقع في اللوحة ({restarts}): {e} — إعادة التشغيل")
-            if restarts >= 10:
-                log("تجاوزت عدد محاولات إعادة تشغيل اللوحة؛ أوقف الخدمة ريثما يُراجع السجل.")
-                return
-            time.sleep(2)
+def _serve_web_once(*args, **kwargs):
+    _web_serve.configure(namespace=lambda: globals())
+    return _web_serve._serve_web_once(*args, **kwargs)
 
 
-def _security_warnings():
-    """تحذيرات إعدادات غير آمنة — تُطبع عند بدء التشغيل فقط."""
-    try:
-        pg = DBM.pg or {}
-        host = str(pg.get("host") or "").strip()
-        sslmode = str(pg.get("sslmode") or "").strip().lower()
-        external = host and host not in ("127.0.0.1", "localhost", "::1", "db")
-        if DBM.driver == "postgres" and external and sslmode in ("", "disable"):
-            log("تحذير أمني: PostgreSQL على خادم خارجي بلا تشفير (sslmode=disable). "
-                "استخدم require أو verify-full في الإنتاج.")
-        community = str((SNMP or {}).get("community") or "").strip()
-        if community == "public":
-            log("تحذير أمني: SNMP community = public. استخدم مجتمعاً خاصاً للقراءة فقط "
-                "أو SNMPv3 إن كان جهازك يدعمه.")
-    except Exception as e:
-        log(f"تعذر فحص تحذيرات الأمان: {e}")
+
+
+from backend.services import web_serve as _web_serve
+
+
+def web_supervisor(*args, **kwargs):
+    _web_serve.configure(namespace=lambda: globals())
+    return _web_serve.web_supervisor(*args, **kwargs)
+
+
+
+
+from backend.services import web_serve as _web_serve
+
+
+def _security_warnings(*args, **kwargs):
+    _web_serve.configure(namespace=lambda: globals())
+    return _web_serve._security_warnings(*args, **kwargs)
+
 
 
 
