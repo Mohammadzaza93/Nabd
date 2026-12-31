@@ -14,11 +14,11 @@ ping دوري + تبعيات الأجهزة + إشعارات تيليجرام + 
 تقرير قاعدة البيانات: python nabd.py --db-health
 """
 import copy
-import csv
+import csv  # noqa: F401 -- عبر backend.services.discovery_run
 import hashlib
 import hmac
 import ipaddress
-import json
+import json  # noqa: F401 -- عبر backend.services.incidents
 import os
 import random  # noqa: F401 -- يُقرأ عبر backend.services.source_health
 import platform
@@ -28,7 +28,7 @@ import socket
 import sys
 import threading
 import time
-import uuid
+import uuid  # noqa: F401 -- عبر backend.services.incidents
 import base64
 from collections import deque  # noqa: F401 -- عبر backend.auth_helpers
 from concurrent.futures import ThreadPoolExecutor
@@ -44,7 +44,7 @@ try:
     from backend.api.status import collector_payload  # noqa: F401 -- فضاء أسماء init/register
     from web.pages import PAGE  # noqa: F401 -- عبر backend.init_app
     from backend.app import create_app  # noqa: F401 -- عبر backend.init_app
-    from backend.config_render import render_config
+    from backend.config_render import render_config  # noqa: F401 -- عبر backend.config_save
     from backend.config import (
         NOTIF_KEYS,  # noqa: F401 (يُقرأ عبر backend.cli)
         _as_float,  # noqa: F401 -- يُقرأ عبر backend.loops
@@ -76,7 +76,7 @@ except ImportError:  # تشغيل nabd.py من مجلد آخر
     from backend.api.status import collector_payload  # noqa: F401 -- فضاء أسماء init/register
     from web.pages import PAGE  # noqa: F401 -- عبر backend.init_app
     from backend.app import create_app  # noqa: F401 -- عبر backend.init_app
-    from backend.config_render import render_config
+    from backend.config_render import render_config  # noqa: F401 -- عبر backend.config_save
     from backend.config import (
         NOTIF_KEYS,  # noqa: F401 (يُقرأ عبر backend.cli)
         _as_float,  # noqa: F401 -- يُقرأ عبر backend.loops
@@ -196,29 +196,14 @@ def notif_on(kind):
     return bool(NOTIF.get(kind, True))
 
 
-def _sync_runtime_scalars():
-    """Mirror rebound scalar globals into RUNTIME (single source sync point)."""
-    if RUNTIME is None:
-        return
-    RUNTIME.sync_scalars(
-        interval=INTERVAL, thresh=THRESH, workers=WORKERS,
-        probe_timeout=PROBE_TIMEOUT, tg_on=TG_ON, token=TOKEN,
-        chats=list(CHATS), snmp_on=SNMP_ON,
-        dash_host=DASH_HOST, dash_port=DASH_PORT,
-        basic_auth_enabled=BASIC_AUTH_ENABLED,
-        events_keep_days=EVENTS_KEEP_DAYS, hb_hour=HB_HOUR,
-        metrics_on=METRICS_ON, metrics_step=METRICS_STEP,
-        metrics_keep_days=METRICS_KEEP_DAYS,
-        live_seconds=LIVE_SECONDS,
-        ping_samples=PING_SAMPLES, ping_interval=PING_INTERVAL,
-        ping_timeout=PING_TIMEOUT,
-        metrics_rollup_on=METRICS_ROLLUP_ON,
-        metrics_rollup_keep_days=METRICS_ROLLUP_KEEP_DAYS,
-        disc_on=DISC_ON, auth_max_fails=AUTH_MAX_FAILS,
-        auth_block_seconds=AUTH_BLOCK_SECONDS,
-        dash_pw=DASH_PW, viewer_pw=VIEWER_PW, operator_pw=OPERATOR_PW,
-        mfa_secret=MFA_SECRET, tls_cert=TLS_CERT, tls_key=TLS_KEY,
-    )
+
+from backend import config_save as _config_save
+
+
+def _sync_runtime_scalars(*args, **kwargs):
+    _config_save.configure(namespace=lambda: globals())
+    return _config_save._sync_runtime_scalars(*args, **kwargs)
+
 
 
 
@@ -237,29 +222,14 @@ def config_for_save():
         return _normalize_config(CFG)
 
 
-def save_config_file(cfg):
-    # التحقق قبل أي كتابة حتى لا يُحفظ إعداد يمنع الإقلاع التالي أو يعرّض اللوحة.
-    normalized = _normalize_config(cfg)
-    dash = normalized.get("dashboard") or {}
-    effective_password = (os.environ.get("NABD_DASH_PASSWORD_HASH", "")
-                          or os.environ.get("NABD_DASH_PASSWORD", "")
-                          or str(dash.get("password") or ""))
-    _validate_dashboard_binding(dash.get("host") or "127.0.0.1", effective_password)
-    _backup(CONFIG_PATH)
-    tmp = CONFIG_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(render_config(_normalize_config(cfg)))
-    if os.name != "nt":
-        try:
-            os.chmod(tmp, 0o600)
-        except Exception:
-            pass
-    os.replace(tmp, CONFIG_PATH)
-    if os.name != "nt":
-        try:
-            os.chmod(CONFIG_PATH, 0o600)
-        except Exception:
-            pass
+
+from backend import config_save as _config_save
+
+
+def save_config_file(*args, **kwargs):
+    _config_save.configure(namespace=lambda: globals())
+    return _config_save.save_config_file(*args, **kwargs)
+
 
 
 _PASSWORD_FIELDS = {"admin": "password", "viewer": "viewer_password",
@@ -571,28 +541,14 @@ def recompute_maintenance(*args, **kwargs):
     return _maintenance.recompute_maintenance(*args, **kwargs)
 
 
-def ack_alert(key, ack=True, status="acknowledged", note="", name=""):
-    key = str(key or "").strip()
-    if not key:
-        return False
-    if not ack:
-        db_exec("DELETE FROM alert_acks WHERE key=?", (key,))
-        return True
-    status = str(status or "acknowledged").strip().lower()
-    if status not in ACK_STATUSES:
-        status = "acknowledged"
-    note = str(note or "").strip()[:500]
-    name = str(name or "").strip()[:200]
-    now = time.time()
-    try:
-        DBM.upsert("alert_acks",
-                   {"key": key, "name": name, "status": status, "note": note,
-                    "at": now, "updated_at": now},
-                   conflict="key")
-    except Exception:
-        # توافق مع قواعد بيانات قديمة جداً
-        DBM.upsert("alert_acks", {"key": key, "name": name, "at": now}, conflict="key")
-    return True
+
+from backend.services import incidents as _incidents
+
+
+def ack_alert(*args, **kwargs):
+    _incidents.configure(namespace=lambda: globals())
+    return _incidents.ack_alert(*args, **kwargs)
+
 
 
 # ---------------------------------------------------------------- الأجهزة
@@ -735,52 +691,34 @@ INCIDENT_LOCK = threading.RLock()
 TCP_PROBE_PORTS = (80, 443, 22, 23, 8291, 53, 554, 8080, 445, 3389)
 
 
-def open_incident(name, ip, kind, started, cause, details, item=""):
-    """يفتح انقطاعاً جديداً، أو يعيد معرّف المفتوح لنفس الجهاز/المنفذ."""
-    with INCIDENT_LOCK:
-        try:
-            rows = db_exec("SELECT uid FROM incidents WHERE name=? AND kind=? AND item=? "
-                           "AND ended IS NULL", (name, kind, item))
-            if rows:
-                return rows[0][0]
-            uid = uuid.uuid4().hex
-            db_exec("INSERT INTO incidents(uid,name,ip,kind,item,started,ended,cause,details) "
-                    "VALUES (?,?,?,?,?,?,?,?,?)",
-                    (uid, name, ip, kind, item, started, None, cause,
-                     json.dumps(details, ensure_ascii=False)))
-            return uid
-        except Exception as e:
-            log(f"تعذر تسجيل انقطاع {name}: {e}")
-            return None
+
+from backend.services import incidents as _incidents
 
 
-def update_incident(uid, cause=None, **extra):
-    with INCIDENT_LOCK:
-        try:
-            rows = db_exec("SELECT cause,details FROM incidents WHERE uid=?", (uid,))
-            if not rows:
-                return
-            details = json.loads(rows[0][1] or "{}")
-            details.update(extra)
-            db_exec("UPDATE incidents SET cause=?, details=? WHERE uid=?",
-                    (cause or rows[0][0], json.dumps(details, ensure_ascii=False), uid))
-        except Exception as e:
-            log(f"تعذر تحديث الانقطاع: {e}")
+def open_incident(*args, **kwargs):
+    _incidents.configure(namespace=lambda: globals())
+    return _incidents.open_incident(*args, **kwargs)
 
 
-def close_incidents(name, ended, kind=None, item=None):
-    sql, args = "UPDATE incidents SET ended=? WHERE name=? AND ended IS NULL", [ended, name]
-    if kind:
-        sql += " AND kind=?"
-        args.append(kind)
-    if item is not None:
-        sql += " AND item=?"
-        args.append(item)
-    with INCIDENT_LOCK:
-        try:
-            db_exec(sql, tuple(args))
-        except Exception as e:
-            log(f"تعذر إغلاق انقطاع {name}: {e}")
+
+
+from backend.services import incidents as _incidents
+
+
+def update_incident(*args, **kwargs):
+    _incidents.configure(namespace=lambda: globals())
+    return _incidents.update_incident(*args, **kwargs)
+
+
+
+
+from backend.services import incidents as _incidents
+
+
+def close_incidents(*args, **kwargs):
+    _incidents.configure(namespace=lambda: globals())
+    return _incidents.close_incidents(*args, **kwargs)
+
 
 
 def tcp_alive(ip, timeout=0.8):
@@ -1654,69 +1592,34 @@ def tcp_open(ip, port, timeout=0.8):
         return False
 
 
-def classify(ip):
-    try:
-        community = str(SNMP.get("community") or "public")
-        client = SNMPClient(ip, community, port=_as_int(SNMP.get("port", 161), 161, 1),
-                            timeout=0.9, retries=0,
-                            require_v3=bool(SNMP.get("require_v3", False)))
-        vals = client.get([SYS_OIDS["descr"], SYS_OIDS["objectid"]])
-        client.close()
-        vendor = _detect_vendor(vals.get(SYS_OIDS["descr"]), vals.get(SYS_OIDS["objectid"]))
-        if vendor == "mikrotik":
-            return "mikrotik"
-        if vendor == "ubiquiti":
-            return "wifi"
-    except (SNMPError, OSError, ValueError):
-        pass
-    if tcp_open(ip, 8291) or tcp_open(ip, 8728):
-        return "mikrotik"
-    if tcp_open(ip, 8000):
-        return "hikvision"
-    return "device"
+
+from backend.services import discovery_run as _discovery_run
 
 
-def append_csv(rows):
-    with CSV_LOCK:
-        existed = os.path.exists(DEVICES_PATH)
-        size = os.path.getsize(DEVICES_PATH) if existed else 0
-        with open(DEVICES_PATH, "a", encoding="utf-8-sig", newline="") as f:
-            if size == 0:
-                f.write("name,ip,kind,parent,group,snmp,snmp_community,profile\n")
-            else:
-                with open(DEVICES_PATH, "rb") as fb:
-                    fb.seek(-1, os.SEEK_END)
-                    if fb.read(1) not in (b"\n", b"\r"):
-                        f.write("\n")
-            w = csv.writer(f, lineterminator="\n")
-            for c in rows:
-                w.writerow([c["name"], c["ip"], c["kind"], c["parent"], c["group"],
-                            c.get("snmp", ""), c.get("snmp_community", ""),
-                            c.get("profile", "auto")])
+def classify(*args, **kwargs):
+    _discovery_run.configure(namespace=lambda: globals())
+    return _discovery_run.classify(*args, **kwargs)
 
 
-def run_discovery(live=True):
-    try:
-        import discover
-    except ImportError as e:
-        log(f"الاكتشاف غير متاح (ثبّت librouteros): {e}")
-        return []
-    with LOCK:
-        known = [{"name": d["name"], "ip": d["ip"], "kind": d["kind"]} for d in DEVS.values()]
-    data = discover.fetch(DISC)
-    new = discover.candidates(data, known, DISC)[: _as_int(DISC.get("max_new_per_run", 400), 400, 1)]
-    if not new:
-        return []
-    with ThreadPoolExecutor(max_workers=min(32, len(new))) as ex:
-        kinds = list(ex.map(lambda c: classify(c["ip"]) if c["kind"] == "device" else c["kind"], new))
-    for c, k in zip(new, kinds, strict=False):
-        c["kind"] = k
-    append_csv(new)
-    if live:
-        with LOCK:
-            for c in new:
-                DEVS[c["name"]] = make_dev(c)
-    return new
+
+
+from backend.services import discovery_run as _discovery_run
+
+
+def append_csv(*args, **kwargs):
+    _discovery_run.configure(namespace=lambda: globals())
+    return _discovery_run.append_csv(*args, **kwargs)
+
+
+
+
+from backend.services import discovery_run as _discovery_run
+
+
+def run_discovery(*args, **kwargs):
+    _discovery_run.configure(namespace=lambda: globals())
+    return _discovery_run.run_discovery(*args, **kwargs)
+
 
 
 SOURCE_HEALTH = {}
