@@ -53,7 +53,7 @@ def check_update(current_version, repo=None, session=None, now=None):
         "url": url,
         "error": error,
     }
-    if not error:
+    if not error and latest:  # لا نخزّن نتيجة فارغة (حدّ معدل مؤقت مثلاً)
         _CACHE.update(at=now, data=result)
     return result
 
