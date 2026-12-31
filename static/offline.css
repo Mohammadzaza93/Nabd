@@ -17,3 +17,54 @@ button{margin-top:14px;min-height:44px;padding:10px 20px;border:0;border-radius:
 .nabd-lang-floating{position:fixed;inset-inline-end:16px;bottom:16px;z-index:2000;
   min-height:42px;padding:9px 16px;border-radius:999px;border:1px solid rgba(127,150,180,.45);
   background:#162235;color:#edf3fb;cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.3);font:inherit}
+
+/* Utility classes replacing former style= attributes (strict CSP) */
+.s-04c34c1b{gap:6px;margin-top:8px;flex-wrap:wrap}
+.s-09499613{font-size:15px;margin:18px 0 6px}
+.s-11696618{margin:0}
+.s-132d318f{max-width:170px}
+.s-1444c6ea{font-size:16px}
+.s-1eb88e7c{--c:var(--bad)}
+.s-2214ab91{color:var(--mut);font-size:12.5px}
+.s-2f7ab6d1{flex:1;min-width:180px}
+.s-31846c40{display:inline-block;padding:4px 10px;border-radius:999px;background:{color}22;color:{color};font-weight:700}
+.s-340bde38{gap:6px;flex-wrap:wrap;margin-top:8px}
+.s-34136d3c{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.s-38fdbfa9{gap:8px;flex-wrap:wrap;margin:8px 0}
+.s-3f344cdb{--c:var(--off)}
+.s-441310e8{--c:var(--ok)}
+.s-4e420aff{margin-bottom:6px}
+.s-532b4039{max-width:180px}
+.s-55585d51{max-width:260px}
+.s-56f43562{margin-top:12px}
+.s-59a5a8dd{justify-content:flex-start}
+.s-6b99de8b{display:none}
+.s-74509455{margin-top:10px;color:var(--mut);font-size:12.5px}
+.s-76169358{color:var(--tx);font-size:13.5px}
+.s-8573bae3{width:80px}
+.s-8a77e5a3{margin-top:8px}
+.s-8c5865f3{margin-inline-start:auto}
+.s-8ebc4372{padding:14px}
+.s-91ce442e{height:52px;max-width:180px;object-fit:contain}
+.s-96d03541{margin:14px 0 6px}
+.s-97445a8d{flex:1}
+.s-9db1d1b4{margin:8px 0 10px;gap:6px;flex-wrap:wrap}
+.s-a1757b4e{white-space:pre-wrap;font-size:12px}
+.s-ad7f18b1{margin:0 0 6px}
+.s-aff79b9e{background:var(--accent);box-shadow:0 0 0 4px rgba(74,141,247,.12)}
+.s-b4f7e365{--c:var(--info)}
+.s-b88d1817{display:flex;align-items:center;gap:6px}
+.s-bec7b1d5{min-width:260px}
+.s-ca6f5db4{gap:6px;flex-wrap:wrap}
+.s-ca97ee00{width:100%;font-family:ui-monospace,monospace;font-size:12px}
+.s-d2c171b1{margin-top:10px}
+.s-d462248a{margin-top:0}
+.s-d6f2af6e{margin-top:14px}
+.s-d9f3b0c9{margin-bottom:9px}
+.s-ecd6309e{border:0;border-top:1px solid var(--line);margin:12px 0}
+.s-ed9fe1ea{overflow:auto;margin-top:8px}
+.s-f058322d{gap:8px;flex-wrap:wrap;margin-top:8px}
+.s-f31960ac{--c:var(--warn)}
+.s-f3d7ce77{gap:10px}
+.s-f48f64eb{display:flex;align-items:center;gap:6px;margin-inline-start:auto}
+.s-fe7b4979{margin-top:6px}

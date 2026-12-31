@@ -553,7 +553,7 @@ function renderTable(j){
     const tr = document.createElement("tr");
     const tdEmpty = document.createElement("td");
     tdEmpty.colSpan = 10;
-    tdEmpty.innerHTML = '<div class="empty-state"><div>لا توجد أجهزة مطابقة للفلاتر الحالية.</div><div class="hint" style="margin-top:6px">جرّب مسح الفلاتر أو تغيير كلمة البحث.</div></div>';
+    tdEmpty.innerHTML = '<div class="empty-state"><div>لا توجد أجهزة مطابقة للفلاتر الحالية.</div><div class="hint s-mt6">جرّب مسح الفلاتر أو تغيير كلمة البحث.</div></div>';
     tr.appendChild(tdEmpty);
     frag.appendChild(tr);
   }
@@ -2371,8 +2371,8 @@ function drawTrafficChart(history){
   svg.append(l0, l1);
   box.appendChild(svg);
   const legend = mk("div", "legend");
-  const inL = mk("span"); inL.innerHTML = '<i style="background:var(--ok)"></i>دخول';
-  const outL = mk("span"); outL.innerHTML = '<i style="background:var(--info)"></i>خروج';
+  const inL = mk("span"); inL.innerHTML = '<i class="dot-ok"></i>دخول';
+  const outL = mk("span"); outL.innerHTML = '<i class="dot-info"></i>خروج';
   legend.append(inL, outL);
   box.appendChild(legend);
   return box;

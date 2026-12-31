@@ -220,7 +220,11 @@ def test_no_inline_scripts_styles_or_handlers_for_strict_csp():
             assert "src=" in match.group(1), (path, match.group(0))
     nabd_source = (ROOT / "nabd.py").read_text(encoding="utf-8")
     assert "script-src 'self';" in nabd_source
-    assert "script-src 'self' 'unsafe-inline'" not in nabd_source
+    assert "unsafe-inline" not in nabd_source
+    assert "style-src-attr 'none'" in nabd_source
+    for path in ("web/pages.py", "web/pwa.py", "static/app.js"):
+        assert 'style="' not in (ROOT / path).read_text(
+            encoding="utf-8"), path
 
 
 def test_gzip_compresses_bundles_and_dictionary_is_lazy():

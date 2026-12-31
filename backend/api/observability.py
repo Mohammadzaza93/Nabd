@@ -385,7 +385,7 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
                 top_tr.append("<tr>" + "".join(f"<td>{esc(x)}</td>" for x in [
                     d.get("name"), d.get("group"), d.get("outages"), sec(d.get("downtime")),
                     sec(d.get("mttr")), pct(d.get("pct"))]) + "</tr>")
-            logo_html = f'<img src="{esc(logo_url)}" alt="logo" style="height:52px;max-width:180px;object-fit:contain">' if logo_url else ''
+            logo_html = f'<img class="s-91ce442e" src="{esc(logo_url)}" alt="logo">' if logo_url else ''
             html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><script src="/static/boot.js"></script>
 <title>تقرير SLA - {esc(org_name)}</title>
 <link rel="stylesheet" href="/static/report.css"></head><body>
@@ -402,10 +402,10 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
   <div class=card>MTBF (متوسط)<b>{sec(s.get('mtbf'))}</b></div>
   <div class=card>تغطية القياس<b>{pct(s.get('coverage_pct'))}</b></div>
 </div>
-<h2 style="font-size:15px;margin:18px 0 6px">أكثر الأجهزة سقوطاً</h2>
+<h2 class="s-09499613">أكثر الأجهزة سقوطاً</h2>
 <table><thead><tr><th>الجهاز</th><th>المجموعة</th><th>انقطاعات</th><th>زمن التوقف</th><th>MTTR</th><th>التوفر</th></tr></thead>
 <tbody>{"".join(top_tr) or '<tr><td colspan=6>لا توجد بيانات</td></tr>'}</tbody></table>
-<h2 style="font-size:15px;margin:18px 0 6px">تفاصيل الأجهزة</h2>
+<h2 class="s-09499613">تفاصيل الأجهزة</h2>
 <table><thead><tr><th>الجهاز</th><th>IP</th><th>المجموعة</th><th>التوفر</th><th>RTT</th><th>انقطاعات</th><th>التوقف</th><th>MTTR</th><th>MTBF</th><th>تغطية القياس</th><th>عينات</th></tr></thead>
 <tbody>{"".join(tr) or '<tr><td colspan=11>لا توجد بيانات</td></tr>'}</tbody></table>
 <script src="/static/i18n.js" defer></script></body></html>"""
@@ -468,14 +468,14 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
         def pill(state):
             m = {"ok": ("متاح", "#1f9d55"), "degraded": ("تأثر جزئي", "#d97706"), "down": ("متعطل", "#dc2626"), "unknown": ("غير معروف", "#6b7280")}
             label, color = m.get(state, m["unknown"])
-            return f'<span style="display:inline-block;padding:4px 10px;border-radius:999px;background:{color}22;color:{color};font-weight:700">{label}</span>'
+            return f'<span class="s-31846c40">{label}</span>'
         rows = []
         for sv in p["services"]:
             rows.append(f"<tr><td style='padding:13px 10px;border-bottom:1px solid #243247'>{sv['label']}</td><td style='padding:13px 10px;border-bottom:1px solid #243247'>{pill(sv['state'])}</td><td style='padding:13px 10px;border-bottom:1px solid #243247;color:#9aacbf'>{sv['up']}/{sv['total']} متاح</td></tr>")
         html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><script src="/static/boot.js"></script><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content=30><title>حالة الخدمة - نبض</title>
 <link rel="stylesheet" href="/static/status.css"></head>
 <body><div class=wrap><div class=card><div class=head><div class=brand><div class=logo>ن</div><div><h1>حالة الخدمات</h1><div class=sub>صفحة عامة مبسطة — بدون تفاصيل حساسة</div></div></div><div>{pill(p['overall'])}</div></div>
-<table><thead><tr><th>الخدمة</th><th>الحالة</th><th>الملخص</th></tr></thead><tbody>{''.join(rows) or '<tr><td colspan=3 class=mut style="padding:14px">لا توجد بيانات</td></tr>'}</tbody></table>
+<table><thead><tr><th>الخدمة</th><th>الحالة</th><th>الملخص</th></tr></thead><tbody>{''.join(rows) or '<tr><td class="s-8ebc4372" colspan=3 class=mut>لا توجد بيانات</td></tr>'}</tbody></table>
 <div class=foot>آخر تحديث: {time.strftime('%Y-%m-%d %H:%M:%S')} · يتم التحديث تلقائيًا</div></div></div><script src="/static/i18n.js" defer></script></body></html>"""
         return Response(html, mimetype="text/html; charset=utf-8")
 

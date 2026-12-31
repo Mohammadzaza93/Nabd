@@ -41,11 +41,11 @@ LOGIN_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <p class="lead">لوحة عربية لمراقبة الأجهزة والخوادم والكاميرات والروابط، مع تنبيهات وتشخيص وخريطة طوبولوجيا في مكان واحد.</p>
     <div class="features">
       <div class="feat"><span class="dot"></span><div><b>مراقبة حيّة</b><span>حالة الأجهزة، الاستجابة، والتنبيهات لحظة بلحظة.</span></div></div>
-      <div class="feat"><span class="dot" style="background:var(--accent);box-shadow:0 0 0 4px rgba(74,141,247,.12)"></span><div><b>خريطة وتشخيص</b><span>افهم علاقة الأجهزة ببعضها واعرف سبب العطل بسرعة.</span></div></div>
+      <div class="feat"><span class="dot s-aff79b9e"></span><div><b>خريطة وتشخيص</b><span>افهم علاقة الأجهزة ببعضها واعرف سبب العطل بسرعة.</span></div></div>
     </div>
   </div>
   <form id="f">
-    <div class="brand" style="margin-bottom:6px">
+    <div class="brand s-4e420aff">
       <span class="logo" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none"><path d="M5 34h13l5-13 9 26 7-19 4 6h16" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
       <div><h1>نبض</h1><p>منصة مراقبة الشبكة</p></div>
     </div>
@@ -94,7 +94,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 
 <link href="/static/vendor/bootstrap.rtl.min.css?v=__V__" rel="stylesheet">
 <link rel="stylesheet" href="/static/app.css?v=__V__"></head><body>
-<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol><symbol id="i-incidents" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-infra" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 9a6 6 0 0 1 8 0M5 6a10 10 0 0 1 14 0"/></symbol><symbol id="i-clients" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 8v4M5 16v-2h14v2"/></symbol><symbol id="i-reports" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol><symbol id="i-alerts" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4"/></symbol><symbol id="i-events" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol><symbol id="i-health" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol><symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20zM12 10v4M12 17h.01"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol></svg>
+<svg class="s-6b99de8b" xmlns="http://www.w3.org/2000/svg"><symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol><symbol id="i-incidents" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-infra" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 9a6 6 0 0 1 8 0M5 6a10 10 0 0 1 14 0"/></symbol><symbol id="i-clients" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 8v4M5 16v-2h14v2"/></symbol><symbol id="i-reports" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol><symbol id="i-alerts" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4"/></symbol><symbol id="i-events" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol><symbol id="i-health" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol><symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20zM12 10v4M12 17h.01"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol></svg>
 <div id="toastBox" class="toasts" aria-live="polite" aria-atomic="false"></div>
 <header>
   <button id="nav-toggle" class="btn ghost icon nav-toggle" type="button" aria-label="فتح القائمة" aria-controls="sidebar" aria-expanded="false">
@@ -201,19 +201,19 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 
   <div id="problems-panel" class="problems-panel widget-block" data-widget="problems" hidden></div>
 
-  <div class="card widget-block" id="links-card" data-widget="links" style="margin-top:14px">
-    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
-      <h3 style="margin:0">روابط الأبراج / Starlink</h3>
+  <div class="card widget-block s-d6f2af6e" id="links-card" data-widget="links">
+    <div class="s-34136d3c">
+      <h3 class="s-11696618">روابط الأبراج / Starlink</h3>
       <span class="hint" id="links-summary"></span>
     </div>
-    <div id="links-list" class="alerts" style="margin-top:10px"></div>
+    <div id="links-list" class="alerts s-d2c171b1"></div>
   </div>
 
-  <div class="card widget-block" id="top-hosts-card" data-widget="tophosts" style="margin-top:14px">
-    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
-      <h3 style="margin:0">Top Hosts / Problems</h3>
-      <div class="rowline" style="gap:6px;flex-wrap:wrap">
-        <input id="top-hosts-q" placeholder="بحث..." style="max-width:180px">
+  <div class="card widget-block s-d6f2af6e" id="top-hosts-card" data-widget="tophosts">
+    <div class="s-34136d3c">
+      <h3 class="s-11696618">Top Hosts / Problems</h3>
+      <div class="rowline s-ca6f5db4">
+        <input class="s-532b4039" id="top-hosts-q" placeholder="بحث...">
         <select id="top-hosts-filter">
           <option value="all">الكل</option>
           <option value="problems">مشاكل فقط</option>
@@ -232,7 +232,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       </div>
     </div>
     <div class="hint">ملخص موحّد لكل جهاز: الحالة، CPU/RAM، التأخير، الفشل/الخسارة، والتنبيهات.</div>
-    <div style="overflow:auto;margin-top:8px">
+    <div class="s-ed9fe1ea">
       <table class="tbl" id="top-hosts-table">
         <thead><tr>
           <th>الجهاز</th><th>الحالة</th><th>CPU</th><th>RAM</th><th>Latency</th><th>Loss/Fails</th><th>Alerts</th><th>المجموعة</th>
@@ -291,7 +291,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <option value="latency">الأبطأ أولاً</option>
     </select>
     <button id="customize-btn" class="btn ghost mini" type="button" title="إظهار/إخفاء ودجات اللوحة">تخصيص</button>
-    <span id="count" class="muted" style="margin-inline-start:auto"></span>
+    <span id="count" class="muted s-8c5865f3"></span>
   </div>
   <div class="filters-meta" id="filters-meta">
     <span class="chip" id="active-filters" hidden></span>
@@ -322,50 +322,50 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   </div>
 
   <!-- Widget: أكثر المنافذ أخطاءً (FCS/Errors) -->
-  <div class="card widget-block" id="widget-top-error-ports" style="margin-top:14px">
-    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
-      <h3 style="margin:0">أكثر المنافذ أخطاءً <span class="muted">(SNMP)</span></h3>
+  <div class="card widget-block s-d6f2af6e" id="widget-top-error-ports">
+    <div class="s-34136d3c">
+      <h3 class="s-11696618">أكثر المنافذ أخطاءً <span class="muted">(SNMP)</span></h3>
       <span class="hint" id="top-error-ports-summary"></span>
     </div>
-    <div id="top-error-ports-list" class="alerts" style="margin-top:10px"></div>
+    <div id="top-error-ports-list" class="alerts s-d2c171b1"></div>
   </div>
 
   <!-- Widget: أجهزة غير مستجيحة SNMP -->
-  <div class="card widget-block" id="widget-snmp-down" style="margin-top:14px">
-    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
-      <h3 style="margin:0">أجهزة غير مستجيحة لـ SNMP <span class="muted">(تنبيه سريع)</span></h3>
+  <div class="card widget-block s-d6f2af6e" id="widget-snmp-down">
+    <div class="s-34136d3c">
+      <h3 class="s-11696618">أجهزة غير مستجيحة لـ SNMP <span class="muted">(تنبيه سريع)</span></h3>
       <span class="hint" id="snmp-down-summary"></span>
     </div>
-    <div id="snmp-down-list" class="alerts" style="margin-top:10px"></div>
+    <div id="snmp-down-list" class="alerts s-d2c171b1"></div>
   </div>
 
   <!-- Widget: تجميع الأجهزة حسب المجموعة -->
-  <div class="card widget-block" id="widget-group-summary" style="margin-top:14px">
-    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
-      <h3 style="margin:0">الأجهزة حسب المجموعة</h3>
+  <div class="card widget-block s-d6f2af6e" id="widget-group-summary">
+    <div class="s-34136d3c">
+      <h3 class="s-11696618">الأجهزة حسب المجموعة</h3>
       <span class="hint" id="group-summary-summary"></span>
     </div>
-    <div id="group-summary-list" class="rowline" style="gap:6px;margin-top:8px;flex-wrap:wrap"></div>
+    <div id="group-summary-list" class="rowline s-04c34c1b"></div>
   </div>
-  <div class="card widget-block" id="svcq-card" data-widget="svcq" style="margin-top:14px">
-    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+  <div class="card widget-block s-d6f2af6e" id="svcq-card" data-widget="svcq">
+    <div class="s-34136d3c">
       <div>
-        <h2 style="margin:0">جودة الإنترنت والخدمات</h2>
+        <h2 class="s-11696618">جودة الإنترنت والخدمات</h2>
         <div class="hint">فحص DNS/إنترنت/HTTP/TCP/SMTP/DB مع حالة واضحة وزمن الاستجابة.</div>
       </div>
-      <div class="rowline" style="gap:6px;flex-wrap:wrap">
+      <div class="rowline s-ca6f5db4">
         <button type="button" class="btn ghost mini" id="svcq-templates">قوالب جاهزة</button>
         <button type="button" class="btn ghost mini" id="svcq-refresh">تحديث</button>
       </div>
     </div>
-    <div class="rowline" style="gap:6px;flex-wrap:wrap;margin-top:8px">
+    <div class="rowline s-340bde38">
       <button type="button" class="btn ghost mini active" data-svcq-filter="all" id="svcq-f-all">الكل</button>
       <button type="button" class="btn ghost mini" data-svcq-filter="down" id="svcq-f-down">متوقف</button>
       <button type="button" class="btn ghost mini" data-svcq-filter="warn" id="svcq-f-warn">تحذير</button>
       <button type="button" class="btn ghost mini" data-svcq-filter="ok" id="svcq-f-ok">سليم</button>
       <span class="hint" id="svcq-summary"></span>
     </div>
-    <div id="svcq-list" class="alerts" style="margin-top:10px"></div>
+    <div id="svcq-list" class="alerts s-d2c171b1"></div>
   </div>
 
     <div class="widget-block" data-widget="events" id="widget-events">
@@ -414,7 +414,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <select id="in-state" aria-label="حالة الانقطاع"><option value="all">الكل</option><option value="open">مستمر الآن</option><option value="closed">انتهى</option></select>
       <select id="in-kind" aria-label="نوع الانقطاع"><option value="">كل الأنواع</option><option value="device">جهاز</option><option value="port">منفذ</option><option value="reboot">إعادة تشغيل</option></select>
       <select id="in-days" aria-label="المدة"><option value="1">24 ساعة</option><option value="7" selected>7 أيام</option><option value="30">30 يوماً</option></select>
-      <span id="in-count" class="muted" style="margin-inline-start:auto"></span>
+      <span id="in-count" class="muted s-8c5865f3"></span>
     </div>
     <div id="in-list" class="inc-list"></div>
   </section>
@@ -437,7 +437,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <h2>خريطة الشبكة</h2>
       <span class="hint" id="map-hint">اسحب العقد لإعادة ترتيبها، واضغط عقدة لعرض تفاصيلها.</span>
       <span class="spacer"></span>
-      <input type="search" id="map-q" placeholder="بحث بالاسم أو IP" aria-label="بحث في الخريطة" style="max-width:170px">
+      <input class="s-132d318f" type="search" id="map-q" placeholder="بحث بالاسم أو IP" aria-label="بحث في الخريطة">
       <select id="map-status" aria-label="حالة الأجهزة في الخريطة">
         <option value="all">كل الحالات</option>
         <option value="problems">المشاكل فقط</option>
@@ -468,11 +468,11 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       </div>
     </div>
     <div class="map-legend" aria-label="دليل ألوان الخريطة">
-      <span class="map-key"><i style="--c:var(--ok)"></i>يعمل</span>
-      <span class="map-key"><i style="--c:var(--bad)"></i>متوقف</span>
-      <span class="map-key"><i style="--c:var(--warn)"></i>لا يمكن الوصول</span>
-      <span class="map-key"><i style="--c:var(--off)"></i>قيد الفحص</span>
-      <span class="map-key"><i style="--c:var(--info)"></i>وضع صيانة</span>
+      <span class="map-key"><i class="s-441310e8"></i>يعمل</span>
+      <span class="map-key"><i class="s-1eb88e7c"></i>متوقف</span>
+      <span class="map-key"><i class="s-f31960ac"></i>لا يمكن الوصول</span>
+      <span class="map-key"><i class="s-3f344cdb"></i>قيد الفحص</span>
+      <span class="map-key"><i class="s-b4f7e365"></i>وضع صيانة</span>
       <span class="map-key muted">الخطوط تمثّل علاقة «يتبع» بين الأجهزة</span>
     </div>
   </section>
@@ -492,27 +492,27 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     </div>
     <details class="summary" id="rep-schedule-box" open>
       <summary>جدولة التقرير التلقائي</summary>
-      <div class="rowline" style="gap:8px;flex-wrap:wrap;margin-top:8px">
-        <label class="checks" style="margin:0"><input type="checkbox" id="rep-sch-enabled"> تفعيل الجدولة</label>
+      <div class="rowline s-f058322d">
+        <label class="checks s-11696618"><input type="checkbox" id="rep-sch-enabled"> تفعيل الجدولة</label>
         <select id="rep-sch-freq"><option value="daily">يومي</option><option value="weekly">أسبوعي</option></select>
         <select id="rep-sch-day">
           <option value="0">الاثنين</option><option value="1">الثلاثاء</option><option value="2">الأربعاء</option>
           <option value="3">الخميس</option><option value="4">الجمعة</option><option value="5">السبت</option><option value="6">الأحد</option>
         </select>
-        <input id="rep-sch-hour" type="number" min="0" max="23" style="width:80px" placeholder="ساعة">
-        <input id="rep-sch-minute" type="number" min="0" max="59" style="width:80px" placeholder="دقيقة">
+        <input class="s-8573bae3" id="rep-sch-hour" type="number" min="0" max="23" placeholder="ساعة">
+        <input class="s-8573bae3" id="rep-sch-minute" type="number" min="0" max="59" placeholder="دقيقة">
         <select id="rep-sch-range"><option value="24h">آخر 24 ساعة</option><option value="7d">آخر 7 أيام</option><option value="30d">آخر 30 يومًا</option></select>
         <button type="button" class="btn primary mini" id="rep-sch-save">حفظ الجدولة</button>
         <span class="hint" id="rep-sch-msg"></span>
       </div>
-      <div class="hint" style="margin-top:6px">عند التفعيل: يرسل Nabd ملخص التقرير عبر القنوات المفعّلة (حسب إعدادات الإشعارات) في الموعد المحدد. الإرسال اليدوي يرسل الآن حسب المدى المختار.</div>
+      <div class="hint s-fe7b4979">عند التفعيل: يرسل Nabd ملخص التقرير عبر القنوات المفعّلة (حسب إعدادات الإشعارات) في الموعد المحدد. الإرسال اليدوي يرسل الآن حسب المدى المختار.</div>
     </details>
     <div class="cards" id="rep-cards"></div>
     <details id="smart-summary" class="summary" open>
       <summary>الملخص الذكي <span class="muted" id="sm-range"></span></summary>
-      <div id="sm-body" class="panel" style="margin-top:8px">جارٍ حساب الملخص…</div>
+      <div id="sm-body" class="panel s-8a77e5a3">جارٍ حساب الملخص…</div>
     </details>
-    <div class="hint" id="rep-hint" style="margin-bottom:9px">جارٍ حساب التقارير…</div>
+    <div class="hint s-d9f3b0c9" id="rep-hint">جارٍ حساب التقارير…</div>
     <div class="scroll"><table class="stack">
       <thead><tr><th>الجهاز</th><th>التوفر</th><th>آخر 30 يوماً</th><th>متوسط التأخير</th>
       <th>انقطاعات</th><th>زمن التوقف</th><th>MTTR</th><th>CPU</th><th>الذاكرة</th>
@@ -531,10 +531,10 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <button type="button" class="btn ghost mini" id="alert-ackall">تأكيد الكل</button>
     </div>
     <div id="alert-list" class="alerts"></div>
-    <div class="alert-list-head"><h2 style="margin:0">وضع الصيانة النشط</h2>
+    <div class="alert-list-head"><h2 class="s-11696618">وضع الصيانة النشط</h2>
       <span class="hint" id="maint-count"></span></div>
     <div id="maint-list" class="alerts"></div>
-    <div class="alert-list-head"><h2 style="margin:0">نوافذ الصيانة المجدولة</h2>
+    <div class="alert-list-head"><h2 class="s-11696618">نوافذ الصيانة المجدولة</h2>
       <span class="hint" id="maint-plan-count"></span></div>
     <div id="maint-plan-list" class="alerts"></div>
   </section>
@@ -580,7 +580,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
         <option value="500">آخر 500</option>
         <option value="1000">آخر 1000</option>
       </select>
-      <span id="ev-count" class="muted" style="margin-inline-start:auto"></span>
+      <span id="ev-count" class="muted s-8c5865f3"></span>
     </div>
     <div class="cards" id="ev-cards"></div>
     <div class="scroll"><table class="stack">
@@ -597,8 +597,8 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <button type="button" class="btn ghost mini" id="health-refresh">تحديث</button>
     </div>
     <div class="cards" id="health-cards"></div>
-    <div class="panel" id="health-details" style="margin-top:10px"></div>
-    <h3 style="margin:14px 0 6px">مصادر SNMP</h3>
+    <div class="panel s-d2c171b1" id="health-details"></div>
+    <h3 class="s-96d03541">مصادر SNMP</h3>
     <div class="scroll"><table class="stack">
       <thead><tr><th>الجهاز</th><th>الحالة</th><th>آخر قراءة</th><th>الخطأ</th></tr></thead>
       <tbody id="health-sources"></tbody>
@@ -620,7 +620,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     </div>
     <div class="bar">
       <input type="search" id="au-q" placeholder="بحث (إجراء/جهاز/عنوان/دور)…" aria-label="بحث في سجل التدقيق">
-      <span id="au-count" class="muted" style="margin-inline-start:auto"></span>
+      <span id="au-count" class="muted s-8c5865f3"></span>
     </div>
     <div class="scroll"><table class="stack">
       <thead><tr><th>الوقت</th><th>الدور</th><th>العنوان</th><th>الإجراء</th><th>الهدف</th><th>التفاصيل</th></tr></thead>
@@ -643,8 +643,8 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div class="cards" id="db-status-cards"></div>
     <div class="msg" id="db-msg" hidden></div>
     <pre id="db-health-box" class="health-report" hidden></pre>
-    <div class="viewhead" style="margin-top:12px">
-      <h3 style="margin:0">نسخ إعدادات الأجهزة (Config Backup)</h3>
+    <div class="viewhead s-56f43562">
+      <h3 class="s-11696618">نسخ إعدادات الأجهزة (Config Backup)</h3>
       <span class="hint">يحفظ إعدادات الراوتر/السويتش محلياً ويكشف التغييرات (Diff)</span>
       <span class="spacer"></span>
       <button type="button" class="btn mini" id="cfgbk-run">نسخ الإعدادات الآن</button>
@@ -653,8 +653,8 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div id="cfgbk-msg" class="msg" hidden></div>
     <div id="cfgbk-list" class="alerts"></div>
 
-    <div class="viewhead" style="margin-top:12px">
-      <h3 style="margin:0">الوكلاء الموزعون (Agents)</h3>
+    <div class="viewhead s-56f43562">
+      <h3 class="s-11696618">الوكلاء الموزعون (Agents)</h3>
       <span class="hint">مراقبة وكلاء الفروع وحالة الاتصال وآخر نبضة</span>
       <span class="spacer"></span>
       <button type="button" class="btn mini" id="agent-add">＋ إضافة وكيل</button>
@@ -663,8 +663,8 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div id="agent-msg" class="msg" hidden></div>
     <div id="agent-list" class="alerts"></div>
 
-    <div class="viewhead" style="margin-top:12px">
-      <h3 style="margin:0">انتهاء SSL/النطاقات</h3>
+    <div class="viewhead s-56f43562">
+      <h3 class="s-11696618">انتهاء SSL/النطاقات</h3>
       <span class="hint">يفحص شهادات HTTPS وتواريخ انتهاء النطاقات ويُنذر قبل الانتهاء</span>
       <span class="spacer"></span>
       <button type="button" class="btn mini" id="expiry-run">فحص الآن</button>
@@ -673,8 +673,8 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div id="expiry-msg" class="msg" hidden></div>
     <div id="expiry-list" class="alerts"></div>
 
-    <div class="viewhead" style="margin-top:12px">
-      <h3 style="margin:0">الإعدادات</h3>
+    <div class="viewhead s-56f43562">
+      <h3 class="s-11696618">الإعدادات</h3>
       <span class="hint" id="db-dir-hint"></span>
       <span class="spacer"></span>
       <button type="button" class="btn mini" id="db-save">حفظ</button>
@@ -690,7 +690,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <label>يومي<input id="db-keep-daily" type="number" min="1" max="365"></label>
       <label>أسبوعي<input id="db-keep-weekly" type="number" min="0" max="52"></label>
       <label>شهري<input id="db-keep-monthly" type="number" min="0" max="24"></label>
-      <label style="flex:1">مجلد النسخ<input id="db-dir" maxlength="160" placeholder="backups"></label>
+      <label class="s-97445a8d">مجلد النسخ<input id="db-dir" maxlength="160" placeholder="backups"></label>
       <label><input type="checkbox" id="db-enabled"> تلقائي</label>
     </div>
     <div id="db-pg" class="bar" hidden>
@@ -699,15 +699,15 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <label>القاعدة<input id="db-name" maxlength="64"></label>
       <label>المستخدم<input id="db-user" maxlength="64"></label>
       <label>كلمة المرور<input id="db-password" type="password" maxlength="128" autocomplete="new-password"></label>
-      <label style="flex:1">مسار bin<input id="db-bin" maxlength="200" placeholder="C:/.../bin"></label>
-      <label style="flex:1">مجلد البيانات<input id="db-data-dir" maxlength="200" placeholder="اختياري — يُكتشف تلقائياً"></label>
+      <label class="s-97445a8d">مسار bin<input id="db-bin" maxlength="200" placeholder="C:/.../bin"></label>
+      <label class="s-97445a8d">مجلد البيانات<input id="db-data-dir" maxlength="200" placeholder="اختياري — يُكتشف تلقائياً"></label>
       <label><input type="checkbox" id="db-watchdog"> مراقبة تلقائية</label>
       <label>الفحص (ث)<input id="db-wd-sec" type="number" min="5" max="600"></label>
       <label>الاتصالات المجمّعة<input id="db-pool-size" type="number" min="1" max="64" title="تقليل عدد عمليات PostgreSQL الخلفية يخفف أخطاء الذاكرة المشتركة"></label>
       <span class="hint" id="db-wd-hint"></span>
     </div>
-    <div class="viewhead" style="margin-top:12px">
-      <h3 style="margin:0">النسخ المتاحة</h3>
+    <div class="viewhead s-56f43562">
+      <h3 class="s-11696618">النسخ المتاحة</h3>
       <span class="hint" id="db-count"></span>
       <span class="spacer"></span>
       <button type="button" class="btn ghost mini" id="db-migrate">استيراد من SQLite</button>
@@ -727,27 +727,27 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <span class="spacer"></span>
       <button type="button" class="btn ghost mini" id="apm-refresh">تحديث</button>
     </div>
-    <div class="rowline" style="gap:8px;flex-wrap:wrap;margin:8px 0">
-      <input id="apm-q" placeholder="بحث (service/host/device/trace/name...)" style="min-width:260px">
+    <div class="rowline s-38fdbfa9">
+      <input class="s-bec7b1d5" id="apm-q" placeholder="بحث (service/host/device/trace/name...)">
       <select id="apm-service"><option value="">كل الخدمات</option></select>
       <select id="apm-kind"><option value="">كل الأنواع</option><option value="error">Errors/Logs error</option></select>
       <span class="hint" id="apm-meta"></span>
     </div>
     <div class="cards" id="apm-cards"></div>
-    <div class="grid2" style="margin-top:10px">
-      <div class="card"><h3 style="margin-top:0">Recent Traces</h3><div id="apm-traces" class="alerts"></div></div>
-      <div class="card"><h3 style="margin-top:0">Recent Logs</h3><div id="apm-logs" class="alerts"></div></div>
+    <div class="grid2 s-d2c171b1">
+      <div class="card"><h3 class="s-d462248a">Recent Traces</h3><div id="apm-traces" class="alerts"></div></div>
+      <div class="card"><h3 class="s-d462248a">Recent Logs</h3><div id="apm-logs" class="alerts"></div></div>
     </div>
-    <div class="card" style="margin-top:10px"><h3 style="margin-top:0">Recent Metrics</h3><div id="apm-metrics" class="alerts"></div></div>
-    <div class="hint" style="margin-top:8px">Endpoints: <code>/api/otel/v1/traces</code> ، <code>/api/otel/v1/metrics</code> ، <code>/api/otel/v1/logs</code> · <span id="apm-limits"></span></div>
-    <div class="card" style="margin-top:10px">
-      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
-        <h3 style="margin:0">CEP / Event Correlation</h3>
+    <div class="card s-d2c171b1"><h3 class="s-d462248a">Recent Metrics</h3><div id="apm-metrics" class="alerts"></div></div>
+    <div class="hint s-8a77e5a3">Endpoints: <code>/api/otel/v1/traces</code> ، <code>/api/otel/v1/metrics</code> ، <code>/api/otel/v1/logs</code> · <span id="apm-limits"></span></div>
+    <div class="card s-d2c171b1">
+      <div class="s-34136d3c">
+        <h3 class="s-11696618">CEP / Event Correlation</h3>
         <button type="button" class="btn ghost mini" id="cep-refresh">تحديث</button>
       </div>
       <div class="hint">تقليل الضوضاء (dedup/suppress) + ربط الأحداث + تحليل سبب جذري بسيط</div>
-      <div id="cep-cards" class="cards" style="margin-top:8px"></div>
-      <div id="cep-situations" class="alerts" style="margin-top:8px"></div>
+      <div id="cep-cards" class="cards s-8a77e5a3"></div>
+      <div id="cep-situations" class="alerts s-8a77e5a3"></div>
     </div>
   </section>
   <section id="view-noc" class="view" hidden>
@@ -965,8 +965,8 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 
     <div class="sect">
       <h4>SNMP — السويتشات والمنافذ واللاسلكي</h4>
-      <label class="checks" style="color:var(--tx);font-size:13.5px">
-        <span style="display:flex;align-items:center;gap:6px">
+      <label class="checks s-76169358">
+        <span class="s-b88d1817">
           <input type="checkbox" id="s-snmp-on"> تشغيل مراقبة SNMP الدورية
         </span>
       </label>
@@ -985,10 +985,10 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       </div>
       <div class="hint" id="s-snmp-hint"></div>
 
-      <details style="margin-top:8px">
+      <details class="s-8a77e5a3">
         <summary>عتبات افتراضية حسب نوع الجهاز (قوالب)</summary>
         <div class="hint">تُطبَّق تلقائيًا على الأجهزة التي لا تملك عتبات مخصصة. اترك الحقل فارغًا لاستخدام الافتراضي.</div>
-        <div class="grid2" style="margin-top:8px">
+        <div class="grid2 s-8a77e5a3">
           <label>سيرفر CPU%<input id="tpl-server-cpu" type="number" min="1" max="100"></label>
           <label>سيرفر RAM%<input id="tpl-server-mem" type="number" min="1" max="100"></label>
           <label>سويتش CPU%<input id="tpl-switch-cpu" type="number" min="1" max="100"></label>
@@ -998,13 +998,13 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
           <label>AP CPU%<input id="tpl-ap-cpu" type="number" min="1" max="100"></label>
           <label>AP RAM%<input id="tpl-ap-mem" type="number" min="1" max="100"></label>
         </div>
-        <div class="grid2" style="margin-top:6px">
+        <div class="grid2 s-fe7b4979">
           <label>سيرفر RTT (ms)<input id="tpl-server-rtt" type="number" min="1" max="600000"></label>
           <label>سيرفر SFP min (dBm)<input id="tpl-server-sfp" type="number" min="-60" max="10" step="0.5"></label>
         </div>
       </details>
       <div class="modal-actions">
-        <input id="s-snmp-test-ip" placeholder="عنوان IP لاختبار سريع (اختياري)" style="max-width:260px" autocomplete="off">
+        <input class="s-55585d51" id="s-snmp-test-ip" placeholder="عنوان IP لاختبار سريع (اختياري)" autocomplete="off">
         <button type="button" class="btn" id="snmp-test">اختبار SNMP</button>
         <button type="button" class="btn ghost" id="snmp-poll">⟳ استعلام كل الأجهزة الآن</button>
       </div>
@@ -1014,8 +1014,8 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 
     <div class="sect">
       <h4>السجل التاريخي والتقارير (SLA)</h4>
-      <label class="checks" style="color:var(--tx);font-size:13.5px">
-        <span style="display:flex;align-items:center;gap:6px">
+      <label class="checks s-76169358">
+        <span class="s-b88d1817">
           <input type="checkbox" id="m-enabled"> حفظ القياسات في قاعدة البيانات
         </span>
       </label>
@@ -1024,8 +1024,8 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
         <label>الاحتفاظ بالتفاصيل (أيام)<input id="m-days" type="number" min="1" max="3650"></label>
         <label>الاحتفاظ بالمتوسطات الساعية (أيام)<input id="m-rollup-days" type="number" min="1" max="3650"></label>
       </div>
-      <label class="checks" style="color:var(--tx);font-size:13.5px">
-        <span style="display:flex;align-items:center;gap:6px">
+      <label class="checks s-76169358">
+        <span class="s-b88d1817">
           <input type="checkbox" id="m-rollup"> ضغط القديم إلى متوسطات بالساعة
         </span>
       </label>
@@ -1034,8 +1034,8 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 
     <div class="sect">
       <h4>البريد الإلكتروني (SMTP)</h4>
-      <label class="checks" style="color:var(--tx);font-size:13.5px">
-        <span style="display:flex;align-items:center;gap:6px">
+      <label class="checks s-76169358">
+        <span class="s-b88d1817">
           <input type="checkbox" id="e-enabled"> إرسال الإشعارات بالبريد
         </span>
       </label>
@@ -1059,8 +1059,8 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 
     <div class="sect">
       <h4>Webhook — إشعارات JSON</h4>
-      <label class="checks" style="color:var(--tx);font-size:13.5px">
-        <span style="display:flex;align-items:center;gap:6px">
+      <label class="checks s-76169358">
+        <span class="s-b88d1817">
           <input type="checkbox" id="w-enabled"> إرسال الإشعارات إلى Webhook
         </span>
       </label>
@@ -1068,7 +1068,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <label>Slack Incoming Webhook (اختياري)<input id="w-slack" type="url" placeholder="https://hooks.slack.com/services/…" autocomplete="off"></label>
       <label>Microsoft Teams Webhook (اختياري)<input id="w-teams" type="url" placeholder="https://outlook.office.com/webhook/…" autocomplete="off"></label>
       <label>مفتاح التوقيع السري (اختياري)<input id="w-secret" type="password" autocomplete="new-password" placeholder="اتركه فارغاً للإبقاء"></label>
-      <label class="checks" style="color:var(--mut);font-size:12.5px">
+      <label class="checks s-2214ab91">
         <input type="checkbox" id="w-clear-secret"> إزالة المفتاح الحالي
       </label>
       <label>الأنواع المرسلة — اختر واحدة أو أكثر (بدون اختيار = كل الأنواع)
@@ -1096,20 +1096,20 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div class="sect">
       <h4>إجراءات الإشعارات (Actions / Steps / Media)</h4>
       <div class="hint">محرر بسيط: اختر الشرط (نوع الحدث) والوسائط والتأخير. اتركها فارغة للسلوك الافتراضي.</div>
-      <div id="notif-actions-builder" style="margin-top:8px"></div>
+      <div class="s-8a77e5a3" id="notif-actions-builder"></div>
       <div class="modal-actions">
         <button type="button" class="btn ghost mini" id="notif-action-add">+ إضافة إجراء</button>
         <button type="button" class="btn ghost mini" id="notif-actions-example">مثال</button>
         <button type="button" class="btn ghost mini" id="notif-actions-clear">مسح</button>
       </div>
-      <div class="card" style="margin-top:8px">
-        <h4 style="margin:0 0 6px">معاينة</h4>
+      <div class="card s-8a77e5a3">
+        <h4 class="s-ad7f18b1">معاينة</h4>
         <div id="notif-actions-list" class="alerts"></div>
       </div>
-      <details style="margin-top:8px">
+      <details class="s-8a77e5a3">
         <summary>JSON متقدم (اختياري)</summary>
-        <label style="margin-top:8px">إجراءات JSON
-          <textarea id="notif-actions-json" rows="8" style="width:100%;font-family:ui-monospace,monospace;font-size:12px" placeholder='[{"name":"Escalate down","enabled":true,"kinds":["device_down"],"steps":[{"delay_minutes":0,"media":["telegram","email"]},{"delay_minutes":10,"media":["telegram","sms"]}]}]'></textarea>
+        <label class="s-8a77e5a3">إجراءات JSON
+          <textarea class="s-ca97ee00" id="notif-actions-json" rows="8" placeholder='[{"name":"Escalate down","enabled":true,"kinds":["device_down"],"steps":[{"delay_minutes":0,"media":["telegram","email"]},{"delay_minutes":10,"media":["telegram","sms"]}]}]'></textarea>
         </label>
       </details>
       <div id="notif-actions-msg" class="msg" hidden></div>
@@ -1125,13 +1125,13 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
         <label>محاولات الدخول قبل الحظر<input id="s-auth-fails" type="number" min="3" max="20" title="بعد تكرار المحاولات الفاشلة من نفس العنوان يُحظر مؤقتاً"></label>
         <label>مدة الحظر (ثانية)<input id="s-auth-block" type="number" min="30" max="86400"></label>
       </div>
-      <label class="checks" style="color:var(--mut);font-size:12.5px">
+      <label class="checks s-2214ab91">
         <input type="checkbox" id="s-dash-clear"> إزالة كلمة المرور الحالية (غير مستحسن)
       </label>
-      <label class="checks" style="color:var(--mut);font-size:12.5px">
+      <label class="checks s-2214ab91">
         <input type="checkbox" id="s-viewer-clear"> إلغاء حساب المشاهد
       </label>
-      <label class="checks" style="color:var(--mut);font-size:12.5px">
+      <label class="checks s-2214ab91">
         <input type="checkbox" id="s-oper-clear"> إلغاء حساب المشغّل
       </label>
     </div>
@@ -1174,7 +1174,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div class="modal-actions">
       <button type="submit" class="btn primary">حفظ الإعدادات</button>
       <button type="button" class="btn ghost" id="s-cancel">إغلاق</button>
-      <span class="hint" style="margin-inline-start:auto">تُحفظ في config.yaml وتُطبَّق دون إعادة تشغيل (عدا المنفذ).</span>
+      <span class="hint s-8c5865f3">تُحفظ في config.yaml وتُطبَّق دون إعادة تشغيل (عدا المنفذ).</span>
     </div>
   </form>
 </dialog>
@@ -1186,7 +1186,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div class="scan-head">
       <button type="button" class="btn primary" id="scan-start">بدء فحص الشبكة</button>
       <button type="button" class="btn" id="scan-discover">اكتشاف من الراوتر</button>
-      <label class="hint" style="display:flex;align-items:center;gap:6px;margin-inline-start:auto">
+      <label class="hint s-f48f64eb">
         <input type="checkbox" id="scan-new-only"> أجهزة مكتشفة غير مضافة فقط
       </label>
       <span id="scan-status" class="hint"></span>
@@ -1201,7 +1201,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <div class="modal-actions">
       <button type="button" class="btn primary" id="scan-addsel">إضافة المحدد للمراقبة</button>
       <button type="button" class="btn ghost" id="scan-addall">إضافة كل الجديد</button>
-      <button type="button" class="btn ghost" id="scan-close" style="margin-inline-start:auto">إغلاق</button>
+      <button type="button" class="btn ghost s-8c5865f3" id="scan-close">إغلاق</button>
     </div>
   </form>
 </dialog>
@@ -1222,20 +1222,20 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   <form method="dialog">
     <h3 id="svcqtpl-title">قوالب جاهزة لفحص الخدمات</h3>
     <p class="hint">انسخ القالب إلى <code>config.yaml</code> ضمن <code>service_quality:</code> ثم عدّل القيم. (فحص محلي/إعداد فقط)</p>
-    <div class="grid2" style="gap:10px">
-      <div class="card"><h4>HTTP</h4><pre class="mono" style="white-space:pre-wrap;font-size:12px">http_targets:
+    <div class="grid2 s-f3d7ce77">
+      <div class="card"><h4>HTTP</h4><pre class="mono s-a1757b4e">http_targets:
   - name: "بوابة داخلية"
     url: "https://intranet.local/health"</pre></div>
-      <div class="card"><h4>TCP</h4><pre class="mono" style="white-space:pre-wrap;font-size:12px">tcp_targets:
+      <div class="card"><h4>TCP</h4><pre class="mono s-a1757b4e">tcp_targets:
   - name: "DNS"
     host: "1.1.1.1"
     port: 53</pre></div>
-      <div class="card"><h4>SMTP</h4><pre class="mono" style="white-space:pre-wrap;font-size:12px">smtp_targets:
+      <div class="card"><h4>SMTP</h4><pre class="mono s-a1757b4e">smtp_targets:
   - name: "Mail Gateway"
     host: "mail.local"
     port: 25
     use_tls: false</pre></div>
-      <div class="card"><h4>DB (Redis/Postgres/MySQL)</h4><pre class="mono" style="white-space:pre-wrap;font-size:12px">redis_targets:
+      <div class="card"><h4>DB (Redis/Postgres/MySQL)</h4><pre class="mono s-a1757b4e">redis_targets:
   - name: "Redis"
     host: "127.0.0.1"
     port: 6379
@@ -1247,14 +1247,14 @@ mysql_targets:
   - name: "MySQL"
     host: "127.0.0.1"
     port: 3306</pre></div>
-      <div class="card"><h4>Starlink / Gateway (Ping+HTTP)</h4><pre class="mono" style="white-space:pre-wrap;font-size:12px"># Starlink gateway (مثال محلي)
+      <div class="card"><h4>Starlink / Gateway (Ping+HTTP)</h4><pre class="mono s-a1757b4e"># Starlink gateway (مثال محلي)
 ping_targets:
   - name: "Starlink Gateway"
     host: "192.168.100.1"
 http_targets:
   - name: "Internet HTTP"
     url: "https://1.1.1.1"</pre></div>
-      <div class="card"><h4>رابط برج/PTP (TCP/HTTP)</h4><pre class="mono" style="white-space:pre-wrap;font-size:12px">tcp_targets:
+      <div class="card"><h4>رابط برج/PTP (TCP/HTTP)</h4><pre class="mono s-a1757b4e">tcp_targets:
   - name: "Tower Radio"
     host: "10.0.0.10"
     port: 443
@@ -1272,14 +1272,14 @@ http_targets:
   <form method="dialog">
     <h3 id="cust-title">تخصيص اللوحة</h3>
     <p class="hint">إظهار/إخفاء الويدجتس وترتيبها بالسحب. يمكنك أيضًا تطبيق قالب جاهز أو تصدير/استيراد التخطيط.</p>
-    <div class="rowline" style="margin:8px 0 10px;gap:6px;flex-wrap:wrap">
+    <div class="rowline s-9db1d1b4">
       <span class="hint">قوالب جاهزة:</span>
       <button type="button" class="btn ghost mini" id="widgets-preset-noc">NOC</button>
       <button type="button" class="btn ghost mini" id="widgets-preset-network">شبكة</button>
       <button type="button" class="btn ghost mini" id="widgets-preset-servers">خوادم</button>
     </div>
     <div id="widget-list" class="widget-list"></div>
-    <label class="checks" style="margin-top:10px;color:var(--mut);font-size:12.5px">
+    <label class="checks s-74509455">
       <input type="checkbox" id="w-notif"> تنبيهات المتصفح عند انقطاع/عودة (بعد منح الإذن)
     </label>
     <div class="modal-actions">
@@ -1307,7 +1307,7 @@ http_targets:
       <label>4) تيليجرام — توكن البوت (اختياري)<input id="fr-tg-token" placeholder="123456:ABC…" autocomplete="off"></label>
       <label>معرّف المحادثة<input id="fr-tg-chat" placeholder="-1001234567890"></label>
     </div>
-    <div class="modal-actions" style="justify-content:flex-start">
+    <div class="modal-actions s-59a5a8dd">
       <button type="button" class="btn ghost" id="fr-tg-test">حفظ واختبار تيليجرام</button>
     </div>
     <label class="check"><input type="checkbox" id="fr-backup" checked> إنشاء نسخة احتياطية أولى الآن</label>
@@ -1344,7 +1344,7 @@ http_targets:
       <div class="modal-actions">
         <button type="button" class="btn" id="det-snmp-poll">⟳ استعلام SNMP الآن</button>
         <button type="button" class="btn ghost" id="det-snmp-test">اختبار SNMP</button>
-        <span class="hint" id="det-snmp-hint" style="margin-inline-start:auto"></span>
+        <span class="hint s-8c5865f3" id="det-snmp-hint"></span>
       </div>
     </div>
 
@@ -1427,7 +1427,7 @@ http_targets:
           <option value="credential">وصول/كلمة مرور</option>
           <option value="other">أخرى</option>
         </select>
-        <input id="note-text" maxlength="2000" placeholder="مثال: تم تغيير مزود الطاقة 2026-05-01 / الجهاز في الرف العلوي..." style="flex:1;min-width:180px">
+        <input class="s-2f7ab6d1" id="note-text" maxlength="2000" placeholder="مثال: تم تغيير مزود الطاقة 2026-05-01 / الجهاز في الرف العلوي...">
         <button type="button" class="btn mini primary" id="note-add">حفظ الملاحظة</button>
       </div>
       <div id="note-msg" class="msg" hidden></div>
@@ -1436,7 +1436,7 @@ http_targets:
     <div class="modal-actions">
       <button type="button" class="btn primary" id="det-check">فحص منافذ TCP الآن</button>
       <button type="button" class="btn" id="det-qr">بطاقة QR</button>
-      <button type="button" class="btn ghost" id="det-close" style="margin-inline-start:auto">إغلاق</button>
+      <button type="button" class="btn ghost s-8c5865f3" id="det-close">إغلاق</button>
     </div>
   </form>
 </dialog>
@@ -1452,8 +1452,8 @@ http_targets:
       <button type="button" class="btn" data-min="1440">24 ساعة</button>
       <button type="button" class="btn ghost" data-min="0">إيقاف الصيانة</button>
     </div>
-    <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
-    <h4 style="margin:0 0 6px">نافذة صيانة محددة</h4>
+    <hr class="s-ecd6309e">
+    <h4 class="s-ad7f18b1">نافذة صيانة محددة</h4>
     <div class="hint">اختر أجهزة أو قسماً كاملاً وفترة زمنية. يستمر جمع البيانات، لكن تتوقف التنبيهات ويُستبعد الوقت من تقارير SLA.</div>
     <div class="grid2">
       <label>النطاق<select id="mw-scope"></select></label>
@@ -1463,8 +1463,8 @@ http_targets:
     </div>
     <div class="modal-actions"><button type="button" class="btn primary mini" id="mw-add">جدولة النافذة</button></div>
     <div id="mw-list" class="alerts"></div>
-    <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
-    <h4 style="margin:0 0 6px">صيانة أسبوعية متكررة</h4>
+    <hr class="s-ecd6309e">
+    <h4 class="s-ad7f18b1">صيانة أسبوعية متكررة</h4>
     <div class="grid2">
       <label>النطاق<select id="ms-scope"></select></label>
       <label>اليوم<select id="ms-day">
@@ -1480,7 +1480,7 @@ http_targets:
     <div class="modal-actions"><button type="button" class="btn mini" id="ms-add">إضافة الجدول</button></div>
     <div id="ms-list" class="alerts"></div>
     <div class="modal-actions">
-      <button type="button" class="btn ghost" id="maint-close" style="margin-inline-start:auto">إغلاق</button>
+      <button type="button" class="btn ghost s-8c5865f3" id="maint-close">إغلاق</button>
     </div>
   </form>
 </dialog>
@@ -1490,7 +1490,7 @@ http_targets:
     <h3 id="tools-title">أداة تشخيص</h3>
     <div id="tools-body" class="tools-body"></div>
     <div class="modal-actions">
-      <button type="button" class="btn ghost" id="tools-close" style="margin-inline-start:auto">إغلاق</button>
+      <button type="button" class="btn ghost s-8c5865f3" id="tools-close">إغلاق</button>
     </div>
   </form>
 </dialog>
@@ -1509,7 +1509,7 @@ http_targets:
     <div id="rb-msg" class="msg" hidden></div>
     <div class="modal-actions">
       <button type="button" class="btn danger" id="rb-go">تأكيد إعادة التشغيل</button>
-      <button type="button" class="btn ghost" id="rb-cancel" style="margin-inline-start:auto">إلغاء</button>
+      <button type="button" class="btn ghost s-8c5865f3" id="rb-cancel">إلغاء</button>
     </div>
   </form>
 </dialog>
@@ -1528,9 +1528,9 @@ http_targets:
       <div><b>أندرويد — Chrome</b><span class="hint">قائمة ⋮ ← «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية» ← تأكيد.</span></div>
       <div><b>آيفون — Safari</b><span class="hint">زر المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية» ← إضافة.</span></div>
     </div>
-    <p class="hint" style="margin-top:10px">بعد التثبيت يفتح نبض بملء الشاشة مثل أي تطبيق، ويعمل الكاش للأصول عند بطء الشبكة.</p>
+    <p class="hint s-d2c171b1">بعد التثبيت يفتح نبض بملء الشاشة مثل أي تطبيق، ويعمل الكاش للأصول عند بطء الشبكة.</p>
     <div class="modal-actions">
-      <button type="button" class="btn ghost" id="pwa-close" style="margin-inline-start:auto">إغلاق</button>
+      <button type="button" class="btn ghost s-8c5865f3" id="pwa-close">إغلاق</button>
     </div>
   </form>
 </dialog>

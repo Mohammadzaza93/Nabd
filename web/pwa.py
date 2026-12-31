@@ -337,7 +337,7 @@ APP_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   </div>
 
   <div class="card">
-    <h1 style="font-size:16px">خطوات التثبيت</h1>
+    <h1 class="s-1444c6ea">خطوات التثبيت</h1>
     <div class="steps">
       <div class="step"><b>أندرويد — Chrome</b><span>افتح الرابط ← قائمة ⋮ أعلى المتصفح ← «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية» ثم تأكيد.</span></div>
       <div class="step"><b>آيفون — Safari</b><span>افتح الرابط في Safari ← زر المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية» ← إضافة.</span></div>

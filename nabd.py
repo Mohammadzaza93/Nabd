@@ -947,7 +947,7 @@ def _report_html(range_key="24h"):
         top_tr.append("<tr>" + "".join(f"<td>{esc(x)}</td>" for x in [
             d.get("name"), d.get("group"), d.get("outages"), sec(d.get("downtime")),
             sec(d.get("mttr")), pct(d.get("pct"))]) + "</tr>")
-    logo_html = f'<img src="{esc(logo_url)}" alt="logo" style="height:52px;max-width:180px;object-fit:contain">' if logo_url else ''
+    logo_html = f'<img class="s-91ce442e" src="{esc(logo_url)}" alt="logo">' if logo_url else ''
     html = """<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><script src="/static/boot.js"></script>
 <title>تقرير SLA - {org}</title>
 <link rel="stylesheet" href="/static/report.css"></head><body>
@@ -962,10 +962,10 @@ def _report_html(range_key="24h"):
   <div class=card>MTTR<b>{mttr}</b></div>
   <div class=card>تغطية القياس<b>{coverage}</b></div>
 </div>
-<h2 style="font-size:15px;margin:18px 0 6px">أكثر الأجهزة سقوطاً</h2>
+<h2 class="s-09499613">أكثر الأجهزة سقوطاً</h2>
 <table><thead><tr><th>الجهاز</th><th>المجموعة</th><th>انقطاعات</th><th>زمن التوقف</th><th>MTTR</th><th>التوفر</th></tr></thead>
 <tbody>{top_rows}</tbody></table>
-<h2 style="font-size:15px;margin:18px 0 6px">تفاصيل الأجهزة</h2>
+<h2 class="s-09499613">تفاصيل الأجهزة</h2>
 <table><thead><tr><th>الجهاز</th><th>IP</th><th>المجموعة</th><th>التوفر</th><th>RTT</th><th>انقطاعات</th><th>التوقف</th><th>MTTR</th><th>MTBF</th><th>عينات</th></tr></thead>
 <tbody>{rows}</tbody></table>
 <script src="/static/i18n.js" defer></script></body></html>""".format(
@@ -4236,7 +4236,7 @@ def _headers(resp):
     resp.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; script-src 'self'; script-src-attr 'none'; "
-        "style-src 'self'; style-src-attr 'unsafe-inline'; "
+        "style-src 'self'; style-src-attr 'none'; "
         "img-src 'self' data: blob:; "
         "connect-src 'self'; font-src 'self' data:; object-src 'none'; "
         "base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
