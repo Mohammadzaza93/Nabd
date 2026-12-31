@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: F821 -- أسماء الحالة تُنشأ في backend/init_state.py عند bootstrap()
 # -*- coding: utf-8 -*-
 """نبض (Nabd) - نظام مراقبة الشبكة
 ping دوري + تبعيات الأجهزة + إشعارات تيليجرام + لوحة تحكم عربية.
@@ -131,25 +132,6 @@ def _fail(msg):
 # تُهيّأ الإعدادات وقاعدة البيانات وكائنات التشغيل مرة واحدة عبر bootstrap()
 # بدل قراءتها وفتحها وقت الاستيراد. هذا يجعل ``import nabd`` بلا آثار جانبية.
 _STATE_READY = False
-
-# حالة تُهيّأ في backend/init_state.py عند bootstrap()؛ التصريح هنا
-# يجعل الأسماء معروفة قبل التهيئة ولأدوات الفحص.
-AUTH_BLOCK_SECONDS = AUTH_FAILS = AUTH_FAIL_LOCK = AUTH_MAX_FAILS = None
-AUTH_WINDOW_SECONDS = BASIC_AUTH_ENABLED = CFG = CFG_LOCK = None
-CHATS = COLLECTOR_PUBLISHER = COLLECTOR_SERVICE = DASH_HOST = None
-DASH_PORT = DBM = DISC = DISCOVER_LOCK = None
-DISC_ON = EMAIL = EVENTS_KEEP_DAYS = HB_HOUR = None
-INTERVAL = LIVE_SECONDS = METRICS_KEEP_DAYS = METRICS_ON = None
-METRICS_ROLLUP_KEEP_DAYS = METRICS_ROLLUP_ON = METRICS_STEP = MFA_SECRET = None
-NOTIF = PING_INTERVAL = PING_SAMPLES = PING_TIMEOUT = None
-PING_TRACKER = PROBE_TIMEOUT = RETENTION = RUNTIME = None
-SAMPLE_STORE = SCAN_LOCK = SCAN_STATE = SESSIONS = None
-SNMP = SNMP_ON = TG_ON = THRESH = None
-THRESHOLDS_DEFAULTS = TLS_CERT = TLS_KEY = TOKEN = None
-TOKEN_OK = WEBPUSH = WORKERS = _DR = None
-active_alerts = email_send = email_worker = notify = None
-sms_worker = tg_send = tg_worker = webhook_ready = None
-webhook_send = webhook_worker = None
 
 # مستوردات يستخدمها backend/init_state.py عبر فضاء أسماء هذه الوحدة.
 _INIT_STATE_IMPORTS = (Database, to_int, _load_cfg, FailureTracker,
@@ -2463,73 +2445,15 @@ def _security_warnings():
         log(f"تعذر فحص تحذيرات الأمان: {e}")
 
 
+
+
+
+from backend import main_entry as _main_entry
+
+
 def main():
-    bootstrap()
-    if "--setup" in sys.argv:
-        return cmd_setup()
-    if "--chat-id" in sys.argv:
-        return cmd_chat_id()
-    if "--test" in sys.argv:
-        return cmd_test()
-    if "--check" in sys.argv:
-        return cmd_check()
-    if "--db-health" in sys.argv:
-        return cmd_db_health()
-    if "--discover" in sys.argv:
-        return cmd_discover()
-    if "--scan" in sys.argv:
-        return cmd_scan()
-
-    DBM.on_event = log
-    init_db()
-    DEVS.update(load_devices())
-    if os.environ.get("NABD_DEMO") == "1" and not DEVS:
-        from backend.services.demo import seed_demo
-        seeded = seed_demo(add_device, list(DEVS))
-        DEVS.update(load_devices())
-        log(f"وضع العرض التجريبي: زُرع {seeded} جهاز عيّنة.")
-    if not DEVS:
-        log("لا توجد أجهزة بعد — أضفها من اللوحة بزر «＋ إضافة جهاز».")
-        if not os.path.exists(DEVICES_PATH):
-            try:
-                _write_csv_rows([], list(CSV_FIELDS))
-            except OSError as e:
-                log(f"تعذر إنشاء devices.csv: {e}")
-
-    tg_on = RUNTIME.get_tg_on() if RUNTIME is not None else TG_ON
-    if not tg_on:
-        log("تنبيه: تيليجرام غير مفعّل (أكمل config.yaml). الإشعارات ستظهر في هذه النافذة فقط.")
-    if not DASH_PW and DASH_HOST in ("0.0.0.0", "::"):
-        log("تحذير: لوحة التحكم مفتوحة لكل من يصل للشبكة بدون كلمة مرور. عيّن dashboard.password.")
-    _security_warnings()
-
-    threading.Thread(target=db_watchdog_loop, daemon=True, name="db-watchdog").start()
-    threading.Thread(target=tg_worker, daemon=True, name="telegram").start()
-    threading.Thread(target=email_worker, daemon=True, name="email").start()
-    threading.Thread(target=webhook_worker, daemon=True, name="webhook").start()
-    threading.Thread(target=sms_worker, daemon=True, name="sms").start()
-    threading.Thread(target=monitor_loop, daemon=True, name="monitor").start()
-    threading.Thread(target=discover_loop, daemon=True, name="discover").start()
-    threading.Thread(target=scan_loop, daemon=True, name="scan").start()
-    threading.Thread(target=snmp_loop, daemon=True, name="snmp").start()
-    threading.Thread(target=tg_command_loop, daemon=True, name="telegram-commands").start()
-    try:
-        start_passive_monitoring()
-    except Exception as e:
-        log(f"تعذر بدء المراقبة السلبية: {e}")
-    notify(f"🚀 بدأ نبض العمل — يراقب {len(DEVS)} جهاز\nالوقت: {now_str()}")
-
-    scheme = "https" if (TLS_CERT and TLS_KEY) else "http"
-    log(f"لوحة التحكم: {scheme}://localhost:{DASH_PORT}")
-    for ip in lan_ips():
-        log(f"              {scheme}://{ip}:{DASH_PORT}")
-    web = threading.Thread(target=web_supervisor, daemon=False, name="web")
-    web.start()
-    while web.is_alive():
-        try:
-            web.join(1)
-        except KeyboardInterrupt:
-            break
+    _main_entry.configure(namespace=lambda: globals())
+    return _main_entry.main()
 
 
 # أسماء الحالة التي تُنتجها bootstrap(). الوصول إليها قبل التهيئة يشغّلها تلقائياً
