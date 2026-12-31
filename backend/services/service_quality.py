@@ -33,15 +33,15 @@ def _get_cfg():
 
 
 def _notify():
-    return _DEPS["notify"]
+    return _DEPS["notify"]()
 
 
 def _db_exec():
-    return _DEPS["db_exec"]
+    return _DEPS["db_exec"]()
 
 
 def _log_event():
-    return _DEPS["log_event"]
+    return _DEPS["log_event"]()
 
 
 SERVICE_QUALITY_STATE = {"last": 0.0, "items": []}

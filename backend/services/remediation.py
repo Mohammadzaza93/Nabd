@@ -36,23 +36,23 @@ def _get_devs():
 
 
 def _db_exec():
-    return _DEPS["db_exec"]
+    return _DEPS["db_exec"]()
 
 
 def _log():
-    return _DEPS["log"]
+    return _DEPS["log"]()
 
 
 def _log_event():
-    return _DEPS["log_event"]
+    return _DEPS["log_event"]()
 
 
 def _notify():
-    return _DEPS["notify"]
+    return _DEPS["notify"]()
 
 
 def _active_alerts():
-    return _DEPS["active_alerts"]
+    return _DEPS["active_alerts"]()
 
 
 _REMEDIATION_LOCK = None
