@@ -580,7 +580,7 @@ def _backup(path):
 
 def normalize_device(data):
     """يحفظ الأجهزة إلى CSV. يُستدعى عند التعديل من الواجهة."""
-    return _normalize_device(data, valid_ip=lambda: valid_ip, parse_sensors=parse_sensors)
+    return _normalize_device(data, valid_ip=valid_ip, parse_sensors=parse_sensors)
 
 
 def add_device(data):

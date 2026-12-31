@@ -14,9 +14,17 @@ def configure(*, namespace):
     global _NAMESPACE
     _NAMESPACE = namespace
 
+def _bind(impl):
+    """يربط شيفرة التنفيذ بفضاء أسماء nabd مع الحفاظ على القيم الافتراضية."""
+    fn = types.FunctionType(impl.__code__, _NAMESPACE(), impl.__name__,
+                            impl.__defaults__)
+    fn.__kwdefaults__ = impl.__kwdefaults__
+    return fn
+
+
 
 def _problems_snapshot(*args, **kwargs):
-    fn = types.FunctionType(__problems_snapshot_impl.__code__, _NAMESPACE())
+    fn = _bind(__problems_snapshot_impl)
     return fn(*args, **kwargs)
 
 

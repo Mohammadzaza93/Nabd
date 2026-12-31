@@ -14,24 +14,32 @@ def configure(*, namespace):
     global _NAMESPACE
     _NAMESPACE = namespace
 
+def _bind(impl):
+    """يربط شيفرة التنفيذ بفضاء أسماء nabd مع الحفاظ على القيم الافتراضية."""
+    fn = types.FunctionType(impl.__code__, _NAMESPACE(), impl.__name__,
+                            impl.__defaults__)
+    fn.__kwdefaults__ = impl.__kwdefaults__
+    return fn
+
+
 
 def ack_alert(*args, **kwargs):
-    fn = types.FunctionType(_ack_alert_impl.__code__, _NAMESPACE())
+    fn = _bind(_ack_alert_impl)
     return fn(*args, **kwargs)
 
 
 def open_incident(*args, **kwargs):
-    fn = types.FunctionType(_open_incident_impl.__code__, _NAMESPACE())
+    fn = _bind(_open_incident_impl)
     return fn(*args, **kwargs)
 
 
 def update_incident(*args, **kwargs):
-    fn = types.FunctionType(_update_incident_impl.__code__, _NAMESPACE())
+    fn = _bind(_update_incident_impl)
     return fn(*args, **kwargs)
 
 
 def close_incidents(*args, **kwargs):
-    fn = types.FunctionType(_close_incidents_impl.__code__, _NAMESPACE())
+    fn = _bind(_close_incidents_impl)
     return fn(*args, **kwargs)
 
 

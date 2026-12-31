@@ -14,14 +14,22 @@ def configure(*, namespace):
     global _NAMESPACE
     _NAMESPACE = namespace
 
+def _bind(impl):
+    """يربط شيفرة التنفيذ بفضاء أسماء nabd مع الحفاظ على القيم الافتراضية."""
+    fn = types.FunctionType(impl.__code__, _NAMESPACE(), impl.__name__,
+                            impl.__defaults__)
+    fn.__kwdefaults__ = impl.__kwdefaults__
+    return fn
+
+
 
 def monitor_loop():
-    fn = types.FunctionType(_monitor_loop_impl.__code__, _NAMESPACE())
+    fn = _bind(_monitor_loop_impl)
     return fn()
 
 
 def discover_loop():
-    fn = types.FunctionType(_discover_loop_impl.__code__, _NAMESPACE())
+    fn = _bind(_discover_loop_impl)
     return fn()
 
 

@@ -14,29 +14,37 @@ def configure(*, namespace):
     global _NAMESPACE
     _NAMESPACE = namespace
 
+def _bind(impl):
+    """يربط شيفرة التنفيذ بفضاء أسماء nabd مع الحفاظ على القيم الافتراضية."""
+    fn = types.FunctionType(impl.__code__, _NAMESPACE(), impl.__name__,
+                            impl.__defaults__)
+    fn.__kwdefaults__ = impl.__kwdefaults__
+    return fn
+
+
 
 def _migrate_password_hash(*args, **kwargs):
-    fn = types.FunctionType(__migrate_password_hash_impl.__code__, _NAMESPACE())
+    fn = _bind(__migrate_password_hash_impl)
     return fn(*args, **kwargs)
 
 
 def _trusted_request_host(*args, **kwargs):
-    fn = types.FunctionType(__trusted_request_host_impl.__code__, _NAMESPACE())
+    fn = _bind(__trusted_request_host_impl)
     return fn(*args, **kwargs)
 
 
 def token_role(*args, **kwargs):
-    fn = types.FunctionType(_token_role_impl.__code__, _NAMESPACE())
+    fn = _bind(_token_role_impl)
     return fn(*args, **kwargs)
 
 
 def _record_failure(*args, **kwargs):
-    fn = types.FunctionType(__record_failure_impl.__code__, _NAMESPACE())
+    fn = _bind(__record_failure_impl)
     return fn(*args, **kwargs)
 
 
 def _write_guard(*args, **kwargs):
-    fn = types.FunctionType(__write_guard_impl.__code__, _NAMESPACE())
+    fn = _bind(__write_guard_impl)
     return fn(*args, **kwargs)
 
 

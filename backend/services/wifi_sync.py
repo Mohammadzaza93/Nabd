@@ -41,7 +41,7 @@ def routeros_wifi_sync():
             "error": "لا جهاز مراقَب بعنوان راوتر الاكتشاف لربط عملاء RouterOS به"},
             interval=600)
         return 0
-    discover = _g('discover')
+    import discover
     result = discover.fetch_wifi_clients_result(_g('DISC'))
     if not result.get("ok"):
         _g('_source_health_update')("routeros", result, interval=600, aps=[ap])
@@ -80,7 +80,7 @@ def unifi_wifi_sync():
         _g('_source_health_update')("unifi", {"ok": True, "disabled": True,
                                         "clients": []}, interval=interval)
         return 0
-    discover = _g('discover')
+    import discover
 
     result = discover.fetch_unifi_clients_result(_g('CFG'))
     if not result.get("ok"):

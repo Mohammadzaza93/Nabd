@@ -14,19 +14,27 @@ def configure(*, namespace):
     global _NAMESPACE
     _NAMESPACE = namespace
 
+def _bind(impl):
+    """يربط شيفرة التنفيذ بفضاء أسماء nabd مع الحفاظ على القيم الافتراضية."""
+    fn = types.FunctionType(impl.__code__, _NAMESPACE(), impl.__name__,
+                            impl.__defaults__)
+    fn.__kwdefaults__ = impl.__kwdefaults__
+    return fn
+
+
 
 def _parse_syslog_message(*args, **kwargs):
-    fn = types.FunctionType(__parse_syslog_message_impl.__code__, _NAMESPACE())
+    fn = _bind(__parse_syslog_message_impl)
     return fn(*args, **kwargs)
 
 
 def _handle_passive_event(*args, **kwargs):
-    fn = types.FunctionType(__handle_passive_event_impl.__code__, _NAMESPACE())
+    fn = _bind(__handle_passive_event_impl)
     return fn(*args, **kwargs)
 
 
 def _syslog_listener(*args, **kwargs):
-    fn = types.FunctionType(__syslog_listener_impl.__code__, _NAMESPACE())
+    fn = _bind(__syslog_listener_impl)
     return fn(*args, **kwargs)
 
 

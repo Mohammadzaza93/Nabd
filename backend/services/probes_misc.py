@@ -14,19 +14,27 @@ def configure(*, namespace):
     global _NAMESPACE
     _NAMESPACE = namespace
 
+def _bind(impl):
+    """يربط شيفرة التنفيذ بفضاء أسماء nabd مع الحفاظ على القيم الافتراضية."""
+    fn = types.FunctionType(impl.__code__, _NAMESPACE(), impl.__name__,
+                            impl.__defaults__)
+    fn.__kwdefaults__ = impl.__kwdefaults__
+    return fn
+
+
 
 def check_http(*args, **kwargs):
-    fn = types.FunctionType(_check_http_impl.__code__, _NAMESPACE())
+    fn = _bind(_check_http_impl)
     return fn(*args, **kwargs)
 
 
 def tcp_alive(*args, **kwargs):
-    fn = types.FunctionType(_tcp_alive_impl.__code__, _NAMESPACE())
+    fn = _bind(_tcp_alive_impl)
     return fn(*args, **kwargs)
 
 
 def affected_by(*args, **kwargs):
-    fn = types.FunctionType(_affected_by_impl.__code__, _NAMESPACE())
+    fn = _bind(_affected_by_impl)
     return fn(*args, **kwargs)
 
 
