@@ -2,6 +2,7 @@
  * only when English is selected (see boot.js / i18n.js). Also parsed by
  * backend/i18n.py for server-side notifications and exports. */
 window.NabdI18nDict = {
+"أهم الأجهزة والمشاكل": "Top hosts / problems",
 "جرّب الديمو": "Try the demo",
 "▶ جرّب الديمو بدون تسجيل دخول": "▶ Try the demo without signing in",
 "وضع العرض التجريبي — الأجهزة المعروضة عيّنات للتجربة والقراءة فقط.": "Demo mode — sample devices, read-only.",

@@ -215,7 +215,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 
   <div class="card widget-block s-d6f2af6e" id="top-hosts-card" data-widget="tophosts">
     <div class="s-34136d3c">
-      <h3 class="s-11696618">Top Hosts / Problems</h3>
+      <h3 class="s-11696618">أهم الأجهزة والمشاكل</h3>
       <div class="rowline s-ca6f5db4">
         <input class="s-532b4039" id="top-hosts-q" placeholder="بحث...">
         <select id="top-hosts-filter">

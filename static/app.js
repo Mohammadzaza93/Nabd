@@ -696,6 +696,11 @@ function render(){
   for (const k of ["total", "up", "down", "unreachable", "unknown"]){
     $("c-" + k).textContent = j.counts[k] ?? 0;
   }
+  // تبسيط: بطاقتا «لا يمكن الوصول» و«قيد الفحص» تظهران فقط عند الحاجة
+  for (const k of ["unreachable", "unknown"]){
+    const card = document.querySelector(`#summary-cards [data-filter="${k}"]`);
+    if (card) card.hidden = !(j.counts[k] > 0) && state.filter !== k;
+  }
   document.body.dataset.role = j.role || "admin";
   $("logoutbtn").hidden = !j.auth;
   if (j.role === "viewer" && state.view === "db") setView("devices");
@@ -5993,7 +5998,7 @@ const WIDGETS = [
   {id:"hero", label:"شريط الحالة العلوي"},
   {id:"cards", label:"بطاقات الحالة"},
   {id:"problems", label:"أعلى الأجهزة مشاكلًا"},
-  {id:"tophosts", label:"Top Hosts / Problems"},
+  {id:"tophosts", label:"أهم الأجهزة والمشاكل"},
   {id:"summary", label:"ملخص الأجهزة"},
   {id:"talkers", label:"أكثر الأجهزة كلامًا"},
   {id:"svcq", label:"جودة الخدمات والبورتات"},
