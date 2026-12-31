@@ -6780,3 +6780,29 @@ if ($("update-check")) $("update-check").addEventListener("click", async () => {
       msg("update-msg", "تعذر الوصول إلى GitHub للتحقق من التحديثات", "err");
   } catch(e){ msg("update-msg", e.message, "err"); }
 });
+
+/* تفضيلات الدور على الخادم: اللغة والثيم يتبعان المستخدم عبر الأجهزة */
+let prefsLoaded = false;
+async function loadServerPrefs(){
+  try {
+    const j = await fetch("/api/prefs").then(r => r.json());
+    prefsLoaded = true;
+    if (j.theme && document.documentElement.dataset.theme !== j.theme){
+      document.documentElement.dataset.theme = j.theme;
+      try { localStorage.setItem("nabd.theme", j.theme); } catch(e){}
+    }
+    if (j.language && window.NabdI18n && NabdI18n.lang !== j.language)
+      NabdI18n.setLang(j.language);
+  } catch(e){}
+}
+function saveServerPrefs(patch){
+  if (!prefsLoaded) return;
+  fetch("/api/prefs", {method: "PUT",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(patch)}).catch(() => {});
+}
+document.addEventListener("nabd:langchange", (e) =>
+  saveServerPrefs({language: e.detail.lang}));
+if ($("themebtn")) $("themebtn").addEventListener("click", () =>
+  saveServerPrefs({theme: document.documentElement.dataset.theme}));
+loadServerPrefs();
