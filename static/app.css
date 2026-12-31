@@ -1171,3 +1171,23 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .fix-head h3{font-size:15px}
   .fix-ops .btn{flex:1 1 auto;min-height:42px}
 }
+
+/* Language toggle (injected by static/i18n.js; kept in CSS for strict CSP) */
+#nabd-lang-toggle{font-weight:700;white-space:nowrap}
+.nabd-lang-floating{position:fixed;inset-inline-end:16px;bottom:16px;z-index:2000;
+  min-height:42px;padding:9px 16px;border-radius:999px;border:1px solid rgba(127,150,180,.45);
+  background:#162235;color:#edf3fb;cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.3);font:inherit}
+[dir='ltr'] .snmp-table th,[dir='ltr'] .topdown th,[dir='ltr'] .topdown td,
+[dir='ltr'] .client dd{text-align:left}
+@media (max-width:991.98px){
+  /* Drawer slides from inline-start; keep desktop column layout (the
+     <=860px bottom-bar rules would turn it into a wrapped row). */
+  .sidebar{left:auto;right:auto;inset-inline-start:0;inset-inline-end:auto;
+    border-inline-end:1px solid var(--line);border-inline-start:0;
+    flex-direction:column;flex-wrap:nowrap;align-items:stretch}
+  html[dir='ltr'] .sidebar{transform:translateX(-105%)}
+  html[dir='ltr'] body.nav-open .sidebar{transform:translateX(0)}
+  .sidebar button{flex:none;width:100%;flex-direction:row;gap:11px;
+    padding:10px 12px;font-size:13.5px;text-align:start}
+  .sidebar .more-btn{display:none}
+}

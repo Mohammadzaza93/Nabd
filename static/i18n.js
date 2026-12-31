@@ -207,27 +207,11 @@
     btn.lang = lang === "en" ? "ar" : "en";
   }
 
-  function ensureStyle() {
-    if (document.getElementById("nabd-i18n-style")) return;
-    var style = document.createElement("style");
-    style.id = "nabd-i18n-style";
-    style.textContent =
-      "#nabd-lang-toggle{font-weight:700;white-space:nowrap}" +
-      ".nabd-lang-floating{position:fixed;inset-inline-end:16px;bottom:16px;z-index:2000;" +
-      "min-height:42px;padding:9px 16px;border-radius:999px;border:1px solid rgba(127,150,180,.45);" +
-      "background:#162235;color:#edf3fb;cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.3);font:inherit}" +
-      "[dir='ltr'] .snmp-table th,[dir='ltr'] .topdown th,[dir='ltr'] .topdown td," +
-      "[dir='ltr'] .client dd{text-align:left}" +
-      "@media (max-width:900px){[dir='ltr'] .sidebar{left:0;right:auto;border-right:1px solid var(--line);border-left:0}}";
-    document.head.appendChild(style);
-  }
-
   function apply() {
     applying = true;
     try {
       document.documentElement.lang = lang;
       document.documentElement.dir = lang === "en" ? "ltr" : "rtl";
-      ensureStyle();
       ensureToggle();
       if (lang === "en") translateNode(document.body);
       else restoreNode(document.body);

@@ -11,3 +11,9 @@ h1{margin:0;font-size:19px}
 p{color:var(--mut);font-size:13.5px;line-height:1.7}
 button{margin-top:14px;min-height:44px;padding:10px 20px;border:0;border-radius:10px;
   background:var(--accent);color:#fff;font:inherit;font-weight:700;cursor:pointer}
+
+/* Language toggle (injected by static/i18n.js; kept in CSS for strict CSP) */
+#nabd-lang-toggle{font-weight:700;white-space:nowrap}
+.nabd-lang-floating{position:fixed;inset-inline-end:16px;bottom:16px;z-index:2000;
+  min-height:42px;padding:9px 16px;border-radius:999px;border:1px solid rgba(127,150,180,.45);
+  background:#162235;color:#edf3fb;cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.3);font:inherit}

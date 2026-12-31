@@ -42,3 +42,9 @@ a.app-link{display:flex;align-items:center;justify-content:center;gap:8px;min-he
 a.app-link:hover{color:var(--tx);border-color:var(--line2);background:rgba(255,255,255,.02)}
 .foot{margin-top:4px;color:var(--mut);font-size:11.5px;text-align:center}
 @media (max-width:860px){.shell{grid-template-columns:1fr;max-width:480px}.hero{display:none}}
+
+/* Language toggle (injected by static/i18n.js; kept in CSS for strict CSP) */
+#nabd-lang-toggle{font-weight:700;white-space:nowrap}
+.nabd-lang-floating{position:fixed;inset-inline-end:16px;bottom:16px;z-index:2000;
+  min-height:42px;padding:9px 16px;border-radius:999px;border:1px solid rgba(127,150,180,.45);
+  background:#162235;color:#edf3fb;cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.3);font:inherit}

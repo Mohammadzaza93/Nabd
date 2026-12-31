@@ -5698,6 +5698,7 @@ function renderMap(){
     const showSub = (state.mapView ? state.mapView.k : 1) >= 0.85;
     const kind = ({router:"راوتر",switch:"سويتش",camera:"كاميرا",server:"سيرفر",printer:"طابعة",pc:"كمبيوتر",ap:"AP",wifi:"Wi-Fi",internet:"إنترنت",ups:"UPS",nvr:"NVR",dvr:"DVR"}[(d.kind||"").toLowerCase()] || "");
     const t1 = svgNode("text", {x: -half + 38, y: showSub ? -3 : 3, fill: "var(--tx)", "font-size": "12", "font-weight": "700"});
+    t1.setAttribute("data-i18n-skip", "1");  // device name: user data, never translate
     t1.textContent = showLabels ? (d.name.length > 14 ? d.name.slice(0, 13) + "…" : d.name) : "";
     const sub = (d.ip || "") + (kind ? " · " + kind : (d.group ? " · " + d.group : ""));
     const t2 = svgNode("text", {x: -half + 38, y: 14, fill: "var(--mut)", "font-size": "9.5"});
