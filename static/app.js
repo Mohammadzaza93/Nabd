@@ -6721,3 +6721,46 @@ document.addEventListener('click',(e)=>{ const b=e.target.closest && e.target.cl
 let _apmT=null;
 document.addEventListener('input',(e)=>{ if(e.target && e.target.id==='apm-q'){ clearTimeout(_apmT); _apmT=setTimeout(()=>loadApm(), 300); } });
 document.addEventListener('change',(e)=>{ if(e.target && (e.target.id==='apm-service' || e.target.id==='apm-kind')) loadApm(); });
+
+/* Web Push: اشتراك هذا الجهاز في تنبيهات المتصفح */
+function pushMsg(t, cls){ msg("push-msg", t, cls); }
+function urlB64ToBytes(s){
+  const pad = "=".repeat((4 - s.length % 4) % 4);
+  const raw = atob((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+async function pushRegistration(){
+  if (!("serviceWorker" in navigator) || !("PushManager" in window))
+    throw new Error("المتصفح لا يدعم إشعارات Push");
+  return navigator.serviceWorker.ready;
+}
+if ($("push-enable")) $("push-enable").addEventListener("click", async () => {
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error("لم يُمنح إذن الإشعارات");
+    const reg = await pushRegistration();
+    const {key} = await fetch("/api/push/key").then(r => r.json());
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true, applicationServerKey: urlB64ToBytes(key)});
+    await postJSON("/api/push/subscribe", sub.toJSON());
+    pushMsg("فُعّلت إشعارات هذا الجهاز ✓", "ok");
+  } catch(e){ pushMsg(e.message, "err"); }
+});
+if ($("push-disable")) $("push-disable").addEventListener("click", async () => {
+  try {
+    const reg = await pushRegistration();
+    const sub = await reg.pushManager.getSubscription();
+    if (sub){
+      await postJSON("/api/push/unsubscribe", {endpoint: sub.endpoint});
+      await sub.unsubscribe();
+    }
+    pushMsg("أُوقفت إشعارات هذا الجهاز", "ok");
+  } catch(e){ pushMsg(e.message, "err"); }
+});
+if ($("push-test")) $("push-test").addEventListener("click", async () => {
+  try {
+    const j = await postJSON("/api/push/test", {});
+    pushMsg(j.ok ? "أُرسل الاختبار إلى " + j.sent + " جهاز" :
+      "لا أجهزة مشتركة بعد — فعّل الإشعارات أولاً", j.ok ? "ok" : "err");
+  } catch(e){ pushMsg(e.message, "err"); }
+});

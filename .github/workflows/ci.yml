@@ -56,6 +56,9 @@ jobs:
       - name: i18n coverage (no untranslated Arabic UI text)
         run: python tools/check_i18n.py
 
+      - name: Web Push tests
+        run: python -m pytest tests/test_webpush.py -q
+
       - name: Install PostgreSQL client tools
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
 

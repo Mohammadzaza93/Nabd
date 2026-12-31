@@ -49,7 +49,7 @@ def manifest_for_language(language):
     manifest["dir"] = "ltr" if lang == "en" else "rtl"
     return manifest
 
-_VERSION = "5"
+_VERSION = "6"
 
 MANIFEST = {
     "id": "/",
@@ -235,6 +235,19 @@ self.addEventListener("activate", (e) => {
 
 self.addEventListener("message", (e) => {
   if (e.data && e.data.type === "SKIP_WAITING") self.skipWaiting();
+});
+
+self.addEventListener("push", (e) => {
+  let data = {};
+  try { data = e.data ? e.data.json() : {}; } catch (err) {
+    data = {body: e.data ? e.data.text() : ""};
+  }
+  e.waitUntil(self.registration.showNotification(data.title || "Nabd", {
+    body: data.body || "",
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    data: {url: data.url || "/"},
+  }));
 });
 
 self.addEventListener("notificationclick", (e) => {

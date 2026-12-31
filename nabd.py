@@ -408,6 +408,9 @@ def _init_state():
 
     # خدمة الإشعارات: منطق النقل في backend/services/notifications.py،
     # وتُحقن الإعدادات المتغيّرة كـ getters لتبقى قابلة لإعادة الربط.
+    global WEBPUSH
+    from backend.services.webpush import WebPushService
+    WEBPUSH = WebPushService(os.path.join(BASE, "webpush.json"), log=log)
     global NOTIFICATIONS, notify, tg_send, tg_worker, email_send, email_worker
     global webhook_send, chat_send, webhook_worker, sms_send, sms_worker, sms_ready, email_ready, webhook_ready
     global webhook_on, chat_kinds_on
@@ -423,6 +426,8 @@ def _init_state():
         escalation_lock=ESC_LOCK,
         get_notification_actions=lambda: (CFG.get('notification_actions') or []),
         get_language=lambda: language_from_config(CFG),
+        webpush_send=lambda text: threading.Thread(
+            target=WEBPUSH.send_all, args=(text,), daemon=True).start(),
         get_tg_on=lambda: RUNTIME.get_tg_on(), get_token=lambda: RUNTIME.token,
         get_chats=lambda: CHATS,
         emailq=EMAILQ, hookq=HOOKQ, smsq=SMSQ, outq=OUTQ,
@@ -4409,6 +4414,7 @@ from backend.api.clients import register as register_clients  # noqa: E402
 
 # مسارات الإشعارات (تيليجرام/Webhook/البريد) انتقلت إلى backend/api/notify.py
 from backend.api.notify import register as register_notify  # noqa: E402
+from backend.api.webpush import register as register_webpush  # noqa: E402
 
 # مسارات الفحص والاكتشاف انتقلت إلى backend/api/scan.py
 from backend.api.scan import register as register_scan  # noqa: E402
@@ -4529,6 +4535,8 @@ def _register_nabd_blueprints(app, runtime=None):
                      log=log, _write_guard=_write_guard, LEFT_AFTER=LEFT_AFTER,
                      get_snmp=lambda: SNMP, get_snmp_on=lambda: RUNTIME.get_snmp_on())
 
+    register_webpush(app, _write_guard=_write_guard,
+                     get_webpush=lambda: WEBPUSH, now_str=now_str)
     register_notify(app, _write_guard=_write_guard, now_str=now_str,
                     tg_send=tg_send, webhook_ready=webhook_ready,
                     webhook_send=webhook_send, email_send=email_send,

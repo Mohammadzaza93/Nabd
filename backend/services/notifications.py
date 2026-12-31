@@ -55,6 +55,7 @@ class NotificationService:
         escalation_lock,
         get_notification_actions=None,
         get_language=None,
+        webpush_send=None,
         get_tg_on,
         get_token,
         get_chats,
@@ -84,7 +85,8 @@ class NotificationService:
         self._get_escalation_state = get_escalation_state
         self._escalation_lock = escalation_lock
         self._get_notification_actions = get_notification_actions or (lambda: [])
-        self._get_language = get_language or (lambda: "ar")
+        self._get_language = get_language
+        self._webpush_send = webpush_send or (lambda: "ar")
         self._action_state = {}
         self._get_tg_on = get_tg_on
         self._get_token = get_token
@@ -447,6 +449,11 @@ class NotificationService:
             self.outq.put(final_text)
             for chat in self._get_chats():
                 _deliver("telegram", str(chat))
+        if _media_allowed("push") and self._webpush_send is not None:
+            try:
+                self._webpush_send(final_text)
+            except Exception:
+                pass
         self._enqueue_outbox(deliveries)
 
     # ------------------------------------------------------------ تيليجرام
