@@ -18,6 +18,7 @@ FAVICON = (
 
 LOGIN_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta charset="utf-8">
+<script>try{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr"}}catch(e){}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>تسجيل الدخول — نبض</title>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -128,11 +129,12 @@ document.getElementById("f").addEventListener("submit", async (e) => {
   } catch (err) { msg.textContent = "تعذر الاتصال بالخادم"; }
   go.disabled = false;
 });
-</script></body></html>
+</script><script src="/static/i18n.js?v=__V__" defer></script></body></html>
 """
 
 MARKETING_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<script>try{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr"}}catch(e){}</script><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="نبض — منصة عربية احترافية لمراقبة الشبكات والأجهزة والتنبيهات والتقارير.">
 <meta name="theme-color" content="#08111f"><title>نبض — رؤية أوضح لشبكتك</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -146,10 +148,11 @@ MARKETING_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <section class="section"><div class="section-head"><span class="eyebrow">مصمم لواقع الشبكات</span><h2>مناسب لمن يحتاج رؤية مستمرة</h2></div><div class="usecases"><div class="usecase"><b>مزودو الإنترنت</b><span>راقب الأبراج والروابط ونقاط الوصول والعملاء.</span></div><div class="usecase"><b>الشركات الصغيرة</b><span>احمِ الخوادم والكاميرات والإنترنت دون فريق NOC كامل.</span></div><div class="usecase"><b>فرق تقنية المعلومات</b><span>اختصر زمن اكتشاف العطل والتواصل بين الفريق.</span></div><div class="usecase"><b>المؤسسات والفروع</b><span>وحّد الرؤية والتقارير عبر مواقع متعددة.</span></div></div></section>
 <section class="section" id="plans"><div class="section-head"><span class="eyebrow">خطة تناسب حجمك</span><h2>ابدأ صغيرًا وتوسع بثقة</h2><p>الخطط التالية إطار تجاري مرن يمكن تخصيصه حسب عدد الأجهزة والدعم المطلوب.</p></div><div class="plans"><article class="plan"><h3>الأساسي</h3><p class="plan-desc">للشبكات الصغيرة والمكاتب التي تريد رؤية واضحة دون تعقيد.</p><ul><li>مراقبة الأجهزة والخدمات</li><li>تنبيهات وتقارير أساسية</li><li>نسخ احتياطية مشفرة</li></ul><a class="btn" href="/login">ابدأ التقييم</a></article><article class="plan featured"><span class="plan-badge">الأكثر طلبًا</span><h3>الاحترافي</h3><p class="plan-desc">لفرق تقنية المعلومات والشركات متعددة الأجهزة والفروع.</p><ul><li>SNMP وخريطة الشبكة والتشخيص</li><li>تقارير SLA وجدولة الإرسال</li><li>صلاحيات وMFA وتدقيق</li></ul><a class="btn primary" href="/login">ابدأ مع Nabd</a></article><article class="plan"><h3>مزودو الخدمة</h3><p class="plan-desc">للمشغلين ومزودي الإنترنت الذين يحتاجون تخصيصًا ودعمًا أوسع.</p><ul><li>مراقبة الروابط والعملاء والمواقع</li><li>هوية وتقارير قابلة للتخصيص</li><li>دعم نشر وتكاملات مخصصة</li></ul><a class="btn" href="/login">اطلب عرضًا مخصصًا</a></article></div></section>
 <section class="cta"><div><h2>جاهز لرؤية أفضل لشبكتك؟</h2><p>ثبّت Nabd داخل بيئتك وابدأ بإضافة أول جهاز خلال دقائق.</p></div><a class="btn primary" href="/login">انتقل إلى لوحة المراقبة</a></section></main>
-<footer class="foot"><span>© نبض — مراقبة الشبكة بوضوح وثقة</span><span><a href="/login">دخول آمن</a> · يعمل محليًا أو عبر Docker</span></footer></div></body></html>"""
+<footer class="foot"><span>© نبض — مراقبة الشبكة بوضوح وثقة</span><span><a href="/login">دخول آمن</a> · يعمل محليًا أو عبر Docker</span></footer></div><script src="/static/i18n.js?v=__V__" defer></script></body></html>"""
 
 PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta charset="utf-8">
+<script>try{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr"}}catch(e){}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0a1118">
@@ -1589,4 +1592,5 @@ http_targets:
 
 <script src="/static/vendor/bootstrap.bundle.min.js?v=__V__" defer></script>
 <script src="/static/qrcode.min.js?v=__V__" defer></script>
+<script src="/static/i18n.js?v=__V__" defer></script>
 <script src="/static/app.js?v=__V__" defer></script></body></html>"""

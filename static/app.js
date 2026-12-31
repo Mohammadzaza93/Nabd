@@ -190,11 +190,11 @@ function fillSelect(sel, first, values, current){
   sel.value = current;
 }
 function renderGroups(j){
-  const names = j.devices.map(d => d.name).sort((a, b) => a.localeCompare(b, "ar"));
+  const names = j.devices.map(d => d.name).sort((a, b) => a.localeCompare(b, (window.NabdI18n?NabdI18n.locale():"ar-SY")));
   const evn = $("ev-name");
   fillSelect(evn, "كل الأجهزة", names, evn.value);
   const gs = Array.from(new Set(j.devices.map(d => d.group).filter(Boolean)))
-    .sort((a, b) => a.localeCompare(b, "ar"));
+    .sort((a, b) => a.localeCompare(b, (window.NabdI18n?NabdI18n.locale():"ar-SY")));
   if (state.group && !gs.includes(state.group)) { state.group = ""; saveUi(); }
   if (gs.join("\u0000") === state.groups.join("\u0000")) return;
   state.groups = gs;
@@ -311,7 +311,7 @@ function renderLinks(j){
     box.appendChild(mk("div","hint","أضف أجهزة بنوع Tower/Dish/Sector/Starlink (أو AP/WiFi) لتظهر هنا."));
     return;
   }
-  devs.sort((a,b)=> ( (a.eff==="down"?2:a.eff==="unreachable"?1:0) - (b.eff==="down"?2:b.eff==="unreachable"?1:0) ) * -1 || (Number(b.rtt||0)-Number(a.rtt||0)) || String(a.name||'').localeCompare(String(b.name||''),'ar'));
+  devs.sort((a,b)=> ( (a.eff==="down"?2:a.eff==="unreachable"?1:0) - (b.eff==="down"?2:b.eff==="unreachable"?1:0) ) * -1 || (Number(b.rtt||0)-Number(a.rtt||0)) || String(a.name||'').localeCompare(String(b.name||''),(window.NabdI18n?NabdI18n.locale():"ar-SY")));
   devs.slice(0,12).forEach(d=>{
     const bad = d.eff==="down"||d.eff==="unreachable";
     const warn = (typeof d.rtt==='number' && d.rtt>=200);
@@ -364,7 +364,7 @@ function renderTopHosts(j){
     if (sort==="mem") return ((b.mem??-1)-(a.mem??-1)) || (b.score-a.score);
     if (sort==="latency") return ((b.rtt??-1)-(a.rtt??-1)) || (b.score-a.score);
     if (sort==="loss") return (b.fails-a.fails) || (b.score-a.score);
-    if (sort==="name") return String(a.d.name||"").localeCompare(String(b.d.name||""), "ar");
+    if (sort==="name") return String(a.d.name||"").localeCompare(String(b.d.name||""), (window.NabdI18n?NabdI18n.locale():"ar-SY"));
     return (b.score-a.score);
   });
   rows = rows.slice(0, 30);
@@ -427,7 +427,7 @@ function renderProblems(j){
     const sev = (rootDev && rootDev.eff==='down') || down>0 ? 2 : (unreach>0?1:0);
     g.down=down; g.unreach=unreach; g.sev=sev; g.rootDev=rootDev;
     return g;
-  }).sort((a,b)=> (b.sev-a.sev) || ((b.items.length)-(a.items.length)) || String(a.root).localeCompare(String(b.root),'ar'));
+  }).sort((a,b)=> (b.sev-a.sev) || ((b.items.length)-(a.items.length)) || String(a.root).localeCompare(String(b.root),(window.NabdI18n?NabdI18n.locale():"ar-SY")));
 
   const totalDown = probs.filter(d=>d.eff==='down').length;
   const totalUnreach = probs.filter(d=>d.eff==='unreachable').length;
@@ -531,13 +531,13 @@ function renderTable(j){
     return true;
   });
   rows.sort((a, b) => {
-    if (state.sort === "name") return a.name.localeCompare(b.name, "ar", {numeric:true});
+    if (state.sort === "name") return a.name.localeCompare(b.name, (window.NabdI18n?NabdI18n.locale():"ar-SY"), {numeric:true});
     if (state.sort === "latency"){
       const av = a.rtt == null ? -1 : a.rtt, bv = b.rtt == null ? -1 : b.rtt;
-      return bv - av || a.name.localeCompare(b.name, "ar", {numeric:true});
+      return bv - av || a.name.localeCompare(b.name, (window.NabdI18n?NabdI18n.locale():"ar-SY"), {numeric:true});
     }
     return (ORD[a.eff] ?? 9) - (ORD[b.eff] ?? 9) ||
-      a.name.localeCompare(b.name, "ar", {numeric:true});
+      a.name.localeCompare(b.name, (window.NabdI18n?NabdI18n.locale():"ar-SY"), {numeric:true});
   });
 
   $("count").textContent = rows.length + " / " + j.devices.length;
@@ -640,7 +640,7 @@ function renderSnmpChip(j){
     (!total ? "warn" : (ok === 0 ? "bad" : (ok < total ? "warn" : "ok")));
   chip.textContent = "SNMP " + ok + "/" + total;
   chip.title = "الأجهزة المستجيبة لـ SNMP في آخر دورة فحص: " + ok + " من " + total +
-    (p.finished ? " · آخر استعلام " + new Date(p.finished * 1000).toLocaleTimeString("ar-SY")
+    (p.finished ? " · آخر استعلام " + new Date(p.finished * 1000).toLocaleTimeString((window.NabdI18n?NabdI18n.locale():"ar-SY"))
                 : " · لم يُستعلم بعد") +
     " — اضغط للاستعلام الآن";
 }
@@ -677,7 +677,7 @@ function renderEvents(j){
     const pill = document.createElement("span");
     pill.className = "pill ev-" + e.type;
     pill.textContent = (EVC[e.type] || e.type);
-    pill.title = new Date(e.ts * 1000).toLocaleString("ar-SY");
+    pill.title = new Date(e.ts * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY"));
     cell.appendChild(pill);
     tr.appendChild(cell);
     frag.appendChild(tr);
@@ -803,7 +803,7 @@ async function load(){
     maybeNotifyChanges(state.data);
     setConn(state.paused ? "paused" : "live",
             state.paused ? "متوقف مؤقتاً" : (state.streamOn ? "مباشر (SSE)" : "مباشر"));
-    $("upd").textContent = "آخر تحديث: " + new Date().toLocaleTimeString("ar-SY");
+    $("upd").textContent = "آخر تحديث: " + new Date().toLocaleTimeString((window.NabdI18n?NabdI18n.locale():"ar-SY"));
     render();
     if (state.pendingDevice && state.data && Array.isArray(state.data.devices)){
       const dn = state.pendingDevice;
@@ -1489,7 +1489,7 @@ function renderDb(){
   const frag = document.createDocumentFragment();
   for (const b of list){
     const tr = document.createElement("tr");
-    tr.appendChild(td(new Date(b.ts * 1000).toLocaleString("ar-SY"), "sub"));
+    tr.appendChild(td(new Date(b.ts * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")), "sub"));
     tr.appendChild(td(b.reason || "—"));
     tr.appendChild(td(fmtBytes(b.bytes), "sub"));
     tr.appendChild(td(b.verified === true ? "✓ سليمة" :
@@ -1546,7 +1546,7 @@ async function dbHealth(){
     const r = await fetch("/api/db/health", {cache:"no-store"}).then(r => r.json());
     const h = r.health || {}, p = h.pool || {}, w = h.watchdog || {}, b = h.backups || {};
     const rows = [
-      "تقرير صحة قاعدة البيانات — " + new Date().toLocaleString("ar-SY"),
+      "تقرير صحة قاعدة البيانات — " + new Date().toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")),
       "• الحالة: " + (h.state === "good" ? "ممتازة" : h.state === "warning" ? "تحتاج انتباهاً" : "حرجة"),
       "• المحرك: " + (h.driver === "postgres" ? "PostgreSQL" : "SQLite"),
       "• الاتصال: " + (h.connected ? "متصل" : ("غير متصل — " + (h.error || ""))),
@@ -1812,7 +1812,7 @@ async function loadLicenseStatus(){
     if (j.configured) {
       $("license-customer").textContent = j.customer || "—";
       $("license-plan").textContent = j.plan || "—";
-      $("license-expires").textContent = j.expires_at ? new Date(Number(j.expires_at) * 1000).toLocaleDateString("ar") : "—";
+      $("license-expires").textContent = j.expires_at ? new Date(Number(j.expires_at) * 1000).toLocaleDateString(window.NabdI18n?NabdI18n.locale():"ar-SY") : "—";
       $("license-limit").textContent = j.device_limit == null ? "غير محدد" : String(j.device_limit);
       details.hidden = false;
     }
@@ -2351,9 +2351,9 @@ function drawTrafficChart(history){
   };
   mkPath(1, "var(--ok)", true);
   mkPath(2, "var(--info)", true);
-  const t0 = new Date(points[0][0] * 1000).toLocaleTimeString("ar-SY",
+  const t0 = new Date(points[0][0] * 1000).toLocaleTimeString((window.NabdI18n?NabdI18n.locale():"ar-SY"),
     {hour: "2-digit", minute: "2-digit"});
-  const t1 = new Date(points[points.length - 1][0] * 1000).toLocaleTimeString("ar-SY",
+  const t1 = new Date(points[points.length - 1][0] * 1000).toLocaleTimeString((window.NabdI18n?NabdI18n.locale():"ar-SY"),
     {hour: "2-digit", minute: "2-digit"});
   const l0 = svgNode("text", {x: L, y: H - 8, fill: "var(--mut)", "font-size": 11});
   l0.textContent = t0;
@@ -2424,7 +2424,7 @@ function renderSnmpPane(){
       ["Object ID", sys.objectid || "—"],
       ["الموقع", sys.location || "—"],
       ["جهة الاتصال", sys.contact || "—"],
-      ["آخر استعلام", s.at ? new Date(s.at * 1000).toLocaleString("ar-SY") : "—"],
+      ["آخر استعلام", s.at ? new Date(s.at * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")) : "—"],
     ];
     pane.appendChild(snmpTable(["الحقل", "القيمة"], rows));
   } else if (tab === "ports"){
@@ -2647,7 +2647,7 @@ function drawHistoryChart(points, defs, title, opts){
     drawSeries(rows, d, false);
   }
   const span = rows[rows.length - 1][0] - rows[0][0];
-  const tf = ts => new Date(ts * 1000).toLocaleString("ar-SY",
+  const tf = ts => new Date(ts * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY"),
     span > 172800 ? {month: "2-digit", day: "2-digit"} : {hour: "2-digit", minute: "2-digit"});
   const l0 = svgNode("text", {x: L, y: H - 7, fill: "var(--mut)", "font-size": 11});
   l0.textContent = tf(rows[0][0]);
@@ -2897,7 +2897,7 @@ async function loadSnmpDetail(name, force){
     state.detailSnmpAt = Date.now();
     renderSnmpPane();
     $("det-snmp-at").textContent = state.detailSnmp.at
-      ? "· آخر استعلام " + new Date(state.detailSnmp.at * 1000).toLocaleTimeString("ar-SY") : "";
+      ? "· آخر استعلام " + new Date(state.detailSnmp.at * 1000).toLocaleTimeString((window.NabdI18n?NabdI18n.locale():"ar-SY")) : "";
     setSnmpHint(state.detailSnmp.ok ? "" : ("تعذر: " + (state.detailSnmp.error || "لا استجابة")));
   } catch (e){
     setSnmpHint(e.message || "تعذر جلب بيانات SNMP", "bad");
@@ -2923,7 +2923,7 @@ function renderPorts(el, ports, at){
   if (at){
     const s = document.createElement("span");
     s.className = "hint";
-    s.textContent = "فُحص " + new Date(at * 1000).toLocaleString("ar-SY");
+    s.textContent = "فُحص " + new Date(at * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY"));
     el.appendChild(s);
   }
 }
@@ -2954,11 +2954,11 @@ function openDetail(name){
     ["يتبع", d.parent || "—"],
     ["الجهاز المسبب", d.blocked_by || "—"],
     ["التأخير", d.rtt == null ? "—" : Math.round(d.rtt) + " ms"],
-    ["آخر ظهور", d.last_ok == null ? "—" : new Date(d.last_ok * 1000).toLocaleString("ar-SY")],
+    ["آخر ظهور", d.last_ok == null ? "—" : new Date(d.last_ok * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY"))],
     ["منذ", d.since ? fmtDur(((state.data && state.data.now) || Date.now()/1000) - d.since) : "—"]
   ];
   if (d.maint_until && d.maint_until > ((state.data && state.data.now) || Date.now()/1000)) {
-    rows.push(["الصيانة", "مفعّلة حتى " + new Date(d.maint_until * 1000).toLocaleString("ar-SY")]);
+    rows.push(["الصيانة", "مفعّلة حتى " + new Date(d.maint_until * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY"))]);
   }
   for (const [k, v] of rows){
     const dt = document.createElement("dt"); dt.textContent = k;
@@ -3256,7 +3256,7 @@ function renderDeviceNotes(items){
     const item = document.createElement("div"); item.className = "note-item";
     const meta = document.createElement("div"); meta.className = "note-meta";
     const kind = document.createElement("span"); kind.className = "note-kind"; kind.textContent = noteKindLabel(n.kind);
-    const when = document.createElement("span"); when.textContent = n.ts ? new Date(n.ts*1000).toLocaleString("ar-SY") : "";
+    const when = document.createElement("span"); when.textContent = n.ts ? new Date(n.ts*1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")) : "";
     const who = document.createElement("span"); who.textContent = n.author ? ("— " + n.author) : "";
     const del = document.createElement("button"); del.type="button"; del.className="btn mini ghost note-del"; del.textContent="حذف";
     del.addEventListener("click", async () => {
@@ -3888,7 +3888,7 @@ async function loadAgents(){
       card.appendChild(mk('span','sev ' + (online ? 'info' : 'danger'), online ? 'متصل' : 'Offline'));
       const body=mk('div','msg');
       body.appendChild(mk('b','', name));
-      const last = a.last_seen ? new Date(a.last_seen*1000).toLocaleString('ar-SY') : '—';
+      const last = a.last_seen ? new Date(a.last_seen*1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")) : '—';
       const parts = [
         'آخر نبضة: ' + last,
         'إصدار: ' + (a.version || '—'),
@@ -3937,7 +3937,7 @@ async function loadAgents(){
           }
         }
         if(a.host_metrics_at){
-          body.appendChild(mk('div','meta','\u0622\u062e\u0631 \u0645\u0642\u0627\u064a\u064a\u0633: ' + new Date(a.host_metrics_at*1000).toLocaleString('ar-SY')));
+          body.appendChild(mk('div','meta','\u0622\u062e\u0631 \u0645\u0642\u0627\u064a\u064a\u0633: ' + new Date(a.host_metrics_at*1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY"))));
         }
       } else {
         body.appendChild(mk('div','meta','\u0645\u0642\u0627\u064a\u064a\u0633 \u0627\u0644\u062e\u0627\u062f\u0645: \u0644\u0645 \u062a\u0635\u0644 \u0628\u0639\u062f (\u062d\u062f\u0651\u062b \u0627\u0644\u0648\u0643\u064a\u0644 \u0625\u0644\u0649 v2 \u0623\u0648 \u0641\u0639\u0651\u0644 collect_host_metrics).'));
@@ -4176,7 +4176,7 @@ function renderFixProblems(){
     badge.textContent = problems.length;
     badge.className = "badge" + (problems.length ? "" : " zero");
   }
-  const last = P.last_check ? new Date(P.last_check * 1000).toLocaleTimeString("ar-SY") : "—";
+  const last = P.last_check ? new Date(P.last_check * 1000).toLocaleTimeString((window.NabdI18n?NabdI18n.locale():"ar-SY")) : "—";
   $("problems-summary").textContent = problems.length
     ? ("مشاكل نشطة: " + problems.length + " · حرجة: " + (c.critical || 0) +
        " · تحذيرات: " + (c.warning || 0) + " · آخر فحص " + last)
@@ -4341,7 +4341,7 @@ function renderSnmpDownDevices(j){
     fill.style.width = "100%";
     bar.appendChild(fill);
     row.append(head, bar);
-    const at = d.snmp_at ? new Date(d.snmp_at * 1000).toLocaleString("ar-SY") : "غير معروف";
+    const at = d.snmp_at ? new Date(d.snmp_at * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")) : "غير معروف";
     row.title = (d.snmp_error || "لا استجابة SNMP") + " · آخر محاولة: " + at + " · " + d.ip;
     row.addEventListener("click", () => openDetail(d.name));
     box.appendChild(row);
@@ -4455,7 +4455,7 @@ function renderAlerts(){
       body.appendChild(mk("div", "meta",
         "الحالة: " + (ACK_LBL[a.ack_status] || a.ack_status) +
         (a.ack_note ? " · ملاحظة: " + a.ack_note : "") +
-        (a.ack_at ? " · " + new Date(a.ack_at * 1000).toLocaleString("ar-SY") : "")));
+        (a.ack_at ? " · " + new Date(a.ack_at * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")) : "")));
     }
     if (a.type === "device_down" && a.name){
       const sug = mk("div", "meta", "");
@@ -4514,7 +4514,7 @@ function renderAlerts(){
     card.appendChild(mk("span", "sev info", "صيانة"));
     const body = mk("div", "msg");
     body.appendChild(mk("b", "", m.name));
-    body.appendChild(mk("div", "meta", "حتى " + until.toLocaleString("ar-SY") +
+    body.appendChild(mk("div", "meta", "حتى " + until.toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")) +
       " · متبقٍ " + fmtDur(left)));
     card.appendChild(body);
     const ops = mk("div", "ops");
@@ -4551,7 +4551,7 @@ function openMaint(name){
   const opts = $("maint-opts");
   if (opts) opts.hidden = !name;
   const d = name ? ((state.data && state.data.devices) || []).find(x => x.name === name) : null;
-  const until = d && d.maint_until ? new Date(d.maint_until * 1000).toLocaleString("ar-SY") : "";
+  const until = d && d.maint_until ? new Date(d.maint_until * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")) : "";
   $("maint-text").textContent = !name
     ? "حدّد أجهزة أو قسماً كاملاً وفترة زمنية. يستمر جمع البيانات، وتتوقف التنبيهات وتُستبعد الفترة من تقارير SLA."
     : (until
@@ -4590,8 +4590,8 @@ function fillScopeSelect(sel){
 }
 function schedMeta(s){
   if (s.kind === "oneoff" && s.starts_at && s.ends_at){
-    const a = new Date(s.starts_at * 1000).toLocaleString("ar-SY");
-    const b = new Date(s.ends_at * 1000).toLocaleString("ar-SY");
+    const a = new Date(s.starts_at * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY"));
+    const b = new Date(s.ends_at * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY"));
     return a + " ← " + b;
   }
   if (s.weekday == null) return "—";
@@ -4696,7 +4696,7 @@ function updateMaintHint(){
   const d = ((state.data && state.data.devices) || []).find(x => x.name === state.detailName);
   const until = d && d.maint_until ? new Date(d.maint_until * 1000) : null;
   el.textContent = until && until.getTime() > Date.now()
-    ? "مفعّل حتى " + until.toLocaleString("ar-SY") + " — لن تُرسل تنبيهات."
+    ? "مفعّل حتى " + until.toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")) + " — لن تُرسل تنبيهات."
     : "غير مفعّل — تُرسل التنبيهات عند أي مشكلة.";
 }
 async function doMaint(name, minutes){
@@ -4755,7 +4755,7 @@ function renderReports(){
     bigCard("تغطية القياس", s.coverage_pct == null ? "—" : s.coverage_pct + "%",
       s.coverage_pct == null ? "" : (s.coverage_pct >= 95 ? "ok" : (s.coverage_pct >= 80 ? "warn" : "bad")))
   );
-  const fmtT = (t)=> new Date(t*1000).toLocaleString("ar-SY-u-nu-latn",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"});
+  const fmtT = (t)=> new Date(t*1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY"),{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"});
   $("rep-hint").textContent = "المدة: " + range + " · " + fmtT(rep.since) + " ← " + fmtT(rep.until) +
     (s.coverage_pct != null && s.coverage_pct < 95
       ? " · تنبيه: تغطية القياس " + s.coverage_pct + "% فقط، فالنسب محسوبة من العيّنات الموجودة" : "") +
@@ -4880,7 +4880,7 @@ function mapLayout(devs){
   }
   // roots grouped by group for visual separation
   const roots = devs.filter(d => !isChild.has(d.name)).map(d => d.name)
-    .sort((a,b)=>((byName.get(a)?.group||"") .localeCompare((byName.get(b)?.group||""),"ar") || a.localeCompare(b,"ar")));
+    .sort((a,b)=>((byName.get(a)?.group||"") .localeCompare((byName.get(b)?.group||""),(window.NabdI18n?NabdI18n.locale():"ar-SY")) || a.localeCompare(b,(window.NabdI18n?NabdI18n.locale():"ar-SY"))));
   const narrow = $("mapwrap").clientWidth < 700;
   const nodeW = 168, nodeH = 50, gapX = 72, gapY = 18, padX = 50, padY = 40;
   const maxRows = narrow ? 10 : 14; // wrap a level into multiple columns when long
@@ -4902,7 +4902,7 @@ function mapLayout(devs){
     level.sort((a,b)=>{
       const pa = byName.get(a)?.parent||"", pb = byName.get(b)?.parent||"";
       const ga = byName.get(a)?.group||"", gb = byName.get(b)?.group||"";
-      return pa.localeCompare(pb,"ar") || ga.localeCompare(gb,"ar") || a.localeCompare(b,"ar");
+      return pa.localeCompare(pb,(window.NabdI18n?NabdI18n.locale():"ar-SY")) || ga.localeCompare(gb,(window.NabdI18n?NabdI18n.locale():"ar-SY")) || a.localeCompare(b,(window.NabdI18n?NabdI18n.locale():"ar-SY"));
     });
     const cols = Math.ceil(level.length / maxRows) || 1;
     level.forEach((n, i) => {
@@ -4916,7 +4916,7 @@ function mapLayout(devs){
     });
     // advance by number of sub-columns used in this level
     levelIndex += cols;
-    level = level.flatMap(n => (kids.get(n) || []).slice().sort((a,b)=>a.localeCompare(b,"ar")));
+    level = level.flatMap(n => (kids.get(n) || []).slice().sort((a,b)=>a.localeCompare(b,(window.NabdI18n?NabdI18n.locale():"ar-SY"))));
   }
   const W = Math.max(narrow ? 700 : 1100, maxX + nodeW + padX);
   const H = Math.max(narrow ? 520 : 560, maxY + nodeH + padY);
@@ -4991,7 +4991,7 @@ function renderHistory(){
   for (const e of j.events){
     const tr = document.createElement("tr");
     const when = new Date(e.ts * 1000);
-    tr.appendChild(td(when.toLocaleString("ar-SY"), "sub"));
+    tr.appendChild(td(when.toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")), "sub"));
     tr.appendChild(td(fmtDur(j.now - e.ts) + " مضت", "sub"));
     tr.appendChild(td(e.name || "—"));
     tr.appendChild(td(e.ip || "—", "sub"));
@@ -5057,7 +5057,7 @@ function renderAudit(){
   const frag = document.createDocumentFragment();
   for (const e of (j.entries || [])){
     const tr = document.createElement("tr");
-    tr.appendChild(td(new Date(e.ts * 1000).toLocaleString("ar-SY"), "sub"));
+    tr.appendChild(td(new Date(e.ts * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")), "sub"));
     tr.appendChild(td(e.role === "admin" ? "مدير" : (e.role === "viewer" ? "مشاهد" : (e.role || "—")), "sub"));
     tr.appendChild(td(e.ip || "—", "sub"));
     tr.appendChild(td(auLabel(e.action)));
@@ -5108,9 +5108,9 @@ function renderIncidents(j){
       mk("span", "pill " + (x.ended == null ? "st-down" : "st-up"),
         x.kind === "reboot" ? "حدث" : (x.ended == null ? "مستمر" : "انتهى")));
     card.append(head, mk("div", "inc-cause", "السبب المرجّح: " + x.cause));
-    let when = "بدأ " + new Date(x.started * 1000).toLocaleString("ar-SY");
+    let when = "بدأ " + new Date(x.started * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY"));
     if (x.kind !== "reboot"){
-      if (x.ended != null) when += " · انتهى " + new Date(x.ended * 1000).toLocaleString("ar-SY");
+      if (x.ended != null) when += " · انتهى " + new Date(x.ended * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY"));
       when += " · المدة " + fmtDur(x.duration);
     }
     card.appendChild(mk("div", "muted", when));
@@ -5224,7 +5224,7 @@ function clientRow(c, ap, now){
   line.append(mk("span", "pill " + CL_PILL[c.status], CL_LBL[c.status]), who, sig,
     mk("span", "client-time sub", time));
   const list = mk("dl", "detail-grid");
-  const when = (t) => t ? new Date(t * 1000).toLocaleString("ar-SY") : null;
+  const when = (t) => t ? new Date(t * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")) : null;
   const mbps = (v) => v == null ? null : v + " Mbps";
   for (const [label, value] of [
     ["عنوان IP", c.ip || "غير معروف"],
@@ -5370,8 +5370,8 @@ function renderSummary(j){
   const today = new Date(j.now * 1000);
   for (let back = 6; back >= 0; back--){
     const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() - back);
-    days.push({key: day.toDateString(), name: back ? day.toLocaleDateString("ar-SY", {weekday:"short"}) : "اليوم",
-      full: day.toLocaleDateString("ar-SY", {weekday:"long", day:"numeric", month:"long"}), n: 0});
+    days.push({key: day.toDateString(), name: back ? day.toLocaleDateString((window.NabdI18n?NabdI18n.locale():"ar-SY"), {weekday:"short"}) : "اليوم",
+      full: day.toLocaleDateString((window.NabdI18n?NabdI18n.locale():"ar-SY"), {weekday:"long", day:"numeric", month:"long"}), n: 0});
   }
   const byName = new Map();
   for (const x of j.starts){
@@ -5888,7 +5888,7 @@ if ($("mfa-disable")) $("mfa-disable").addEventListener("click", async () => {
 });
 
 // رموز API
-function fmtTs(ts){ return ts ? new Date(ts * 1000).toLocaleString("ar-SY") : "—"; }
+function fmtTs(ts){ return ts ? new Date(ts * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")) : "—"; }
 async function loadTokens(){
   const body = $("tok-tbody");
   if (!body) return;
@@ -6228,7 +6228,7 @@ function renderHealth(){
   const ltr = (t)=>{ const s=mk("span","ltr",t); s.dir="ltr"; return s; };
   const rows = [];
   const r1 = mk("div",""); r1.append("الإصدار: ", ltr(app.version||"—"), " · PID: ", ltr(String(app.pid||"—")),
-    " · بدأ: ", mk("span","",(app.started ? new Date(app.started * 1000).toLocaleString("ar-SY-u-nu-latn") : "—")));
+    " · بدأ: ", mk("span","",(app.started ? new Date(app.started * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")) : "—")));
   rows.push(r1);
   rows.push(mk("div", "", "فاصل الفحص: " + (mon.interval || "—") + " ث · العمال: " + (mon.workers || "—")));
   const poll = sn.poll || {};
@@ -6257,7 +6257,7 @@ function renderHealth(){
     const c = document.createElement("td");
     c.appendChild(mk("span", "pill " + (s.ok ? "st-up" : "st-down"), s.ok ? "سليم" : "خطأ"));
     tr.appendChild(c);
-    tr.appendChild(td(s.at ? new Date(s.at * 1000).toLocaleString("ar-SY") : "—", "sub"));
+    tr.appendChild(td(s.at ? new Date(s.at * 1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")) : "—", "sub"));
     tr.appendChild(td(s.error || "—", "sub"));
     frag.appendChild(tr);
   }
@@ -6465,7 +6465,7 @@ function renderNoc(){
     if(items.length>10) card.appendChild(mk("div","meta","+"+(items.length-10)+" جهاز"));
     map.appendChild(card);
   }
-  $("noc-updated").textContent = "آخر تحديث: " + new Date().toLocaleString("ar-SY") + (state.paused?" · متوقف مؤقتاً":" · مباشر");
+  $("noc-updated").textContent = "آخر تحديث: " + new Date().toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY")) + (state.paused?" · متوقف مؤقتاً":" · مباشر");
   const sb=$("noc-sound"); if(sb){ sb.textContent = (soundEnabled()?"🔔 الصوت مفعّل":"🔕 الصوت مكتوم"); }
   } catch(e) { console.error("renderNoc", e); }
 }
@@ -6583,7 +6583,7 @@ function renderApm(){
   const lim = $("apm-limits");
   if (lim) lim.textContent = `Retention: in-memory ring buffer (آخر ${limits.traces||500} trace / ${limits.metrics||500} metric / ${limits.logs||500} log)`;
   const meta = $("apm-meta");
-  if (meta) meta.textContent = j.last_ts ? ("آخر استقبال: " + new Date(j.last_ts*1000).toLocaleString('ar-SY')) : "لم يتم استقبال بيانات بعد";
+  if (meta) meta.textContent = j.last_ts ? ("آخر استقبال: " + new Date(j.last_ts*1000).toLocaleString((window.NabdI18n?NabdI18n.locale():"ar-SY"))) : "لم يتم استقبال بيانات بعد";
   const svcSel = $("apm-service");
   if (svcSel) {
     const cur = svcSel.value || ((j.filters||{}).service || "");

@@ -937,7 +937,7 @@ def _report_html(range_key="24h"):
             d.get("name"), d.get("group"), d.get("outages"), sec(d.get("downtime")),
             sec(d.get("mttr")), pct(d.get("pct"))]) + "</tr>")
     logo_html = f'<img src="{esc(logo_url)}" alt="logo" style="height:52px;max-width:180px;object-fit:contain">' if logo_url else ''
-    html = """<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8>
+    html = """<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><script>try{{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){{document.documentElement.lang="en";document.documentElement.dir="ltr"}}}}catch(e){{}}</script>
 <title>تقرير SLA - {org}</title>
 <style>
 body{{font-family:Tahoma,Arial,sans-serif;margin:24px;color:#111;background:#fff}}
@@ -967,7 +967,7 @@ th{{background:#f3f6fa}} tr:nth-child(even){{background:#fafbfd}}
 <h2 style="font-size:15px;margin:18px 0 6px">تفاصيل الأجهزة</h2>
 <table><thead><tr><th>الجهاز</th><th>IP</th><th>المجموعة</th><th>التوفر</th><th>RTT</th><th>انقطاعات</th><th>التوقف</th><th>MTTR</th><th>MTBF</th><th>عينات</th></tr></thead>
 <tbody>{rows}</tbody></table>
-</body></html>""".format(
+<script src="/static/i18n.js" defer></script></body></html>""".format(
         org=esc(org_name), logo=logo_html, rng=esc(range_key), now=esc(now),
         since=esc(datetime.fromtimestamp(rep.get('since',0)).strftime('%Y-%m-%d %H:%M')),
         until=esc(datetime.fromtimestamp(rep.get('until',0)).strftime('%Y-%m-%d %H:%M')),
@@ -4660,13 +4660,15 @@ def _init_app():
     # يثبّت رقم الإصدار في روابط CSS/JS: كل تعديل يغيّر الرابط فيتجاوز الكاش
     PAGE = (PAGE.replace("app.css?v=__V__", "app.css?v=" + _static_ver("app.css"), 1)
                 .replace("app.js?v=__V__", "app.js?v=" + _static_ver("app.js"), 1)
+                .replace("i18n.js?v=__V__", "i18n.js?v=" + _static_ver("i18n.js"), 1)
                 .replace("bootstrap.rtl.min.css?v=__V__", "bootstrap.rtl.min.css?v=" + _static_ver("vendor/bootstrap.rtl.min.css"), 1)
                 .replace("bootstrap.bundle.min.js?v=__V__", "bootstrap.bundle.min.js?v=" + _static_ver("vendor/bootstrap.bundle.min.js"), 1))
     try:
         import web.pages as _wp
         _wp.PAGE = PAGE
         _login = _wp.LOGIN_PAGE
-        _login = (_login.replace("app.css?v=__V__", "app.css?v=" + _static_ver("app.css"), 1)
+        _login = (_login.replace("i18n.js?v=__V__", "i18n.js?v=" + _static_ver("i18n.js"), 1)
+                        .replace("app.css?v=__V__", "app.css?v=" + _static_ver("app.css"), 1)
                         .replace("bootstrap.rtl.min.css?v=__V__", "bootstrap.rtl.min.css?v=" + _static_ver("vendor/bootstrap.rtl.min.css"), 1))
         _wp.LOGIN_PAGE = _login
         try:

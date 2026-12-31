@@ -22,7 +22,7 @@ from flask import Blueprint, Response
 
 pwa = Blueprint("pwa", __name__)
 
-_VERSION = "3"
+_VERSION = "4"
 
 MANIFEST = {
     "id": "/",
@@ -183,6 +183,7 @@ const SHELL = [
   "/icon-maskable-512.png",
   "/static/app.css",
   "/static/app.js",
+  "/static/i18n.js",
 ];
 
 self.addEventListener("install", (e) => {
@@ -258,6 +259,7 @@ SW_JS = SW_JS.replace("__VER__", _VERSION)
 # --------------------------------------------------------------------------
 APP_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta charset="utf-8">
+<script>try{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr"}}catch(e){}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0c1118">
@@ -391,10 +393,11 @@ p{margin:6px 0 0;color:var(--mut);font-size:13.5px;line-height:1.7}
     navigator.serviceWorker.register("/sw.js").catch(function(){});
   }
 })();
-</script></body></html>"""
+</script><script src="/static/i18n.js" defer></script></body></html>"""
 
 OFFLINE_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta charset="utf-8">
+<script>try{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr"}}catch(e){}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0c1118">
 <title>غير متصل — نبض</title>
@@ -423,7 +426,7 @@ button{margin-top:14px;min-height:44px;padding:10px 20px;border:0;border-radius:
   <p>تعذّر الوصول إلى خادم نبض. تحقّق من اتصال جهازك بالشبكة ثم أعد المحاولة.</p>
   <button onclick="location.reload()" type="button">إعادة المحاولة</button>
 </div>
-</body></html>"""
+<script src="/static/i18n.js" defer></script></body></html>"""
 
 
 # --------------------------------------------------------------------------

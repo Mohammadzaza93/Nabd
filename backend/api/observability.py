@@ -383,7 +383,7 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
                     d.get("name"), d.get("group"), d.get("outages"), sec(d.get("downtime")),
                     sec(d.get("mttr")), pct(d.get("pct"))]) + "</tr>")
             logo_html = f'<img src="{esc(logo_url)}" alt="logo" style="height:52px;max-width:180px;object-fit:contain">' if logo_url else ''
-            html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8>
+            html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><script>try{{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){{document.documentElement.lang="en";document.documentElement.dir="ltr"}}}}catch(e){{}}</script>
 <title>تقرير SLA - {esc(org_name)}</title>
 <style>
 body{{font-family:Tahoma,Arial,sans-serif;margin:24px;color:#111;background:#fff}}
@@ -418,7 +418,7 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
 <h2 style="font-size:15px;margin:18px 0 6px">تفاصيل الأجهزة</h2>
 <table><thead><tr><th>الجهاز</th><th>IP</th><th>المجموعة</th><th>التوفر</th><th>RTT</th><th>انقطاعات</th><th>التوقف</th><th>MTTR</th><th>MTBF</th><th>تغطية القياس</th><th>عينات</th></tr></thead>
 <tbody>{"".join(tr) or '<tr><td colspan=11>لا توجد بيانات</td></tr>'}</tbody></table>
-</body></html>"""
+<script src="/static/i18n.js" defer></script></body></html>"""
             return Response(html, mimetype="text/html; charset=utf-8",
                             headers={"Content-Disposition": f'inline; filename="nabd-sla-{rng}.html"'})
 
@@ -480,7 +480,7 @@ button{{padding:8px 14px;border:1px solid #999;border-radius:8px;background:#fff
         rows = []
         for sv in p["services"]:
             rows.append(f"<tr><td style='padding:13px 10px;border-bottom:1px solid #243247'>{sv['label']}</td><td style='padding:13px 10px;border-bottom:1px solid #243247'>{pill(sv['state'])}</td><td style='padding:13px 10px;border-bottom:1px solid #243247;color:#9aacbf'>{sv['up']}/{sv['total']} متاح</td></tr>")
-        html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content=30><title>حالة الخدمة - نبض</title>
+        html = f"""<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><script>try{{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("nabd.lang");if(l==="en"){{document.documentElement.lang="en";document.documentElement.dir="ltr"}}}}catch(e){{}}</script><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content=30><title>حالة الخدمة - نبض</title>
 <style>
 body{{margin:0;min-height:100vh;background:radial-gradient(ellipse 60% 45% at 15% 0%,rgba(74,141,247,.16),transparent 60%),linear-gradient(180deg,#0a1018,#101925);color:#edf3fb;font-family:system-ui,"Segoe UI",Tahoma,Arial,sans-serif}}
 .wrap{{max-width:940px;margin:42px auto;padding:0 18px}}
@@ -495,7 +495,7 @@ th{{text-align:right;padding:12px 10px;color:#9aacbf;font-size:12px;border-botto
 </style></head>
 <body><div class=wrap><div class=card><div class=head><div class=brand><div class=logo>ن</div><div><h1>حالة الخدمات</h1><div class=sub>صفحة عامة مبسطة — بدون تفاصيل حساسة</div></div></div><div>{pill(p['overall'])}</div></div>
 <table><thead><tr><th>الخدمة</th><th>الحالة</th><th>الملخص</th></tr></thead><tbody>{''.join(rows) or '<tr><td colspan=3 class=mut style="padding:14px">لا توجد بيانات</td></tr>'}</tbody></table>
-<div class=foot>آخر تحديث: {time.strftime('%Y-%m-%d %H:%M:%S')} · يتم التحديث تلقائيًا</div></div></div></body></html>"""
+<div class=foot>آخر تحديث: {time.strftime('%Y-%m-%d %H:%M:%S')} · يتم التحديث تلقائيًا</div></div></div><script src="/static/i18n.js" defer></script></body></html>"""
         return Response(html, mimetype="text/html; charset=utf-8")
 
     @bp.route("/healthz")
