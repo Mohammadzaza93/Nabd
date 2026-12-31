@@ -224,3 +224,40 @@ if ($("passkey-add")) $("passkey-add").addEventListener("click", async () => {
     if (r.ok) loadUsers();
   } catch(e){ msg.textContent = e.message || "تعذر تسجيل المفتاح"; }
 });
+
+/* بحث الإعدادات وتنقّل سريع بين أقسامها */
+(function settingsSearch(){
+  const input = document.getElementById("s-search");
+  const jump = document.getElementById("s-jump");
+  const form = document.getElementById("settings-form");
+  if (!input || !jump || !form) return;
+  const sections = [...form.querySelectorAll(".sect")];
+  sections.forEach((sect, i) => {
+    const title = sect.querySelector("h4");
+    if (!title) return;
+    sect.id = sect.id || ("s-sect-" + i);
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "s-chip";
+    chip.textContent = title.textContent.trim();
+    chip.addEventListener("click", () => {
+      input.value = "";
+      filter("");
+      sect.scrollIntoView({behavior: "smooth", block: "start"});
+    });
+    jump.appendChild(chip);
+  });
+  function filter(q){
+    const needle = q.trim().toLowerCase();
+    let visible = 0;
+    for (const sect of sections){
+      const show = !needle || sect.textContent.toLowerCase().includes(needle);
+      sect.hidden = !show;
+      if (show) visible++;
+    }
+    const none = document.getElementById("s-noresults");
+    if (none) none.hidden = visible > 0;
+    jump.hidden = !!needle;
+  }
+  input.addEventListener("input", () => filter(input.value));
+})();

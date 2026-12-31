@@ -1280,3 +1280,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .head-search-label{display:none}
   header{gap:8px}
 }
+
+/* بحث الإعدادات */
+#s-search{width:100%;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;margin:6px 0 10px;position:sticky;top:0;z-index:2}
+.s-jump{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.s-chip{border:1px solid var(--line);background:var(--surface2,var(--surface));color:inherit;border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer}
+.s-chip:hover{border-color:var(--accent)}
+#settings-form .sect{scroll-margin-top:64px}
+#settings-form .sect>h4{font-size:16px;margin-bottom:10px}

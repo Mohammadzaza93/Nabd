@@ -866,6 +866,9 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 <dialog id="settings" class="modal wide" aria-labelledby="stitle">
   <form id="settings-form">
     <h3 id="stitle">الإعدادات والإشعارات</h3>
+    <input id="s-search" type="search" placeholder="ابحث في الإعدادات… (مثال: تيليجرام، كلمة مرور، SNMP)" aria-label="بحث في الإعدادات">
+    <div id="s-jump" class="s-jump"></div>
+    <div id="s-noresults" class="hint" hidden>لا توجد إعدادات مطابقة لبحثك.</div>
     <div id="s-msg" class="msg" hidden></div>
 
     <div class="sect license-box">
