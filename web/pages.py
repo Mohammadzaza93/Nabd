@@ -930,6 +930,16 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     </div>
 
     <div class="sect">
+      <h4>حول والتحديثات</h4>
+      <div class="hint" id="about-version">الإصدار الحالي: …</div>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="update-check">فحص التحديثات</button>
+        <a class="btn ghost" href="/api/docs" target="_blank" rel="noopener">توثيق API</a>
+      </div>
+      <div id="update-msg" class="msg" hidden></div>
+    </div>
+
+    <div class="sect">
       <h4>فحص الشبكة</h4>
       <label>نطاقات الفحص (CIDR أو بادئة /24 مثل 172.25.10.0/24, 192.168.1 — فارغ = شبكات هذا الجهاز تلقائياً)
         <input id="s-scan-subnets" placeholder="172.25.10.0/24, 192.168.1.0/24"></label>

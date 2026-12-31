@@ -6764,3 +6764,19 @@ if ($("push-test")) $("push-test").addEventListener("click", async () => {
       "لا أجهزة مشتركة بعد — فعّل الإشعارات أولاً", j.ok ? "ok" : "err");
   } catch(e){ pushMsg(e.message, "err"); }
 });
+
+/* فحص التحديثات من الإعدادات */
+if ($("update-check")) $("update-check").addEventListener("click", async () => {
+  msg("update-msg", "جارٍ الفحص…");
+  try {
+    const j = await fetch("/api/update-check").then(r => r.json());
+    if ($("about-version"))
+      $("about-version").textContent = "الإصدار الحالي: " + j.current;
+    if (j.update_available)
+      msg("update-msg", "يتوفر إصدار جديد: " + j.latest + " — " + j.url, "ok");
+    else if (j.latest)
+      msg("update-msg", "أنت على أحدث إصدار (" + j.current + ")", "ok");
+    else
+      msg("update-msg", "تعذر الوصول إلى GitHub للتحقق من التحديثات", "err");
+  } catch(e){ msg("update-msg", e.message, "err"); }
+});

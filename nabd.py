@@ -4415,6 +4415,7 @@ from backend.api.clients import register as register_clients  # noqa: E402
 # مسارات الإشعارات (تيليجرام/Webhook/البريد) انتقلت إلى backend/api/notify.py
 from backend.api.notify import register as register_notify  # noqa: E402
 from backend.api.webpush import register as register_webpush  # noqa: E402
+from backend.api.meta import register as register_meta  # noqa: E402
 
 # مسارات الفحص والاكتشاف انتقلت إلى backend/api/scan.py
 from backend.api.scan import register as register_scan  # noqa: E402
@@ -4535,6 +4536,7 @@ def _register_nabd_blueprints(app, runtime=None):
                      log=log, _write_guard=_write_guard, LEFT_AFTER=LEFT_AFTER,
                      get_snmp=lambda: SNMP, get_snmp_on=lambda: RUNTIME.get_snmp_on())
 
+    register_meta(app, get_version=lambda: VERSION)
     register_webpush(app, _write_guard=_write_guard,
                      get_webpush=lambda: WEBPUSH, now_str=now_str)
     register_notify(app, _write_guard=_write_guard, now_str=now_str,

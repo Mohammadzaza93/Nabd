@@ -146,9 +146,11 @@ class _PageText(HTMLParser):
 def page_strings():
     from web.pages import LOGIN_PAGE, MARKETING_PAGE, PAGE
     from web.pwa import APP_PAGE, OFFLINE_PAGE
+    from backend.api.meta import _DOCS_PAGE
     for name, html in (("PAGE", PAGE), ("LOGIN_PAGE", LOGIN_PAGE),
                        ("MARKETING_PAGE", MARKETING_PAGE),
-                       ("APP_PAGE", APP_PAGE), ("OFFLINE_PAGE", OFFLINE_PAGE)):
+                       ("APP_PAGE", APP_PAGE), ("OFFLINE_PAGE", OFFLINE_PAGE),
+                       ("DOCS_PAGE", _DOCS_PAGE)):
         parser = _PageText()
         parser.feed(html)
         for part in parser.parts:
