@@ -155,6 +155,17 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
                     "save_errors": ts.get("save_errors"),
                     "last_save_error": ts.get("last_save_error", ""),
                 })
+        demo_session = (request.cookies.get("nabd_demo") == "1"
+                        and os.environ.get("NABD_DEMO") != "1")
+        if demo_session:
+            from backend.services.demo import demo_state_devices, demo_state_events
+            devs = demo_state_devices(time.time())
+            counts = {"total": len(devs), "up": 0, "down": 0,
+                      "unreachable": 0, "unknown": 0}
+            for d in devs:
+                counts[d["eff"]] = counts.get(d["eff"], 0) + 1
+            events = demo_state_events(time.time())
+            warnings = []
         return jsonify({
             "now": time.time(),
             "started": STARTED_AT,
@@ -164,9 +175,9 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
             "counts": counts,
             "net": net,
             "snmp": snmp_block,
-            "alerts": alert_counts(),
+            "alerts": ({"critical": 1, "warning": 0, "maint": 0, "total": 1, "unacked": 1} if demo_session else alert_counts()),
             "auth": bool(get_dash_pw()),
-            "demo": os.environ.get("NABD_DEMO") == "1",
+            "demo": os.environ.get("NABD_DEMO") == "1" or demo_session,
             "basic_auth_enabled": basic_auth_enabled,
             "warnings": warnings,
             "role": g.role,

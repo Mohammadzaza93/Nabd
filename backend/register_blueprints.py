@@ -133,6 +133,7 @@ def _register_nabd_blueprints_impl(app, runtime=None):
                      get_snmp=lambda: SNMP, get_snmp_on=lambda: RUNTIME.get_snmp_on())
 
     register_meta(app, get_version=lambda: VERSION)
+    register_demo(app)
     register_prefs(app, _write_guard=_write_guard,
                    prefs_path=os.path.join(BASE, "prefs.json"))
     register_users(app, _write_guard=_write_guard,

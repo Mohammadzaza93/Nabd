@@ -1377,6 +1377,7 @@ from backend.api.notify import register as register_notify  # noqa: E402,F401 --
 from backend.api.webpush import register as register_webpush  # noqa: E402,F401 -- يُستخدم في backend/register_blueprints.py عبر فضاء الأسماء
 from backend.api.meta import register as register_meta  # noqa: E402,F401 -- يُستخدم في backend/register_blueprints.py عبر فضاء الأسماء
 from backend.api.prefs import register as register_prefs  # noqa: E402,F401 -- يُستخدم في backend/register_blueprints.py عبر فضاء الأسماء
+from backend.api.demo import register as register_demo  # noqa: E402,F401 -- يُستخدم في backend/register_blueprints.py عبر فضاء الأسماء
 from backend.api.users import register as register_users  # noqa: E402,F401 -- يُستخدم في backend/register_blueprints.py عبر فضاء الأسماء
 from backend.api.passkeys import register as register_passkeys  # noqa: E402,F401 -- يُستخدم في backend/register_blueprints.py عبر فضاء الأسماء
 

@@ -38,3 +38,49 @@ def seed_demo(add_device, existing_names) -> int:
         except Exception:
             pass
     return added
+
+
+DEMO_COOKIE = "nabd_demo"
+
+# حالات عيّنة ثابتة لعرض الديمو داخل الموقع (منعزل عن البيانات الحقيقية)
+_DEMO_STATES = {
+    "الراوتر الرئيسي": ("up", 1.2),
+    "سيرفر الملفات": ("up", 0.8),
+    "سويتش الطابق الأول": ("up", 2.1),
+    "نقطة وصول الاستقبال": ("up", 4.6),
+    "كاميرا المدخل": ("up", 3.3),
+    "كاميرا المستودع": ("down", None),
+    "طابعة الإدارة": ("up", 6.9),
+    "رابط الإنترنت الاحتياطي": ("up", 18.4),
+}
+
+
+def demo_state_devices(now):
+    """Payloads ببنفس بنية /api/status لكن ببيانات عيّنة ثابتة."""
+    devices = []
+    for sample in DEMO_DEVICES:
+        eff, rtt = _DEMO_STATES.get(sample["name"], ("up", 2.0))
+        devices.append({
+            "name": sample["name"], "ip": sample["ip"],
+            "kind": sample["kind"], "group": sample.get("group", ""),
+            "parent": sample.get("parent", ""), "parent_port": "",
+            "agent": "", "mac": "", "eff": eff, "rtt": rtt,
+            "since": now - 86400, "last_ok": now - 30 if eff == "up" else now - 3600,
+            "down_at": now - 3600 if eff == "down" else 0,
+            "ports": [], "ports_at": 0, "snmp": {}, "profile": {},
+            "limits": {}, "fails": 12 if eff == "down" else 0,
+            "has_snmp_community": False, "maint_until": 0,
+            "snmp_info": None, "blocked_by": "",
+            "reason": "لا يستجيب لفحص Ping" if eff == "down"
+                      else "يستجيب بشكل طبيعي",
+        })
+    return devices
+
+
+def demo_state_events(now):
+    return [
+        {"ts": now - 3600, "name": "كاميرا المستودع",
+         "ip": "192.0.2.13", "type": "down"},
+        {"ts": now - 7200, "name": "نقطة وصول الاستقبال",
+         "ip": "192.0.2.11", "type": "up"},
+    ]

@@ -38,11 +38,12 @@ def _auth_impl():
                             "pwa.manifest", "pwa.service_worker",
                             "pwa.icon", "pwa.icon_maskable",
                             "agents_ingest.api_agent_ingest",
-                            "agents_ingest.api_agent_config"):
+                            "agents_ingest.api_agent_config",
+                            "demo.enter", "demo.exit_demo"):
         return None
     if not _trusted_request_host():
         return Response("اسم المضيف غير مسموح به", 421)
-    if os.environ.get("NABD_DEMO") == "1":
+    if os.environ.get("NABD_DEMO") == "1" or request.cookies.get("nabd_demo") == "1":
         # عرض تجريبي عام: دخول تلقائي كمشاهد وقراءة فقط، عدا تفضيلات
         # اللغة/الثيم وتسجيل الخروج. لا كلمات مرور ولا حسابات في الديمو.
         g.role = auth.VIEWER
