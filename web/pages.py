@@ -1271,13 +1271,22 @@ http_targets:
 <dialog id="firstrun" class="modal" aria-labelledby="fr-title">
   <form method="dialog" id="firstrun-form">
     <h3 id="fr-title">أهلاً بك في نبض 👋</h3>
-    <p class="hint">ثلاث خطوات سريعة للبدء — يمكنك تخطيها الآن والإكمال من الإعدادات لاحقاً.</p>
+    <p class="hint">خطوات سريعة للبدء — يمكنك تخطيها الآن والإكمال من الإعدادات لاحقاً.</p>
+    <label>اللغة / Language<select id="fr-lang"><option value="ar">العربية</option><option value="en">English</option></select></label>
     <label>1) كلمة مرور المدير (مستحسن)<input id="fr-pass" type="password" autocomplete="new-password" placeholder="اتركها فارغة للمتابعة بدون كلمة مرور"></label>
     <div class="grid2">
       <label>2) أول جهاز — الاسم<input id="fr-name" placeholder="مثل: Router-Main"></label>
       <label>عنوان IP<input id="fr-ip" placeholder="192.168.1.1"></label>
     </div>
     <label>3) SNMP community (اختياري)<input id="fr-comm" placeholder="مثل: read-only-community"></label>
+    <div class="grid2">
+      <label>4) تيليجرام — توكن البوت (اختياري)<input id="fr-tg-token" placeholder="123456:ABC…" autocomplete="off"></label>
+      <label>معرّف المحادثة<input id="fr-tg-chat" placeholder="-1001234567890"></label>
+    </div>
+    <div class="modal-actions" style="justify-content:flex-start">
+      <button type="button" class="btn ghost" id="fr-tg-test">حفظ واختبار تيليجرام</button>
+    </div>
+    <label class="check"><input type="checkbox" id="fr-backup" checked> إنشاء نسخة احتياطية أولى الآن</label>
     <div id="fr-msg" class="msg" hidden></div>
     <div class="modal-actions">
       <button type="button" class="btn primary" id="fr-save">حفظ والبدء</button>
@@ -1285,7 +1294,13 @@ http_targets:
     </div>
   </form>
 </dialog>
-<dialog id="detail" class="modal wide" aria-labelledby="dettitle">
+<dialog id="palette" class="modal palette" aria-labelledby="palette-title">
+  <h3 id="palette-title" class="sr-only">لوحة الأوامر</h3>
+  <input id="palette-q" type="search" placeholder="ابحث عن أمر أو صفحة…" autocomplete="off" aria-label="بحث الأوامر">
+  <div id="palette-list" role="listbox" aria-label="الأوامر"></div>
+  <p class="hint">الأسهم للتنقل · Enter للتنفيذ · Esc للإغلاق</p>
+</dialog>
+</body></html><dialog id="detail" class="modal wide" aria-labelledby="dettitle">
   <form id="detail-form">
     <h3 id="dettitle">تفاصيل الجهاز</h3>
     <dl id="det-body" class="detail-grid"></dl>

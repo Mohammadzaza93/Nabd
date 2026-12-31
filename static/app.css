@@ -1191,3 +1191,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     padding:10px 12px;font-size:13.5px;text-align:start}
   .sidebar .more-btn{display:none}
 }
+
+/* Command palette (Ctrl+K) */
+.palette{width:min(560px,92vw)}
+.palette #palette-q{width:100%;margin-bottom:10px}
+#palette-list{display:flex;flex-direction:column;gap:2px;max-height:46vh;overflow:auto}
+.palette-item{display:flex;align-items:center;gap:10px;width:100%;text-align:start;
+  border:1px solid transparent;background:transparent;color:var(--tx);
+  padding:10px 12px;border-radius:10px;font-size:14px;cursor:pointer}
+.palette-item.active{background:var(--hover);border-color:var(--line)}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}

@@ -5842,7 +5842,7 @@ document.addEventListener("keydown", (e) => {
   const inField = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
   if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")){
     e.preventDefault();
-    const gq = $("global-q") || $("q"); if (gq){ gq.focus(); gq.select(); }
+    openPalette();
     return;
   }
   if (inField) return;
@@ -5852,6 +5852,76 @@ document.addEventListener("keydown", (e) => {
   const quick = {"1":"devices","2":"map","3":"reports","4":"alerts","5":"events","6":"db"};
   if (quick[e.key]){ e.preventDefault(); setView(quick[e.key]); }
 });
+
+
+/* لوحة الأوامر Ctrl+K: تنقل وإجراءات ببحث فوري */
+function paletteCommands(){
+  const cmds = [];
+  document.querySelectorAll(".views button[data-view]").forEach(b => {
+    const label = (b.querySelector("span") || b).textContent.trim();
+    cmds.push({label: "فتح: " + label, run: () => setView(b.dataset.view)});
+  });
+  cmds.push(
+    {label: "إضافة جهاز جديد", run: () => openForm(null)},
+    {label: "اكتشاف الشبكة", run: () => openNetwork()},
+    {label: "فتح الإعدادات", run: () => openSettings()},
+    {label: "تحديث البيانات الآن", run: () => load()},
+    {label: "تبديل الثيم (فاتح/داكن)", run: () => $("themebtn").click()},
+    {label: "Switch language / تبديل اللغة",
+     run: () => window.NabdI18n && NabdI18n.toggle()},
+    {label: "نسخة احتياطية الآن",
+     run: async () => { try { await postJSON("/api/db/backup", {}); } catch(e){} }},
+    {label: "تثبيت تطبيق الجوال", run: () => location.assign("/app")},
+  );
+  return cmds;
+}
+let paletteItems = [], paletteIndex = 0;
+function renderPalette(){
+  const q = $("palette-q").value.trim().toLowerCase();
+  const list = $("palette-list");
+  paletteItems = paletteCommands().filter(c => {
+    if (!q) return true;
+    const en = window.NabdI18n ? NabdI18n.t(c.label) : c.label;
+    return c.label.toLowerCase().includes(q) || en.toLowerCase().includes(q);
+  });
+  paletteIndex = 0;
+  list.replaceChildren();
+  paletteItems.forEach((c, i) => {
+    const b = mk("button", "palette-item" + (i === 0 ? " active" : ""), c.label);
+    b.type = "button"; b.setAttribute("role", "option");
+    b.addEventListener("click", () => runPalette(i));
+    list.appendChild(b);
+  });
+  if (!paletteItems.length)
+    list.appendChild(mk("div", "hint", "لا أوامر مطابقة"));
+}
+function runPalette(i){
+  const c = paletteItems[i];
+  $("palette").close();
+  if (c) c.run();
+}
+function openPalette(){
+  const dlg = $("palette");
+  if (!dlg) return;
+  if (!dlg.open) dlg.showModal();
+  $("palette-q").value = "";
+  renderPalette();
+  $("palette-q").focus();
+}
+if ($("palette-q")){
+  $("palette-q").addEventListener("input", renderPalette);
+  $("palette-q").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp"){
+      e.preventDefault();
+      paletteIndex = Math.max(0, Math.min(paletteItems.length - 1,
+        paletteIndex + (e.key === "ArrowDown" ? 1 : -1)));
+      document.querySelectorAll(".palette-item").forEach((el, i) =>
+        el.classList.toggle("active", i === paletteIndex));
+    } else if (e.key === "Enter"){
+      e.preventDefault(); runPalette(paletteIndex);
+    }
+  });
+}
 
 // MFA
 function mfaMsg(t, cls){ msg("mfa-msg", t, cls); }
@@ -6290,8 +6360,36 @@ function maybeFirstRun(j){
   }
   try { if (localStorage.getItem(FRKEY)) return; } catch(e){ return; }
   const dlg = $("firstrun");
-  if (dlg && !dlg.open) dlg.showModal();
+  if (dlg && !dlg.open){
+    const sel = $("fr-lang");
+    if (sel) sel.value = (window.NabdI18n && NabdI18n.lang === "en") ? "en" : "ar";
+    dlg.showModal();
+  }
 }
+if ($("fr-lang")) $("fr-lang").addEventListener("change", (e) => {
+  if (window.NabdI18n) NabdI18n.setLang(e.target.value);
+});
+async function frSaveTelegram(){
+  const token = $("fr-tg-token").value.trim();
+  const chat = $("fr-tg-chat").value.trim();
+  if (!token && !chat) return false;
+  const r = await fetch("/api/settings", {method: "PUT",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({telegram: {token: token,
+      chat_ids: chat ? [chat] : []}})});
+  if (!r.ok) throw new Error("تعذر حفظ تيليجرام");
+  return true;
+}
+if ($("fr-tg-test")) $("fr-tg-test").addEventListener("click", async () => {
+  const box = $("fr-msg");
+  box.hidden = false; box.className = "msg"; box.textContent = "جارٍ الإرسال…";
+  try {
+    if (!await frSaveTelegram()) throw new Error("أدخل التوكن ومعرّف المحادثة أولاً");
+    const j = await postJSON("/api/telegram/test", {});
+    box.className = "msg " + (j.ok ? "ok" : "err");
+    box.textContent = j.ok ? "وصلت الرسالة التجريبية ✓" : "تعذر الإرسال — تحقق من التوكن والمحادثة";
+  } catch(e){ box.className = "msg err"; box.textContent = e.message; }
+});
 if ($("fr-skip")) $("fr-skip").addEventListener("click", () => {
   try { localStorage.setItem(FRKEY, "done"); } catch(e){}
   $("firstrun").close();
@@ -6313,6 +6411,16 @@ if ($("fr-save")) $("fr-save").addEventListener("click", async () => {
       if (!r.ok) throw new Error("تعذر حفظ SNMP");
     }
     if (name && ip) await postJSON("/api/devices", {name: name, ip: ip, kind: "device"});
+    await frSaveTelegram();
+    const langSel = $("fr-lang");
+    if (langSel){
+      await fetch("/api/settings", {method: "PUT",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({monitor: {language: langSel.value}})});
+    }
+    if ($("fr-backup") && $("fr-backup").checked){
+      try { await postJSON("/api/db/backup", {}); } catch(e){}
+    }
     try { localStorage.setItem(FRKEY, "done"); } catch(e){}
     if (pass){
       const r = await fetch("/api/settings", {method: "PUT",
