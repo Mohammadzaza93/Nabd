@@ -1,0 +1,22 @@
+# نسخة ديمو عامة للزبائن: قراءة فقط، بلا كلمة مرور، بيانات عيّنة.
+# التشغيل على VPS:  docker compose -f docker-compose.demo.yml up -d --build
+# ثم ضعها خلف HTTPS (Caddy/Nginx) وشارك الرابط. لا تضع أي أسرار هنا:
+# الديمو لا يحتاج كلمة مرور ولا توكنات، وكل الكتابة مرفوضة من التطبيق.
+services:
+  nabd-demo:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${NABD_BIND:-127.0.0.1}:${NABD_PORT:-8080}:8080"
+    environment:
+      NABD_DEMO: "1"
+      NABD_SEED_DB_DRIVER: sqlite
+      NABD_ALLOWED_HOSTS: ${NABD_ALLOWED_HOSTS:-}
+    volumes:
+      - nabddemo:/data
+    # حدود موارد حتى لا يستهلك الديمو العام الخادم
+    mem_limit: 512m
+    cpus: 1.0
+
+volumes:
+  nabddemo:

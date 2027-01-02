@@ -2,6 +2,7 @@
  * only when English is selected (see boot.js / i18n.js). Also parsed by
  * backend/i18n.py for server-side notifications and exports. */
 window.NabdI18nDict = {
+"▶ جرّب الديمو الآن": "▶ Try the demo now",
 "خيارات إضافية (اختياري): SNMP وتيليجرام والنسخ الاحتياطي": "More options (optional): SNMP, Telegram and backup",
 "التنقل السريع": "Quick navigation",
 "ابحث في الإعدادات… (مثال: تيليجرام، كلمة مرور، SNMP)": "Search settings… (e.g. Telegram, password, SNMP)",
