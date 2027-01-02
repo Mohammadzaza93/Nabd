@@ -1315,3 +1315,25 @@ body.noc-mode .bottomnav{display:none !important}
 #fr-advanced{margin:10px 0;border:1px solid var(--line);border-radius:12px;padding:10px 14px}
 #fr-advanced summary{cursor:pointer;font-weight:600}
 #fr-advanced[open] summary{margin-bottom:10px}
+
+/* تطوير الواجهات: حركة ناعمة وتفاعل أوضح */
+.btn,.card.clickable,.views button,.bottomnav button,.s-chip{
+  transition:transform .15s ease,box-shadow .15s ease,background-color .15s ease,border-color .15s ease,color .15s ease}
+.btn:hover{transform:translateY(-1px)}
+.btn:active{transform:translateY(0) scale(.98)}
+.card.clickable:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(2,12,28,.10)}
+.card.clickable.active{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 35%,transparent)}
+.views button:hover{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.views button.active{box-shadow:inset 3px 0 0 var(--accent)}
+[dir="ltr"] .views button.active{box-shadow:inset -3px 0 0 var(--accent)}
+table tbody tr{transition:background-color .12s ease}
+table tbody tr:hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+input,select,textarea{transition:border-color .15s ease,box-shadow .15s ease}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent);outline:none}
+dialog.modal{border-radius:20px}
+dialog.modal::backdrop{background:rgba(2,12,28,.45);backdrop-filter:blur(3px)}
+.warnbox{border-radius:14px}
+@media (prefers-reduced-motion:reduce){
+  .btn,.card.clickable,.views button,.bottomnav button,.s-chip,table tbody tr{transition:none}
+  .btn:hover,.card.clickable:hover{transform:none}
+}
