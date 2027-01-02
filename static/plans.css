@@ -1,1 +1,9 @@
 .plans{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.plan{position:relative;padding:24px;border:1px solid var(--line);border-radius:18px;background:rgba(16,30,48,.72)}.plan.featured{border-color:rgba(41,182,246,.62);background:linear-gradient(145deg,rgba(20,125,229,.18),rgba(124,92,255,.12))}.plan-badge{position:absolute;top:14px;inset-inline-end:14px;padding:3px 8px;border-radius:999px;background:rgba(41,182,246,.14);color:var(--cyan);font-size:10px;font-weight:800}.plan h3{margin:0 0 5px;font-size:18px}.plan .plan-desc{min-height:43px;color:var(--mut);font-size:12px;margin:0 0 15px}.plan ul{display:grid;gap:8px;list-style:none;padding:0;margin:0 0 20px;color:var(--mut);font-size:12px}.plan li:before{content:"✓";color:var(--green);font-weight:800;margin-inline-end:7px}.plan .btn{width:100%}@media(max-width:850px){.plans{grid-template-columns:1fr 1fr}}@media(max-width:560px){.plans{grid-template-columns:1fr}}
+
+/* أسعار واضحة بأربع خطط */
+.plans{grid-template-columns:repeat(4,1fr)}
+.plan .price{font-size:38px;font-weight:900;margin:6px 0 2px;color:var(--tx)}
+.plan .price small{font-size:13px;font-weight:600;color:var(--mut)}
+.plans-note{text-align:center;color:var(--mut);font-size:13px;margin-top:18px}
+@media(max-width:1000px){.plans{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.plans{grid-template-columns:1fr}}
