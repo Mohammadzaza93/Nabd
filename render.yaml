@@ -13,3 +13,5 @@ services:
         value: 0.0.0.0
       - key: NABD_HOME
         value: /tmp/nabd-demo
+      - key: NABD_SEED_DB_DRIVER
+        value: sqlite
