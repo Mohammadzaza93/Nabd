@@ -155,8 +155,10 @@ def register(app, *, db_exec, LOCK, DEVS, NET, RUNTIME, DBM, STARTED_AT,
                     "save_errors": ts.get("save_errors"),
                     "last_save_error": ts.get("last_save_error", ""),
                 })
+        # الديمو العام وجلسة الديمو الداخلية يعرضان حالات عيّنة واقعية
+        # بدل فحص عناوين وهمية تظهر كلها متوقفة على الاستضافة السحابية
         demo_session = (request.cookies.get("nabd_demo") == "1"
-                        and os.environ.get("NABD_DEMO") != "1")
+                        or os.environ.get("NABD_DEMO") == "1")
         if demo_session:
             from backend.services.demo import demo_state_devices, demo_state_events
             devs = demo_state_devices(time.time())
