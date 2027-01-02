@@ -12,14 +12,14 @@ from backend.api.prefs import get_prefs, set_prefs  # noqa: E402
 
 def test_prefs_round_trip_and_validation(tmp_path):
     path = str(tmp_path / "prefs.json")
-    assert get_prefs(path, "admin") == {"language": None, "theme": None}
-    set_prefs(path, "admin", {"language": "en", "theme": "light"})
+    assert get_prefs(path, "admin") == {"language": None, "theme": None, "accent": None}
+    set_prefs(path, "admin", {"language": "en", "theme": "light", "accent": None})
     set_prefs(path, "viewer", {"language": "ar"})
-    assert get_prefs(path, "admin") == {"language": "en", "theme": "light"}
-    assert get_prefs(path, "viewer") == {"language": "ar", "theme": None}
+    assert get_prefs(path, "admin") == {"language": "en", "theme": "light", "accent": None}
+    assert get_prefs(path, "viewer") == {"language": "ar", "theme": None, "accent": None}
     # invalid values are ignored, existing values kept
     set_prefs(path, "admin", {"language": "fr", "theme": "blue"})
-    assert get_prefs(path, "admin") == {"language": "en", "theme": "light"}
+    assert get_prefs(path, "admin") == {"language": "en", "theme": "light", "accent": None}
     assert oct(os.stat(path).st_mode)[-3:] == "600"
 
 
@@ -40,4 +40,17 @@ def test_prefs_api_uses_session_role(tmp_path):
     assert client.get("/api/prefs").get_json()["role"] == "operator"
     resp = client.put("/api/prefs", json={"language": "en"})
     assert resp.get_json() == {"role": "operator", "language": "en",
-                               "theme": None}
+                               "theme": None, "accent": None}
+
+
+def test_accent_pref_roundtrip(tmp_path):
+    from backend.api.prefs import get_prefs, set_prefs
+
+    path = str(tmp_path / "prefs.json")
+    assert get_prefs(path, "admin")["accent"] is None
+    set_prefs(path, "admin", {"accent": "teal"})
+    assert get_prefs(path, "admin")["accent"] == "teal"
+    set_prefs(path, "admin", {"accent": "not-a-color"})
+    assert get_prefs(path, "admin")["accent"] == "teal"  # invalid ignored
+    set_prefs(path, "admin", {"accent": "blue"})
+    assert get_prefs(path, "admin")["accent"] == "blue"

@@ -11,6 +11,7 @@ from flask import Blueprint, g, jsonify, request
 _LOCK = threading.Lock()
 _LANGUAGES = ("ar", "en")
 _THEMES = ("dark", "light")
+_ACCENTS = ("blue", "teal", "violet", "amber", "rose")
 
 
 def _load(path):
@@ -37,6 +38,8 @@ def get_prefs(path, role):
         in _LANGUAGES else None,
         "theme": prefs.get("theme") if prefs.get("theme")
         in _THEMES else None,
+        "accent": prefs.get("accent") if prefs.get("accent")
+        in _ACCENTS else None,
     }
 
 
@@ -44,7 +47,7 @@ def set_prefs(path, role, updates):
     with _LOCK:
         data = _load(path)
         current = get_prefs(path, role)
-        for key, allowed in (("language", _LANGUAGES), ("theme", _THEMES)):
+        for key, allowed in (("language", _LANGUAGES), ("theme", _THEMES), ("accent", _ACCENTS)):
             if updates.get(key) in allowed:
                 current[key] = updates[key]
         data[role] = {k: v for k, v in current.items() if v}

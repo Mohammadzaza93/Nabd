@@ -145,6 +145,17 @@ async function loadServerPrefs(){
     }
     if (j.language && window.NabdI18n && NabdI18n.lang !== j.language)
       NabdI18n.setLang(j.language);
+    if (j.accent){
+      const accent = j.accent === "blue" ? "" : j.accent;
+      if (accent) document.documentElement.dataset.accent = accent;
+      else delete document.documentElement.dataset.accent;
+      try {
+        if (accent) localStorage.setItem("nabd.accent", accent);
+        else localStorage.removeItem("nabd.accent");
+      } catch(e){}
+      document.querySelectorAll(".accent-dot").forEach(d =>
+        d.classList.toggle("active", d.dataset.accent === accent));
+    }
   } catch(e){}
 }
 function saveServerPrefs(patch){
@@ -300,6 +311,8 @@ if ($("passkey-add")) $("passkey-add").addEventListener("click", async () => {
       localStorage.removeItem("nabd.accent");
     }
     mark();
+    if (typeof saveServerPrefs === "function")
+      saveServerPrefs({accent: d.dataset.accent || "blue"});
   }));
   mark();
 })();
