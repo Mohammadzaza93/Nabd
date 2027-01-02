@@ -139,6 +139,11 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <span>وضع العرض التجريبي — الأجهزة المعروضة عيّنات للتجربة والقراءة فقط.</span>
     <a class="btn mini" href="/demo/exit">الخروج من الديمو</a>
   </div>
+  <div id="updatewarn" class="warnbox" hidden>
+    <span id="updatewarn-text">يتوفر تحديث جديد لنبض.</span>
+    <a class="btn mini" id="updatewarn-link" href="#" target="_blank" rel="noopener">عرض الإصدار</a>
+    <button type="button" class="btn mini" id="updatewarn-dismiss">لاحقاً</button>
+  </div>
   <div id="authwarn" class="warnbox" hidden>
     <span>اللوحة بلا كلمة مرور: أي جهاز على الشبكة يستطيع تعديلها أو حذف أجهزتها.</span>
     <button type="button" class="btn mini" id="authwarn-fix">تعيين كلمة مرور</button>

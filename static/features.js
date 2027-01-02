@@ -261,3 +261,25 @@ if ($("passkey-add")) $("passkey-add").addEventListener("click", async () => {
   }
   input.addEventListener("input", () => filter(input.value));
 })();
+
+/* شريط تنبيه عند توفر تحديث (مرة واحدة عند فتح اللوحة، قابل للإخفاء) */
+(async function updateBanner(){
+  const box = document.getElementById("updatewarn");
+  if (!box) return;
+  try {
+    const j = await fetch("/api/update-check").then(r => r.json());
+    if (!j || !j.update_available || !j.latest) return;
+    if (localStorage.getItem("nabd.update.dismissed") === j.latest) return;
+    const text = document.getElementById("updatewarn-text");
+    if (text) text.textContent = "يتوفر تحديث جديد لنبض: " + j.latest +
+      " (إصدارك " + (j.current || "") + ").";
+    const link = document.getElementById("updatewarn-link");
+    if (link && j.url) link.href = j.url;
+    box.hidden = false;
+    const dismiss = document.getElementById("updatewarn-dismiss");
+    if (dismiss) dismiss.addEventListener("click", () => {
+      localStorage.setItem("nabd.update.dismissed", j.latest);
+      box.hidden = true;
+    });
+  } catch (e) { /* بلا إنترنت أو GitHub غير متاح: لا إزعاج */ }
+})();

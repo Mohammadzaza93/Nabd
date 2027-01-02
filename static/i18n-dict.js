@@ -2,6 +2,11 @@
  * only when English is selected (see boot.js / i18n.js). Also parsed by
  * backend/i18n.py for server-side notifications and exports. */
 window.NabdI18nDict = {
+"يتوفر تحديث جديد لنبض: ": "A Nabd update is available: ",
+" (إصدارك ": " (you have ",
+"يتوفر تحديث جديد لنبض.": "A Nabd update is available.",
+"عرض الإصدار": "View release",
+"لاحقاً": "Later",
 "▶ جرّب الديمو الآن": "▶ Try the demo now",
 "خيارات إضافية (اختياري): SNMP وتيليجرام والنسخ الاحتياطي": "More options (optional): SNMP, Telegram and backup",
 "التنقل السريع": "Quick navigation",
