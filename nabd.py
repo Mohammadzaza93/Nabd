@@ -174,6 +174,9 @@ def _validate_dashboard_binding(host, password):
     وعند حفظ الإعدادات. الربط المحلي وحده يبقى مسموحاً بلا كلمة مرور
     (مثلاً خلف وكيل عكسي يضيف مصادقته الخاصة على نفس الجهاز).
     """
+    # وضع الديمو العام للقراءة فقط مقصود للعرض على الإنترنت بلا كلمة مرور
+    if os.environ.get("NABD_DEMO") == "1":
+        return
     if not _is_loopback_host(host) and not str(password or "").strip():
         raise RuntimeError(
             "رفض تشغيل لوحة التحكم على عنوان خارجي دون dashboard.password"

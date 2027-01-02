@@ -2,11 +2,14 @@
 services:
   - type: web
     name: nabd-demo
-    runtime: docker
+    runtime: python
     plan: free
-    dockerfilePath: ./Dockerfile
+    buildCommand: pip install -r requirements.txt
+    startCommand: python docker_entrypoint.py
     healthCheckPath: /healthz
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
       - key: NABD_DEMO
         value: "1"
       - key: NABD_HOST
