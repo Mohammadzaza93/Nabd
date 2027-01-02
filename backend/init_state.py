@@ -118,8 +118,8 @@ def _init_state_impl():
     SESSIONS = None  # bound to RUNTIME.sessions below
     TLS_CERT = os.environ.get("NABD_TLS_CERT", "") or str(DASH.get("tls_cert") or "")
     TLS_KEY = os.environ.get("NABD_TLS_KEY", "") or str(DASH.get("tls_key") or "")
-    DASH_HOST = str(DASH.get("host") or "127.0.0.1")
-    DASH_PORT = _as_int(DASH.get("port", 8080), 8080, 1)
+    DASH_HOST = os.environ.get("NABD_HOST") or str(DASH.get("host") or "127.0.0.1")
+    DASH_PORT = _as_int(os.environ.get("PORT") or DASH.get("port", 8080), 8080, 1)
     LIVE_SECONDS = _as_int(DASH.get("live_seconds", 5), 5, 2)
     # حماية اللوحة من تخمين كلمة المرور: حظر مؤقت لكل عنوان IP بعد محاولات فاشلة
     AUTH_MAX_FAILS = _as_int(DASH.get("auth_max_fails", 6), 6, 3)

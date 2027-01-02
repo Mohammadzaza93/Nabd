@@ -1,0 +1,15 @@
+# نشر ديمو نبض مجاناً على Render: New > Blueprint > اختر هذا المستودع
+services:
+  - type: web
+    name: nabd-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: NABD_DEMO
+        value: "1"
+      - key: NABD_HOST
+        value: 0.0.0.0
+      - key: NABD_HOME
+        value: /tmp/nabd-demo

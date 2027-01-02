@@ -88,8 +88,9 @@ def _apply_runtime_config_impl(cfg):
     BASIC_AUTH_ENABLED = bool(dash.get("basic_auth_enabled", True))
     if (DASH_PW, VIEWER_PW, OPERATOR_PW) != old_passwords:
         SESSIONS.clear()
-    DASH_HOST = str(dash.get("host") or "127.0.0.1")
-    DASH_PORT = _as_int(dash.get("port", 8080), 8080, 1)
+    # منصات الاستضافة المجانية (Render وغيرها) تفرض المنفذ عبر PORT
+    DASH_HOST = os.environ.get("NABD_HOST") or str(dash.get("host") or "127.0.0.1")
+    DASH_PORT = _as_int(os.environ.get("PORT") or dash.get("port", 8080), 8080, 1)
     AUTH_MAX_FAILS = _as_int(dash.get("auth_max_fails", 6), 6, 3)
     AUTH_BLOCK_SECONDS = _as_int(dash.get("auth_block_seconds", 300), 300, 30)
     with AUTH_FAIL_LOCK:
