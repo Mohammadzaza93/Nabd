@@ -173,6 +173,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
     <button type="button" data-view="audit" class="extra"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg><span>التدقيق</span></button>
     <button type="button" data-view="db" class="extra"><svg class="i" aria-hidden="true"><use href="#i-db"/></svg><span>البيانات</span></button>
     <button type="button" class="more-btn" id="more-btn" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg><span>المزيد</span></button>
+    <button type="button" id="simple-toggle" class="more-btn" aria-pressed="false"><span>الوضع البسيط للعملاء</span></button>
     <div class="nav-foot"><span class="pulse"></span><span>المراقبة نشطة</span><small id="nav-ver">v2.6</small></div>
   </nav>
   <main class="main">

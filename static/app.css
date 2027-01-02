@@ -1402,3 +1402,19 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);
 .chip,.badge,.pill{border-radius:999px;font-weight:700}
 #bottomnav{backdrop-filter:blur(16px);box-shadow:0 -12px 34px rgba(0,0,0,.28)}
 @media (prefers-reduced-motion:reduce){.btn{transition:none}}
+
+/* الوضع البسيط للعملاء: أقسام أقل، لمس أكبر، وضوح أعلى */
+body.simple{font-size:15.5px}
+body.simple .views button[data-view="infra"],
+body.simple .views button[data-view="clients"],
+body.simple .views button[data-view="health"],
+body.simple .views button[data-view="apm"],
+body.simple .views button[data-view="audit"],
+body.simple .views button[data-view="db"],
+body.simple #snmpchip,body.simple #nocbtn,body.simple #soundbtn{display:none !important}
+body.simple .views button{min-height:48px;font-size:15px}
+body.simple .btn{min-height:44px;padding-inline:18px}
+body.simple .sumcard .num,body.simple .sumcard b{font-size:36px}
+body.simple .hint,body.simple .muted{font-size:13.5px}
+#simple-toggle[aria-pressed="true"]{background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 22%,transparent),color-mix(in srgb,var(--accent2) 18%,transparent));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}

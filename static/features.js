@@ -359,3 +359,29 @@ document.addEventListener("keydown", (e) => {
     if (dlg && !dlg.open) dlg.showModal();
   }
 });
+
+/* الوضع البسيط للعملاء: افتراضي في الديمو، ويُحفظ اختيار المستخدم */
+(function simpleMode(){
+  const btn = document.getElementById("simple-toggle");
+  if (!btn) return;
+  const saved = localStorage.getItem("nabd.simple");
+  const isDemo = document.cookie.includes("nabd_demo=1") ||
+    !!document.querySelector("#demowarn:not([hidden])");
+  let on = saved === null ? isDemo : saved === "1";
+  function apply(){
+    document.body.classList.toggle("simple", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  btn.addEventListener("click", () => {
+    on = !on;
+    try { localStorage.setItem("nabd.simple", on ? "1" : "0"); } catch(e){}
+    apply();
+  });
+  apply();
+  if (saved === null && !on){
+    const warn = document.getElementById("demowarn");
+    if (warn) new MutationObserver(() => {
+      if (!warn.hidden){ on = true; apply(); }
+    }).observe(warn, {attributes: true, attributeFilter: ["hidden"]});
+  }
+})();

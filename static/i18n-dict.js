@@ -2,6 +2,7 @@
  * only when English is selected (see boot.js / i18n.js). Also parsed by
  * backend/i18n.py for server-side notifications and exports. */
 window.NabdI18nDict = {
+"الوضع البسيط للعملاء": "Simple customer mode",
 "اختبار واتساب": "Test WhatsApp",
 "وصل إشعار واتساب التجريبي.": "WhatsApp test notification delivered.",
 "تعذر إرسال واتساب — تحقق من الرابط": "Could not send WhatsApp — check the URL",
