@@ -67,3 +67,13 @@
   .btn,.feature,.plan{transition:none}
   .btn:hover,.feature:hover,.plan:hover{transform:none}
 }
+
+/* هوية نبض الاحترافية لصفحة التعرّف */
+body{background:radial-gradient(1000px 500px at 80% -10%,rgba(74,141,247,.20),transparent 60%),
+  radial-gradient(800px 420px at 0% 0%,rgba(124,108,255,.14),transparent 55%),#0a1018;color:#edf3fb}
+.hero h1{font-size:clamp(34px,6vw,58px);font-weight:900;letter-spacing:-.5px;line-height:1.15}
+.feature,.plan{border-radius:20px;border:1px solid rgba(255,255,255,.09);
+  background:linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.02));
+  box-shadow:0 18px 44px rgba(0,0,0,.30)}
+.btn.primary{background:linear-gradient(135deg,#4a8df7,#7c6cff);border:0;color:#fff;
+  box-shadow:0 12px 30px rgba(74,141,247,.45);border-radius:14px;font-weight:800}
