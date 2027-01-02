@@ -2,6 +2,12 @@
  * only when English is selected (see boot.js / i18n.js). Also parsed by
  * backend/i18n.py for server-side notifications and exports. */
 window.NabdI18nDict = {
+"اختبار واتساب": "Test WhatsApp",
+"وصل إشعار واتساب التجريبي.": "WhatsApp test notification delivered.",
+"تعذر إرسال واتساب — تحقق من الرابط": "Could not send WhatsApp — check the URL",
+"قناة واتساب غير متاحة": "WhatsApp channel unavailable",
+"وصل إشعار واتساب التجريبي بنجاح": "WhatsApp test notification delivered successfully",
+"💓 نبض: إشعار واتساب تجريبي ناجح\nالوقت: ": "💓 Nabd: WhatsApp test notification\nTime: ",
 "واتساب — رابط بوابة أو CallMeBot مع {text} (اختياري)": "WhatsApp — gateway URL or CallMeBot with {text} (optional)",
 "اختصارات لوحة المفاتيح": "Keyboard shortcuts",
 "لوحة الأوامر والبحث السريع": "Command palette and quick search",

@@ -3598,6 +3598,18 @@ $("snmp-test").addEventListener("click", snmpTest);
 $("snmp-poll").addEventListener("click", snmpPollNow);
 $("email-test").addEventListener("click", emailTest);
 $("w-test").addEventListener("click", webhookTest);
+if ($("wa-test")) $("wa-test").addEventListener("click", async () => {
+  msg("w-msg", "جارٍ الإرسال…");
+  const btn = $("wa-test"); btn.disabled = true;
+  const body = {};
+  if ($("w-whatsapp").value.trim()) body.url = $("w-whatsapp").value.trim();
+  try {
+    const j = await postJSON("/api/whatsapp/test", body);
+    msg("w-msg", j.message || "وصل إشعار واتساب التجريبي.", "ok");
+  } catch(e){
+    msg("w-msg", e.message || "تعذر إرسال واتساب — تحقق من الرابط", "bad");
+  } finally { btn.disabled = false; }
+});
 $("netbtn").addEventListener("click", openNetwork);
 $("settingsbtn").addEventListener("click", openSettings);
 $("s-cancel").addEventListener("click", () => $("settings").close());

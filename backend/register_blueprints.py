@@ -147,6 +147,7 @@ def _register_nabd_blueprints_impl(app, runtime=None):
     register_notify(app, _write_guard=_write_guard, now_str=now_str,
                     tg_send=tg_send, webhook_ready=webhook_ready,
                     webhook_send=webhook_send, email_send=email_send,
+                    chat_send=chat_send,
                     get_chats=lambda: RUNTIME.chats, get_tg_on=lambda: RUNTIME.get_tg_on(),
                     get_token=lambda: TOKEN, get_email=lambda: EMAIL)
 

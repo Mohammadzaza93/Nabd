@@ -1134,6 +1134,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <div class="hint">يُرسل الطلب JSON مع ترويسات X-Nabd-Event وX-Nabd-Signature (HMAC-SHA256 عند وجود مفتاح سري). يعمل مع تيليجرام والبريد معاً.</div>
       <div class="modal-actions">
         <button type="button" class="btn" id="w-test">إرسال إشعار تجريبي</button>
+        <button type="button" class="btn" id="wa-test">اختبار واتساب</button>
       </div>
       <div id="w-msg" class="msg" hidden></div>
     </div>

@@ -12,7 +12,7 @@ from flask import Blueprint, jsonify, request
 
 def register(app, *, _write_guard, now_str, tg_send, webhook_ready,
              webhook_send, email_send, get_chats, get_tg_on, get_token,
-             get_email):
+             get_email, chat_send=None):
     """سجّل مسارات اختبار الإشعارات ويعيد الـ Blueprint."""
     bp = Blueprint("notify", __name__)
 
@@ -45,6 +45,22 @@ def register(app, *, _write_guard, now_str, tg_send, webhook_ready,
         if result != "ok":
             return jsonify({"ok": False, "error": result}), 502
         return jsonify({"ok": True, "message": "وصل الإشعار التجريبي بنجاح"})
+
+
+    @bp.route("/api/whatsapp/test", methods=["POST"])
+    def api_whatsapp_test():
+        guard = _write_guard()
+        if guard:
+            return guard
+        data = request.get_json(silent=True) or {}
+        url = str(data.get("url") or "").strip() or None
+        if chat_send is None:
+            return jsonify({"ok": False, "error": "قناة واتساب غير متاحة"}), 501
+        result = chat_send("💓 نبض: إشعار واتساب تجريبي ناجح\nالوقت: " + now_str(),
+                           "whatsapp", url=url)
+        if result != "ok":
+            return jsonify({"ok": False, "error": result}), 502
+        return jsonify({"ok": True, "message": "وصل إشعار واتساب التجريبي بنجاح"})
 
 
     @bp.route("/api/telegram/chats", methods=["POST"])
