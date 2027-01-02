@@ -2,6 +2,12 @@
  * only when English is selected (see boot.js / i18n.js). Also parsed by
  * backend/i18n.py for server-side notifications and exports. */
 window.NabdI18nDict = {
+"لون الواجهة": "Interface color",
+"أزرق": "Blue",
+"تركوازي": "Teal",
+"بنفسجي": "Violet",
+"كهرماني": "Amber",
+"وردي": "Rose",
 "يتوفر تحديث جديد لنبض: ": "A Nabd update is available: ",
 " (إصدارك ": " (you have ",
 "يتوفر تحديث جديد لنبض.": "A Nabd update is available.",

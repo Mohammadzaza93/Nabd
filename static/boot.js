@@ -22,6 +22,8 @@
     var theme = localStorage.getItem("nabd.theme")
       || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
     document.documentElement.dataset.theme = theme;
+    var accent = localStorage.getItem("nabd.accent");
+    if (accent) document.documentElement.dataset.accent = accent;
   } catch (e) {}
   document.addEventListener("DOMContentLoaded", function () {
     document.querySelectorAll("[data-reload]").forEach(function (el) {

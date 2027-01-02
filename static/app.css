@@ -1337,3 +1337,23 @@ dialog.modal::backdrop{background:rgba(2,12,28,.45);backdrop-filter:blur(3px)}
   .btn,.card.clickable,.views button,.bottomnav button,.s-chip,table tbody tr{transition:none}
   .btn:hover,.card.clickable:hover{transform:none}
 }
+
+/* ثيمات لون الواجهة */
+:root[data-accent="teal"]{--accent:#14b8a6;--accent2:#0ea5e9}
+:root[data-accent="violet"]{--accent:#8b5cf6;--accent2:#ec4899}
+:root[data-accent="amber"]{--accent:#f59e0b;--accent2:#ef4444}
+:root[data-accent="rose"]{--accent:#f43f5e;--accent2:#8b5cf6}
+:root[data-theme="light"][data-accent="teal"]{--accent:#0d9488;--accent2:#0284c7}
+:root[data-theme="light"][data-accent="violet"]{--accent:#7c3aed;--accent2:#db2777}
+:root[data-theme="light"][data-accent="amber"]{--accent:#d97706;--accent2:#dc2626}
+:root[data-theme="light"][data-accent="rose"]{--accent:#e11d48;--accent2:#7c3aed}
+.accent-row{display:flex;align-items:center;gap:10px;margin:4px 0 14px;font-weight:600}
+.accent-dot{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);cursor:pointer;padding:0;
+  transition:transform .15s ease,border-color .15s ease}
+.accent-dot:hover{transform:scale(1.12)}
+.accent-dot.active{border-color:var(--tx);transform:scale(1.12)}
+.accent-dot[data-accent=""]{background:linear-gradient(135deg,#4a8df7,#7c6cff)}
+.accent-dot[data-accent="teal"]{background:linear-gradient(135deg,#14b8a6,#0ea5e9)}
+.accent-dot[data-accent="violet"]{background:linear-gradient(135deg,#8b5cf6,#ec4899)}
+.accent-dot[data-accent="amber"]{background:linear-gradient(135deg,#f59e0b,#ef4444)}
+.accent-dot[data-accent="rose"]{background:linear-gradient(135deg,#f43f5e,#8b5cf6)}

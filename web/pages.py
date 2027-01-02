@@ -1156,6 +1156,13 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
 
     <div class="sect">
       <h4>اللوحة</h4>
+      <div class="accent-row"><span>لون الواجهة</span>
+        <button type="button" class="accent-dot" data-accent="" title="أزرق" aria-label="أزرق"></button>
+        <button type="button" class="accent-dot" data-accent="teal" title="تركوازي" aria-label="تركوازي"></button>
+        <button type="button" class="accent-dot" data-accent="violet" title="بنفسجي" aria-label="بنفسجي"></button>
+        <button type="button" class="accent-dot" data-accent="amber" title="كهرماني" aria-label="كهرماني"></button>
+        <button type="button" class="accent-dot" data-accent="rose" title="وردي" aria-label="وردي"></button>
+      </div>
       <div class="grid2">
         <label>كلمة مرور جديدة (فارغة = بدون تغيير)<input id="s-dash-pass" type="password" autocomplete="new-password" placeholder="اتركها فارغة للإبقاء"></label>
         <label>كلمة مرور المشاهد (يرى ولا يعدّل)<input id="s-viewer-pass" type="password" autocomplete="new-password" placeholder="اتركها فارغة للإبقاء"></label>

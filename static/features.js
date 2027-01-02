@@ -283,3 +283,23 @@ if ($("passkey-add")) $("passkey-add").addEventListener("click", async () => {
     });
   } catch (e) { /* بلا إنترنت أو GitHub غير متاح: لا إزعاج */ }
 })();
+
+/* اختيار لون الواجهة (يُحفظ محلياً ويُستعاد عند الإقلاع) */
+(function accentPicker(){
+  const dots = document.querySelectorAll(".accent-dot");
+  if (!dots.length) return;
+  const current = () => document.documentElement.dataset.accent || "";
+  const mark = () => dots.forEach(d =>
+    d.classList.toggle("active", d.dataset.accent === current()));
+  dots.forEach(d => d.addEventListener("click", () => {
+    if (d.dataset.accent) {
+      document.documentElement.dataset.accent = d.dataset.accent;
+      localStorage.setItem("nabd.accent", d.dataset.accent);
+    } else {
+      delete document.documentElement.dataset.accent;
+      localStorage.removeItem("nabd.accent");
+    }
+    mark();
+  }));
+  mark();
+})();
