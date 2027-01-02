@@ -1671,6 +1671,10 @@ def _configure_scan():
     _scan.configure(get=lambda key: globals()[key])
 
 
+# تهيئة فورية: مسارات الإعدادات تستخدم _effective_subnets قبل أي أمر فحص
+_configure_scan()
+
+
 def cmd_discover():
     _configure_scan()
     return _scan.cmd_discover()

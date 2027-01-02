@@ -99,7 +99,9 @@ def check_roles():
     for path in ADMIN_GETS + ("/api/db/backups/x.db/download",):
         assert viewer.get(path).status_code == 403, path
     writes = [r for r in nabd.app.url_map.iter_rules()
-              if r.rule not in ("/api/login", "/api/logout")
+              if r.rule not in ("/api/login", "/api/logout", "/api/prefs",
+                                "/api/passkeys/login/options",
+                                "/api/passkeys/login/verify")
               and r.methods & {"POST", "PUT", "DELETE"}]
     assert len(writes) > 15
     for rule in writes:
