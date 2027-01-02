@@ -391,9 +391,10 @@ button.card{text-align:start}
 
 /* المشاهد لا يرى أدوات التعديل (والخادم يرفضها أيضاً) */
 [data-role="viewer"] :is(#add,#netbtn,#settingsbtn,#snmpchip,#authwarn,.views [data-view="db"],.views [data-view="audit"],
+  #bottomnav [data-action="settings"],
   [data-action="edit"],[data-action="del"],.admin-only,#alert-ackall,.alert .ops .btn:not(:first-child),
   #det-check,#det-snmp-test,#det-snmp-poll,[data-maint]){display:none !important}
-[data-role="operator"] :is(#settingsbtn,.views [data-view="db"],.views [data-view="audit"]){display:none !important}
+[data-role="operator"] :is(#settingsbtn,#bottomnav [data-action="settings"],.views [data-view="db"],.views [data-view="audit"]){display:none !important}
 
 /* ملخص الأسبوع */
 .summary>summary{color:var(--tx);font-weight:700;font-size:14px;cursor:pointer;padding:2px 0 8px}
@@ -1288,3 +1289,24 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .s-chip:hover{border-color:var(--accent)}
 #settings-form .sect{scroll-margin-top:64px}
 #settings-form .sect>h4{font-size:16px;margin-bottom:10px}
+
+/* شريط التنقل السفلي للجوال: يظهر فقط على الشاشات الصغيرة (≤720px) */
+.bottomnav{display:none}
+body.noc-mode .bottomnav{display:none !important}
+@media (max-width:720px){
+  .bottomnav{position:fixed;bottom:0;inset-inline:0;z-index:60;display:flex;
+    background:var(--surface);border-top:1px solid var(--line);
+    padding:4px 2px calc(4px + env(safe-area-inset-bottom));
+    box-shadow:0 -8px 28px rgba(2,12,28,.13)}
+  .bottomnav button{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;
+    min-height:52px;padding:6px 2px;border:0;background:transparent;color:var(--mut);
+    font:inherit;font-size:11px;cursor:pointer}
+  .bottomnav button .i{width:22px;height:22px}
+  .bottomnav button.active{color:var(--info)}
+  .bottomnav button.active .i{color:var(--accent)}
+  .bottomnav button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  /* مساحة أسفل المحتوى حتى لا يغطي الشريط آخر الصفحة */
+  .wrap{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+  /* زر تبديل اللغة العائم يرتفع فوق الشريط السفلي */
+  .nabd-lang-floating{bottom:calc(72px + env(safe-area-inset-bottom))}
+}

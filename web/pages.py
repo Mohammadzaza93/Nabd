@@ -780,6 +780,13 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
   </section>
 
   </main>
+  <nav id="bottomnav" class="bottomnav" aria-label="التنقل السريع">
+    <button type="button" data-view="devices" class="active"><svg class="i" aria-hidden="true"><use href="#i-devices"/></svg><span>الأجهزة</span></button>
+    <button type="button" data-view="incidents"><svg class="i" aria-hidden="true"><use href="#i-incidents"/></svg><span>الانقطاعات</span></button>
+    <button type="button" data-view="alerts"><svg class="i" aria-hidden="true"><use href="#i-alerts"/></svg><span>التنبيهات</span></button>
+    <button type="button" data-view="map"><svg class="i" aria-hidden="true"><use href="#i-map"/></svg><span>الخريطة</span></button>
+    <button type="button" data-action="settings" id="bottomnav-settings"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span>الإعدادات</span></button>
+  </nav>
   </div>
 </div>
 

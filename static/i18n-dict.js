@@ -2,6 +2,7 @@
  * only when English is selected (see boot.js / i18n.js). Also parsed by
  * backend/i18n.py for server-side notifications and exports. */
 window.NabdI18nDict = {
+"التنقل السريع": "Quick navigation",
 "ابحث في الإعدادات… (مثال: تيليجرام، كلمة مرور، SNMP)": "Search settings… (e.g. Telegram, password, SNMP)",
 "بحث في الإعدادات": "Search settings",
 "لا توجد إعدادات مطابقة لبحثك.": "No settings match your search.",

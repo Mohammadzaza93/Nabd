@@ -131,6 +131,8 @@ function applyView(){
   for (const name of VIEWS) $("view-" + name).hidden = name !== state.view;
   document.querySelectorAll("#views button[data-view]").forEach(b =>
     b.classList.toggle("active", b.dataset.view === state.view));
+  document.querySelectorAll("#bottomnav button[data-view]").forEach(b =>
+    b.classList.toggle("active", b.dataset.view === state.view));
 }
 function setView(v){
   if (!VIEWS.includes(v)) v = "devices";
@@ -3650,6 +3652,11 @@ $("network").addEventListener("close", () => clearTimeout(state.scanTimer));
 /* ---- التنقل بين العروض ---- */
 document.querySelectorAll("#views button[data-view]").forEach(b =>
   b.addEventListener("click", () => setView(b.dataset.view)));
+/* شريط التنقل السفلي للجوال: نفس العروض، والإعدادات تفتح نافذة الإعدادات */
+document.querySelectorAll("#bottomnav button[data-view]").forEach(b =>
+  b.addEventListener("click", () => { setView(b.dataset.view); scrollTo(0, 0); }));
+const bnSettings = $("bottomnav-settings");
+if (bnSettings) bnSettings.addEventListener("click", () => $("settingsbtn").click());
 $("alertchip").addEventListener("click", () => setView("alerts"));
 $("alert-refresh").addEventListener("click", () => { loadAlerts(); loadSchedules(); });
 $("problems-refresh").addEventListener("click", () => loadFixProblems());
