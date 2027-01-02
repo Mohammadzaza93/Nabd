@@ -1372,6 +1372,23 @@ http_targets:
     </div>
   </form>
 </dialog>
+<dialog id="shortcuts" class="modal" aria-labelledby="shortcuts-title">
+  <h3 id="shortcuts-title">اختصارات لوحة المفاتيح</h3>
+  <div class="shortcut-list">
+    <div><kbd>Ctrl/⌘ + K</kbd><span>لوحة الأوامر والبحث السريع</span></div>
+    <div><kbd>/</kbd><span>بحث عن جهاز</span></div>
+    <div><kbd>R</kbd><span>تحديث البيانات</span></div>
+    <div><kbd>1</kbd><span>الأجهزة</span></div>
+    <div><kbd>2</kbd><span>الخريطة</span></div>
+    <div><kbd>3</kbd><span>التقارير</span></div>
+    <div><kbd>4</kbd><span>التنبيهات</span></div>
+    <div><kbd>5</kbd><span>السجل</span></div>
+    <div><kbd>6</kbd><span>البيانات</span></div>
+    <div><kbd>?</kbd><span>هذه المساعدة</span></div>
+    <div><kbd>Esc</kbd><span>إغلاق النافذة</span></div>
+  </div>
+  <form method="dialog" class="modal-actions"><button class="btn primary" type="submit">تم</button></form>
+</dialog>
 <dialog id="palette" class="modal palette" aria-labelledby="palette-title">
   <h3 id="palette-title" class="sr-only">لوحة الأوامر</h3>
   <input id="palette-q" type="search" placeholder="ابحث عن أمر أو صفحة…" autocomplete="off" aria-label="بحث الأوامر">

@@ -1357,3 +1357,10 @@ dialog.modal::backdrop{background:rgba(2,12,28,.45);backdrop-filter:blur(3px)}
 .accent-dot[data-accent="violet"]{background:linear-gradient(135deg,#8b5cf6,#ec4899)}
 .accent-dot[data-accent="amber"]{background:linear-gradient(135deg,#f59e0b,#ef4444)}
 .accent-dot[data-accent="rose"]{background:linear-gradient(135deg,#f43f5e,#8b5cf6)}
+
+/* نافذة اختصارات لوحة المفاتيح */
+.shortcut-list{display:grid;gap:8px;margin:14px 0}
+.shortcut-list>div{display:flex;align-items:center;gap:14px}
+.shortcut-list kbd{min-width:92px;text-align:center;padding:4px 10px;border-radius:8px;
+  border:1px solid var(--line2,var(--line));border-bottom-width:3px;background:var(--surface2);
+  font-family:inherit;font-size:13px;font-weight:700}

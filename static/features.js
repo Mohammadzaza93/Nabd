@@ -344,3 +344,15 @@ if ($("passkey-add")) $("passkey-add").addEventListener("click", async () => {
     });
   } catch (e) {}
 })();
+
+/* مساعدة الاختصارات بمفتاح ؟ */
+document.addEventListener("keydown", (e) => {
+  const t = e.target;
+  const inField = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+  if (inField || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "?"){
+    e.preventDefault();
+    const dlg = document.getElementById("shortcuts");
+    if (dlg && !dlg.open) dlg.showModal();
+  }
+});
