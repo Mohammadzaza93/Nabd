@@ -7,3 +7,4 @@
 .plans-note{text-align:center;color:var(--mut);font-size:13px;margin-top:18px}
 @media(max-width:1000px){.plans{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){.plans{grid-template-columns:1fr}}
+.plan .price-syp{font-size:13px;font-weight:700;color:var(--cyan,#5aa2ff);margin:2px 0 6px}

@@ -2,6 +2,9 @@
  * only when English is selected (see boot.js / i18n.js). Also parsed by
  * backend/i18n.py for server-side notifications and exports. */
 window.NabdI18nDict = {
+"داخل سوريا: 14,100 ل.س جديدة سنوياً": "Inside Syria: 14,100 new SYP per year",
+"داخل سوريا: 35,500 ل.س جديدة سنوياً": "Inside Syria: 35,500 new SYP per year",
+"خارج سوريا الأسعار بالدولار، وداخل سوريا ما يعادلها بالليرة السورية الجديدة حسب سعر الصرف يوم الدفع (اليوم 1$ ≈ 142.5 ل.س). كل الخطط تعمل داخل شبكتك وبياناتك تبقى عندك.": "Outside Syria prices are in USD; inside Syria, the equivalent in new Syrian pounds at the exchange rate on payment day (today $1 ≈ 142.5 SYP). Every plan runs inside your network and your data stays with you.",
 "للأبد": "forever",
 "سنوياً": "per year",
 "أسعار واضحة": "Clear pricing",
