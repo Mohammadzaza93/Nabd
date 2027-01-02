@@ -21,6 +21,9 @@ function paletteCommands(){
     {label: "نسخة احتياطية الآن",
      run: async () => { try { await postJSON("/api/db/backup", {}); } catch(e){} }},
     {label: "تثبيت تطبيق الجوال", run: () => location.assign("/app")},
+    {label: "اختصارات لوحة المفاتيح",
+     run: () => { const d = $("shortcuts"); if (d && !d.open) d.showModal(); }},
+    {label: "جرّب الديمو", run: () => location.assign("/demo")},
   );
   return cmds;
 }
