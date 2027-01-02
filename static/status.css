@@ -65,3 +65,11 @@ th{text-align:right;padding:12px 10px;color:#9aacbf;font-size:12px;border-bottom
 .s-f3d7ce77{gap:10px}
 .s-f48f64eb{display:flex;align-items:center;gap:6px;margin-inline-start:auto}
 .s-fe7b4979{margin-top:6px}
+
+/* هوية نبض الموحّدة */
+body{background:radial-gradient(900px 420px at 85% -10%,rgba(74,141,247,.18),transparent 60%),
+  radial-gradient(700px 380px at 0% 0%,rgba(124,108,255,.12),transparent 55%),
+  linear-gradient(180deg,#0a1018,#101925);background-attachment:fixed}
+.card{border-radius:22px;background:linear-gradient(160deg,rgba(255,255,255,.05),rgba(20,29,42,.96));
+  box-shadow:0 24px 60px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.05)}
+.logo{box-shadow:0 10px 26px rgba(74,141,247,.45)}

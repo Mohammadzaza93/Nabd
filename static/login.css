@@ -107,3 +107,15 @@ button:active{transform:scale(.98)}
 input{transition:border-color .15s ease,box-shadow .15s ease}
 input:focus{box-shadow:0 0 0 3px rgba(99,102,241,.25);outline:none}
 @media (prefers-reduced-motion:reduce){button,.app-link,input{transition:none}button:hover{transform:none}}
+
+/* هوية نبض الموحّدة عبر كل الصفحات */
+body{background:radial-gradient(900px 420px at 85% -10%,rgba(74,141,247,.16),transparent 60%),
+  radial-gradient(700px 380px at 0% 0%,rgba(124,108,255,.12),transparent 55%),
+  linear-gradient(180deg,var(--bg),var(--bg2,var(--bg)));background-attachment:fixed}
+.card,.panel,main>section{border-radius:20px;box-shadow:0 18px 44px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.04)}
+button,.btn{border-radius:12px;font-weight:700}
+button[type="submit"],.btn.primary{background:linear-gradient(135deg,#4a8df7,#7c6cff);border:0;color:#fff;
+  box-shadow:0 10px 26px rgba(74,141,247,.40)}
+input,select,textarea{border-radius:12px}
+input:focus,select:focus,textarea:focus{border-color:#4a8df7;box-shadow:0 0 0 4px rgba(74,141,247,.18);outline:0}
+.logo{background:linear-gradient(135deg,#4a8df7,#7c6cff);box-shadow:0 10px 26px rgba(74,141,247,.45)}
