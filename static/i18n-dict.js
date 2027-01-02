@@ -2,6 +2,8 @@
  * only when English is selected (see boot.js / i18n.js). Also parsed by
  * backend/i18n.py for server-side notifications and exports. */
 window.NabdI18nDict = {
+"النسخ الاحتياطي لإعدادات الأجهزة غير مفعّل.": "Device config backup is not enabled.",
+"آخر نسخة احتياطية لإعدادات الأجهزة قبل أكثر من أسبوع.": "Last device config backup is over a week old.",
 "لون الواجهة": "Interface color",
 "أزرق": "Blue",
 "تركوازي": "Teal",

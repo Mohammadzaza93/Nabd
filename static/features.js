@@ -316,3 +316,31 @@ if ($("passkey-add")) $("passkey-add").addEventListener("click", async () => {
   }));
   mark();
 })();
+
+/* تنبيه صحة النسخ الاحتياطي: يظهر للمدير فقط، ويُخفى أسبوعاً عند التأجيل */
+(async function backupBanner(){
+  const box = document.getElementById("backupwarn");
+  if (!box || document.cookie.includes("nabd_demo=1")) return;
+  const dismissed = Number(localStorage.getItem("nabd.backup.dismissed") || 0);
+  if (Date.now() - dismissed < 7 * 86400e3) return;
+  try {
+    const j = await fetch("/api/config-backups/status").then(r => r.json());
+    if (!j || j.ok === false) return;
+    const stale = j.last && (Date.now() / 1000 - j.last > 7 * 86400);
+    if (j.enabled && !stale) return;
+    const text = document.getElementById("backupwarn-text");
+    if (text && stale)
+      text.textContent = "آخر نسخة احتياطية لإعدادات الأجهزة قبل أكثر من أسبوع.";
+    box.hidden = false;
+    const open = document.getElementById("backupwarn-open");
+    if (open) open.addEventListener("click", () => {
+      const btn = document.getElementById("settingsbtn");
+      if (btn) btn.click();
+    });
+    const dismiss = document.getElementById("backupwarn-dismiss");
+    if (dismiss) dismiss.addEventListener("click", () => {
+      localStorage.setItem("nabd.backup.dismissed", String(Date.now()));
+      box.hidden = true;
+    });
+  } catch (e) {}
+})();
