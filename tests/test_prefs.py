@@ -54,3 +54,18 @@ def test_accent_pref_roundtrip(tmp_path):
     assert get_prefs(path, "admin")["accent"] == "teal"  # invalid ignored
     set_prefs(path, "admin", {"accent": "blue"})
     assert get_prefs(path, "admin")["accent"] == "blue"
+
+
+def test_demo_prefs_not_shared(tmp_path, monkeypatch):
+    from flask import Flask
+
+    from backend.api.prefs import register
+
+    monkeypatch.setenv("NABD_DEMO", "1")
+    app = Flask(__name__)
+    register(app, _write_guard=lambda: None,
+             prefs_path=str(tmp_path / "prefs.json"))
+    client = app.test_client()
+    client.put("/api/prefs", json={"language": "en", "theme": "light"})
+    got = client.get("/api/prefs").get_json()
+    assert got["language"] is None and got["theme"] is None

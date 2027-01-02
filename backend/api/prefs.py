@@ -58,9 +58,18 @@ def set_prefs(path, role, updates):
 def register(app, *, _write_guard, prefs_path):
     bp = Blueprint("prefs", __name__)
 
+    def _demo():
+        # زوار الديمو العام يتشاركون دور viewer: لا تُحفظ تفضيلاتهم على
+        # الخادم حتى لا يغيّر زائر لغة/ثيم كل الزوار بعده (localStorage يكفي)
+        return (os.environ.get("NABD_DEMO") == "1"
+                or request.cookies.get("nabd_demo") == "1")
+
     @bp.route("/api/prefs")
     def api_prefs_get():
         role = getattr(g, "user", None) or getattr(g, "role", "admin") or "admin"
+        if _demo():
+            return jsonify({"role": role, "language": None,
+                            "theme": None, "accent": None})
         return jsonify({"role": role, **get_prefs(prefs_path, role)})
 
     @bp.route("/api/prefs", methods=["PUT"])
@@ -70,6 +79,9 @@ def register(app, *, _write_guard, prefs_path):
             return guard
         role = getattr(g, "user", None) or getattr(g, "role", "admin") or "admin"
         updates = request.get_json(silent=True) or {}
+        if _demo():
+            return jsonify({"role": role, "language": None,
+                            "theme": None, "accent": None})
         return jsonify({"role": role,
                         **set_prefs(prefs_path, role, updates)})
 
