@@ -1310,3 +1310,8 @@ body.noc-mode .bottomnav{display:none !important}
   /* زر تبديل اللغة العائم يرتفع فوق الشريط السفلي */
   .nabd-lang-floating{bottom:calc(72px + env(safe-area-inset-bottom))}
 }
+
+/* معالج أول تشغيل أبسط */
+#fr-advanced{margin:10px 0;border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+#fr-advanced summary{cursor:pointer;font-weight:600}
+#fr-advanced[open] summary{margin-bottom:10px}

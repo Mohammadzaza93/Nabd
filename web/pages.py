@@ -1336,6 +1336,8 @@ http_targets:
       <label>2) أول جهاز — الاسم<input id="fr-name" placeholder="مثل: Router-Main"></label>
       <label>عنوان IP<input id="fr-ip" placeholder="192.168.1.1"></label>
     </div>
+    <details id="fr-advanced">
+      <summary>خيارات إضافية (اختياري): SNMP وتيليجرام والنسخ الاحتياطي</summary>
     <label>3) SNMP community (اختياري)<input id="fr-comm" placeholder="مثل: read-only-community"></label>
     <div class="grid2">
       <label>4) تيليجرام — توكن البوت (اختياري)<input id="fr-tg-token" placeholder="123456:ABC…" autocomplete="off"></label>
@@ -1345,6 +1347,7 @@ http_targets:
       <button type="button" class="btn ghost" id="fr-tg-test">حفظ واختبار تيليجرام</button>
     </div>
     <label class="check"><input type="checkbox" id="fr-backup" checked> إنشاء نسخة احتياطية أولى الآن</label>
+    </details>
     <div id="fr-msg" class="msg" hidden></div>
     <div class="modal-actions">
       <button type="button" class="btn primary" id="fr-save">حفظ والبدء</button>
