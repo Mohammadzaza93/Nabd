@@ -234,7 +234,7 @@ class NotificationService:
             outcome, status, retry_after, error = self._webhook_send_result(
                 text, kind, event_id=delivery["event_id"],
                 delivery_id=delivery["id"])
-        elif channel in ("slack", "teams"):
+        elif channel in ("slack", "teams", "whatsapp"):
             if not (self._get_webhook() or {}).get(channel + "_url"):
                 self._outbox.mark_dropped(delivery["id"], f"config_missing: {channel}")
                 self._count(channel, "dropped_config")
@@ -420,7 +420,7 @@ class NotificationService:
             self.hookq.put((final_text, send_kind or "info", "webhook"))
             _deliver("webhook")
         if self.chat_kinds_on(send_kind):
-            for channel in ("slack", "teams"):
+            for channel in ("slack", "teams", "whatsapp"):
                 if not _media_allowed(channel):
                     continue
                 if not (self._get_webhook() or {}).get(channel + "_url"):
@@ -682,6 +682,9 @@ class NotificationService:
         if channel == "slack":
             url = str(url if url is not None else wh.get("slack_url") or "").strip()
             payload = {"text": str(text)[:3900]}
+        elif channel == "whatsapp":
+            url = str(url if url is not None else wh.get("whatsapp_url") or "").strip()
+            payload = {"text": str(text)[:3900]}
         else:
             url = str(url if url is not None else wh.get("teams_url") or "").strip()
             first = (str(text).splitlines() or ["نبض"])[0][:120]
@@ -695,7 +698,13 @@ class NotificationService:
         if unsafe:
             return "drop", None, None, f"drop ({unsafe})"
         try:
-            r = self.hook_session.post(url, json=payload, timeout=12, allow_redirects=False)
+            if channel == "whatsapp" and "{text}" in url:
+                from urllib.parse import quote
+                r = self.hook_session.get(
+                    url.replace("{text}", quote(str(text)[:1500])),
+                    timeout=12, allow_redirects=False)
+            else:
+                r = self.hook_session.post(url, json=payload, timeout=12, allow_redirects=False)
         except Exception as e:
             return "retry", None, None, str(e) or "network error"
         if 300 <= r.status_code < 400:
@@ -709,7 +718,7 @@ class NotificationService:
 
     def webhook_worker(self):
         if self._outbox is not None:
-            return self._outbox_worker(("webhook", "slack", "teams"), self.hookq)
+            return self._outbox_worker(("webhook", "slack", "teams", "whatsapp"), self.hookq)
         pending = deque()  # [نص, نوع, قناة, محاولات]
         while True:
             try:

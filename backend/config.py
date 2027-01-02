@@ -685,6 +685,7 @@ def _normalize_config(cfg):
     hook["secret"] = str(hook.get("secret") or "")
     hook["slack_url"] = str(hook.get("slack_url") or "").strip()
     hook["teams_url"] = str(hook.get("teams_url") or "").strip()
+    hook["whatsapp_url"] = str(hook.get("whatsapp_url") or "").strip()
     kinds = hook.get("kinds") or []
     if isinstance(kinds, str):
         kinds = re.split(r"[,،\s]+", kinds)

@@ -1111,6 +1111,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><head>
       <label>رابط الاستقبال<input id="w-url" type="url" placeholder="https://hooks.example.com/nabd" autocomplete="off"></label>
       <label>Slack Incoming Webhook (اختياري)<input id="w-slack" type="url" placeholder="https://hooks.slack.com/services/…" autocomplete="off"></label>
       <label>Microsoft Teams Webhook (اختياري)<input id="w-teams" type="url" placeholder="https://outlook.office.com/webhook/…" autocomplete="off"></label>
+      <label>واتساب — رابط بوابة أو CallMeBot مع {text} (اختياري)<input id="w-whatsapp" type="url" placeholder="https://api.callmebot.com/whatsapp.php?phone=…&apikey=…&text={text}" autocomplete="off"></label>
       <label>مفتاح التوقيع السري (اختياري)<input id="w-secret" type="password" autocomplete="new-password" placeholder="اتركه فارغاً للإبقاء"></label>
       <label class="checks s-2214ab91">
         <input type="checkbox" id="w-clear-secret"> إزالة المفتاح الحالي

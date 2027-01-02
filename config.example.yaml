@@ -125,6 +125,7 @@ webhook:
   enabled: false
   url: ""
   slack_url: ""   # Slack Incoming Webhook (اختياري)
+  whatsapp_url: ""   # WhatsApp: بوابة POST {"text":...} أو CallMeBot مع {text}
   teams_url: ""   # Microsoft Teams Incoming Webhook (اختياري)
   secret: ""
   kinds: []   # فارغ = كل أنواع الإشعارات

@@ -1965,6 +1965,7 @@ async function openSettings(){
     $("w-url").value = wh.url || "";
     $("w-slack").value = wh.slack_url || "";
     $("w-teams").value = wh.teams_url || "";
+    $("w-whatsapp").value = wh.whatsapp_url || "";
     $("w-secret").value = "";
     $("w-secret").placeholder = wh.has_secret ? "•••••• (محفوظ — اتركه فارغاً للإبقاء)" : "مفتاح توقيع اختياري";
     $("w-clear-secret").checked = false;
@@ -2087,6 +2088,7 @@ async function saveSettings(ev){
       url: $("w-url").value.trim(),
       slack_url: $("w-slack").value.trim(),
       teams_url: $("w-teams").value.trim(),
+      whatsapp_url: $("w-whatsapp").value.trim(),
       secret: $("w-secret").value,
       clear_secret: $("w-clear-secret").checked,
       kinds: Array.from($("w-kinds").selectedOptions).map(o => o.value)
