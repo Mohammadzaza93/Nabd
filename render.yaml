@@ -18,3 +18,5 @@ services:
         value: /tmp/nabd-demo
       - key: NABD_SEED_DB_DRIVER
         value: sqlite
+      - key: NABD_ALLOWED_HOSTS
+        value: nabd-demo.onrender.com

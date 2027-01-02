@@ -102,6 +102,9 @@ def __trusted_request_host_impl():
         return True
     except ValueError:
         pass
+    # الديمو العام للقراءة فقط مقصود لأي زائر على أي دومين
+    if os.environ.get("NABD_DEMO") == "1":
+        return True
     allowed = {"localhost", socket.gethostname().lower()}
     allowed.add(str((CFG.get("dashboard") or {}).get("host") or "").strip().lower())
     # أسماء إضافية (نطاق خلف وكيل، اسم mDNS…) مفصولة بفواصل
