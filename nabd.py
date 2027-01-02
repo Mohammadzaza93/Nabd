@@ -114,7 +114,7 @@ try:
 except Exception:
     pass
 
-VERSION = "2.8.1"
+VERSION = "2.8.2"
 BASE = os.environ.get("NABD_HOME") or os.path.dirname(os.path.abspath(__file__))
 IS_WIN = platform.system() == "Windows"
 DB = os.path.join(BASE, "nabd.db")
